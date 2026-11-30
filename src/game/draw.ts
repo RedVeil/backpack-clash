@@ -1,0 +1,657 @@
+import Phaser from 'phaser'
+import {
+  balance,
+  GRID,
+  FACE_DELTA,
+  isEcoKind,
+  isMilitaryKind,
+  isTowerKind,
+  type BuildingKind,
+  type Facing,
+  type UnitKind,
+} from '../balance'
+import { outputCell } from '../sim/facing'
+import type { Cell, GridFrame } from '../sim/types'
+import { ENEMY_CITY_ORIGIN, LANE_W, NEUTRAL, worldBuilding } from '../sim/world'
+import { linkFamily, shortLabel } from './buildingInfo'
+
+export const TILE = 16
+export const APPROACH = NEUTRAL
+export const LANE_TILES_W = LANE_W
+
+const STROKE: Partial<Record<BuildingKind, number>> = {
+  keep: 0xfff3c4,
+  wall: 0x9aa094,
+  farm: 0x5fae4a,
+  plantation: 0x3d8c2f,
+  ranch: 0x8bc34a,
+  supplyDepot: 0x2e7d32,
+  market: 0xf0c419,
+  tradingPost: 0xff9800,
+  treasury: 0xd4a017,
+  merchantGuild: 0xffc107,
+  smithy: 0xa0522d,
+  armoury: 0x8b4513,
+  weaponsmith: 0xcd853f,
+  engineeringWorkshop: 0x6b3a1f,
+  barracks: 0x2f6fed,
+  guardhouse: 0x1e4fc7,
+  raiderCamp: 0x1565c0,
+  pikemenCamp: 0x5c8aff,
+  archery: 0x00897b,
+  crossbowmen: 0x00695c,
+  longbowmen: 0x26a69a,
+  skirmishers: 0x4db6ac,
+  stables: 0xb56b2a,
+  heavyCavalry: 0x8d4e1a,
+  lightCavalry: 0xd4893a,
+  mountedArchers: 0xe0a15c,
+  workshop: 0x607d8b,
+  catapultWorks: 0x455a64,
+  batteringRam: 0x78909c,
+  siegeBallista: 0x37474f,
+  tower: 0xe53935,
+  archerTower: 0xc62828,
+  cannon: 0xef5350,
+  mortar: 0xff7043,
+  magicTower: 0x8e24aa,
+  frostTower: 0x42a5f5,
+  flameTower: 0xff5722,
+  lightningTower: 0xce93d8,
+  temple: 0xf8bbd0,
+  hospital: 0xf48fb1,
+  warShrine: 0xec407a,
+  sanctuary: 0xfce4ec,
+  academy: 0x5c6bc0,
+}
+
+export function strokeFor(kind: BuildingKind): number {
+  return STROKE[kind] ?? 0x888888
+}
+
+/** Kind hue. The side color is only the rim, so two kinds stay distinct at lane zoom. */
+const KIND_COLOR: Record<UnitKind, number> = {
+  guard: 0x4c6ef5,
+  raider: 0xe03131,
+  pikeman: 0xfab005,
+  archer: 0x37b24d,
+  crossbow: 0xae3ec9,
+  longbow: 0x0ca678,
+  skirmisher: 0xf76707,
+  lightCav: 0x15aabf,
+  heavyCav: 0x7048e8,
+  horseArcher: 0xd9480f,
+  ram: 0x868e96,
+  catapult: 0xa61e4d,
+  ballista: 0x1c7ed6,
+}
+
+function paintMark(
+  graphics: Phaser.GameObjects.Graphics,
+  kind: UnitKind,
+  cx: number,
+  cy: number,
+  radius: number,
+  fill: number,
+) {
+  graphics.fillStyle(fill, 1)
+  switch (kind) {
+    case 'guard':
+      graphics.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
+      return
+    case 'raider':
+      graphics.fillTriangle(cx + radius, cy, cx - radius, cy - radius * 0.85, cx - radius, cy + radius * 0.85)
+      return
+    case 'pikeman':
+      graphics.fillRect(cx - radius * 0.32, cy - radius, radius * 0.64, radius * 2)
+      return
+    case 'archer':
+      graphics.fillCircle(cx, cy, radius)
+      return
+    case 'crossbow':
+      graphics.fillRect(cx - radius, cy - radius * 0.26, radius * 2, radius * 0.52)
+      graphics.fillRect(cx - radius * 0.26, cy - radius, radius * 0.52, radius * 2)
+      return
+    case 'longbow':
+      graphics.fillTriangle(cx, cy - radius, cx + radius, cy, cx, cy + radius)
+      graphics.fillTriangle(cx, cy - radius, cx - radius, cy, cx, cy + radius)
+      return
+    case 'skirmisher':
+      graphics.fillTriangle(cx, cy - radius, cx + radius * 0.9, cy + radius, cx - radius * 0.9, cy + radius)
+      return
+    case 'lightCav':
+      graphics.fillCircle(cx - radius * 0.42, cy, radius * 0.58)
+      graphics.fillCircle(cx + radius * 0.42, cy, radius * 0.58)
+      return
+    case 'heavyCav':
+      graphics.fillRect(cx - radius, cy - radius * 0.5, radius * 2, radius)
+      graphics.fillTriangle(cx - radius, cy - radius * 0.5, cx, cy - radius, cx + radius, cy - radius * 0.5)
+      graphics.fillTriangle(cx - radius, cy + radius * 0.5, cx, cy + radius, cx + radius, cy + radius * 0.5)
+      return
+    case 'horseArcher':
+      graphics.fillCircle(cx, cy + radius * 0.15, radius * 0.7)
+      graphics.fillTriangle(cx, cy - radius, cx + radius * 0.75, cy + radius * 0.05, cx - radius * 0.75, cy + radius * 0.05)
+      return
+    case 'ram':
+      graphics.fillRect(cx - radius, cy - radius * 0.38, radius * 2, radius * 0.76)
+      return
+    case 'catapult':
+      graphics.fillRect(cx - radius, cy + radius * 0.2, radius * 2, radius * 0.55)
+      graphics.fillTriangle(cx - radius * 0.65, cy + radius * 0.2, cx + radius * 0.65, cy + radius * 0.2, cx, cy - radius)
+      return
+    case 'ballista':
+      graphics.fillRect(cx - radius, cy - radius * 0.2, radius * 1.15, radius * 0.4)
+      graphics.fillTriangle(cx + radius * 0.05, cy - radius * 0.72, cx + radius * 0.05, cy + radius * 0.72, cx + radius, cy)
+      return
+    default: {
+      const unreachable: never = kind
+      return unreachable
+    }
+  }
+}
+
+export function drawUnitIcon(
+  graphics: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  kind: UnitKind,
+  sideColor: number,
+) {
+  paintMark(graphics, kind, cx, cy, 7.5, sideColor)
+  paintMark(graphics, kind, cx, cy, 5, KIND_COLOR[kind])
+}
+
+function drawUnitList(
+  graphics: Phaser.GameObjects.Graphics,
+  units: GridFrame['units'],
+  color: number,
+  originX: number,
+  originY: number,
+) {
+  for (const unit of units) {
+    if (unit.hp <= 0) continue
+    const cx = originX + unit.x * TILE
+    const cy = originY + unit.y * TILE
+    drawUnitIcon(graphics, cx, cy, unit.kind, color)
+    drawUnitHp(graphics, cx, cy, unit.hp / balance.units[unit.kind].hp)
+  }
+}
+
+/** Same green/red split as building bars. Sits under the mark. */
+function drawUnitHp(
+  graphics: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  ratio: number,
+) {
+  const width = 12
+  const height = 3
+  const x = cx - width / 2
+  const y = cy + 8
+  const clamped = Math.max(0, Math.min(1, ratio))
+  graphics.fillStyle(0x12140f, 0.9)
+  graphics.fillRect(x, y, width, height)
+  graphics.fillStyle(clamped > 0.35 ? 0x7dce7a : 0xc4554a, 1)
+  graphics.fillRect(x, y, width * clamped, height)
+}
+
+export type DrawBuilding = {
+  id?: string
+  kind: BuildingKind
+  x: number
+  y: number
+  w: number
+  h: number
+  cells: Cell[]
+  facing?: Facing
+  scarred?: boolean
+}
+
+export type LabelEntry = {
+  id: string
+  text: string
+  x: number
+  y: number
+  color: string
+}
+
+/** Manage Phaser text labels for building names. */
+export class BuildingLabels {
+  private texts = new Map<string, Phaser.GameObjects.Text>()
+
+  constructor(private readonly scene: Phaser.Scene) {}
+
+  sync(entries: readonly LabelEntry[]) {
+    const seen = new Set<string>()
+    for (const entry of entries) {
+      seen.add(entry.id)
+      let text = this.texts.get(entry.id)
+      if (!text) {
+        text = this.scene.add
+          .text(entry.x, entry.y, entry.text, {
+            fontFamily: 'Segoe UI, sans-serif',
+            fontSize: '9px',
+            color: entry.color,
+            align: 'center',
+            stroke: '#12140f',
+            strokeThickness: 3,
+          })
+          .setOrigin(0.5)
+          .setDepth(5)
+        this.texts.set(entry.id, text)
+      } else {
+        text.setText(entry.text)
+        text.setColor(entry.color)
+        text.setPosition(entry.x, entry.y)
+        text.setVisible(true)
+      }
+    }
+    for (const [id, text] of this.texts) {
+      if (!seen.has(id)) {
+        text.destroy()
+        this.texts.delete(id)
+      }
+    }
+  }
+
+  clear() {
+    for (const text of this.texts.values()) text.destroy()
+    this.texts.clear()
+  }
+}
+
+export function drawCityGrid(graphics: Phaser.GameObjects.Graphics, originX: number, originY: number) {
+  graphics.lineStyle(1, 0x30362b, 1)
+  for (let i = 0; i <= GRID; i++) {
+    graphics.lineBetween(originX + i * TILE, originY, originX + i * TILE, originY + GRID * TILE)
+    graphics.lineBetween(originX, originY + i * TILE, originX + GRID * TILE, originY + i * TILE)
+  }
+  graphics.lineStyle(2, 0xc4554a, 0.9)
+  graphics.strokeRect(originX + (GRID - 1) * TILE, originY, TILE, GRID * TILE)
+
+  const bufferX = originX + GRID * TILE
+  graphics.fillStyle(0x1a1e16, 0.35)
+  graphics.fillRect(bufferX, originY, NEUTRAL * TILE, GRID * TILE)
+  graphics.lineStyle(1, 0x30362b, 0.45)
+  for (let i = 0; i <= NEUTRAL; i++) {
+    graphics.lineBetween(bufferX + i * TILE, originY, bufferX + i * TILE, originY + GRID * TILE)
+  }
+}
+
+export function drawBuildingShell(
+  graphics: Phaser.GameObjects.Graphics,
+  originX: number,
+  originY: number,
+  building: DrawBuilding,
+  options: { hpRatio?: number | null; cycle?: number | null } = {},
+) {
+  const color = strokeFor(building.kind)
+  const px = originX + building.x * TILE
+  const py = originY + building.y * TILE
+  const pw = building.w * TILE
+  const ph = building.h * TILE
+
+  graphics.fillStyle(color, building.scarred ? 0.08 : 0.05)
+  graphics.fillRect(px + 1, py + 1, pw - 2, ph - 2)
+  graphics.lineStyle(building.scarred ? 3 : 2, building.scarred ? 0xe07a5f : color, 1)
+  graphics.strokeRect(px + 1.5, py + 1.5, pw - 3, ph - 3)
+
+  if (options.hpRatio !== undefined && options.hpRatio !== null) {
+    const ratio = Math.max(0, Math.min(1, options.hpRatio))
+    graphics.fillStyle(0x12140f, 0.85)
+    graphics.fillRect(px + 2, py + 2, pw - 4, 3)
+    graphics.fillStyle(ratio > 0.35 ? 0x7dce7a : 0xc4554a, 1)
+    graphics.fillRect(px + 2, py + 2, (pw - 4) * ratio, 3)
+  }
+
+  if (options.cycle !== undefined && options.cycle !== null) {
+    const ratio = Math.max(0, Math.min(1, options.cycle))
+    const barY = py + ph - 6
+    graphics.fillStyle(0x12140f, 0.9)
+    graphics.fillRect(px + 3, barY, pw - 6, 4)
+    graphics.fillStyle(0xf0c419, 1)
+    graphics.fillRect(px + 3, barY, (pw - 6) * ratio, 4)
+  }
+
+  if (building.facing !== undefined && isMilitaryKind(building.kind)) {
+    const local = outputCell({ cells: building.cells, facing: building.facing })
+    if (local) {
+      drawSpawnTriangle(
+        graphics,
+        originX + local.x * TILE,
+        originY + local.y * TILE,
+        building.facing,
+        color,
+      )
+    }
+  }
+}
+
+export function drawSpawnTriangle(
+  graphics: Phaser.GameObjects.Graphics,
+  tilePx: number,
+  tilePy: number,
+  facing: Facing,
+  color: number,
+) {
+  const cx = tilePx + TILE / 2
+  const cy = tilePy + TILE / 2
+  const { dx, dy } = FACE_DELTA[facing]
+  const tip = TILE * 0.55
+  const base = TILE * 0.35
+  const tipX = cx + dx * tip
+  const tipY = cy + dy * tip
+  const bx = -dy
+  const by = dx
+  graphics.fillStyle(color, 1)
+  graphics.fillTriangle(tipX, tipY, cx + bx * base, cy + by * base, cx - bx * base, cy - by * base)
+  graphics.lineStyle(1, 0x12140f, 0.9)
+  graphics.strokeTriangle(tipX, tipY, cx + bx * base, cy + by * base, cx - bx * base, cy - by * base)
+}
+
+export function drawConnectionGhosts(
+  graphics: Phaser.GameObjects.Graphics,
+  originX: number,
+  originY: number,
+  neighbors: readonly Cell[],
+  linkedKeys: ReadonlySet<string>,
+) {
+  for (const cell of neighbors) {
+    const px = originX + cell.x * TILE
+    const py = originY + cell.y * TILE
+    const linked = linkedKeys.has(`${cell.x},${cell.y}`)
+    graphics.fillStyle(linked ? 0x7dce7a : 0xf4f1e8, linked ? 0.35 : 0.12)
+    graphics.fillRect(px + 2, py + 2, TILE - 4, TILE - 4)
+    graphics.lineStyle(1, linked ? 0x7dce7a : 0x8d927f, linked ? 0.9 : 0.45)
+    graphics.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4)
+  }
+}
+
+export function labelEntriesForCity(
+  buildings: readonly DrawBuilding[],
+  originX: number,
+  originY: number,
+  hiddenId?: string | null,
+): LabelEntry[] {
+  const entries: LabelEntry[] = []
+  for (const building of buildings) {
+    if (building.id && building.id === hiddenId) continue
+    const color = `#${strokeFor(building.kind).toString(16).padStart(6, '0')}`
+    entries.push({
+      id: building.id ?? `${building.kind}-${building.x}-${building.y}`,
+      text: shortLabel(building.kind),
+      x: originX + (building.x + building.w / 2) * TILE,
+      y: originY + (building.y + building.h / 2) * TILE,
+      color,
+    })
+  }
+  return entries
+}
+
+export function drawCity(
+  graphics: Phaser.GameObjects.Graphics,
+  originX: number,
+  originY: number,
+  buildings: readonly DrawBuilding[],
+  hp: number[] | null,
+  cycles: number[] | null,
+  units: GridFrame['units'],
+  unitColor: number,
+) {
+  drawCityGrid(graphics, originX, originY)
+  buildings.forEach((building, index) => {
+    if (hp && hp[index]! <= 0) return
+    const max = balance.buildings[building.kind].hp
+    drawBuildingShell(graphics, originX, originY, building, {
+      hpRatio: hp ? hp[index]! / max : null,
+      cycle: hasClock(building.kind) ? (cycles ? cycles[index]! : 0) : null,
+    })
+  })
+
+  drawUnitList(graphics, units, unitColor, originX, originY)
+}
+
+/** Cycle bar is the produce or shoot timer. Passive buildings have no clock. */
+function hasClock(kind: BuildingKind): boolean {
+  return isEcoKind(kind) || isMilitaryKind(kind) || isTowerKind(kind)
+}
+
+export function focusCamera(
+  camera: Phaser.Cameras.Scene2D.Camera,
+  originX: number,
+  originY: number,
+) {
+  const tilesW = GRID + APPROACH
+  const tilesH = GRID
+  const zoom = Math.min(camera.width / (tilesW * TILE), camera.height / (tilesH * TILE))
+  camera.setZoom(Math.max(0.2, zoom))
+  camera.centerOn(originX + (tilesW / 2) * TILE, originY + (tilesH / 2) * TILE)
+}
+
+export function focusLaneCamera(camera: Phaser.Cameras.Scene2D.Camera) {
+  const zoom = Math.min(camera.width / (LANE_W * TILE), (camera.height - 40) / ((GRID + 2) * TILE))
+  camera.setZoom(Math.max(0.12, zoom))
+  camera.centerOn((LANE_W / 2) * TILE, (GRID / 2) * TILE)
+}
+
+function strokeGrid(
+  graphics: Phaser.GameObjects.Graphics,
+  originX: number,
+  originY: number,
+  tilesW: number,
+  color: number,
+  alpha = 1,
+) {
+  graphics.lineStyle(1, color, alpha)
+  for (let i = 0; i <= tilesW; i++) {
+    graphics.lineBetween(originX + i * TILE, originY, originX + i * TILE, originY + GRID * TILE)
+  }
+  for (let i = 0; i <= GRID; i++) {
+    graphics.lineBetween(originX, originY + i * TILE, originX + tilesW * TILE, originY + i * TILE)
+  }
+}
+
+/** Full lane: player city | neutral | enemy city. */
+export function drawLane(
+  graphics: Phaser.GameObjects.Graphics,
+  playerBuildings: readonly DrawBuilding[],
+  enemyBuildings: readonly DrawBuilding[],
+  playerHp: number[] | null,
+  enemyHp: number[] | null,
+  playerCycles: number[] | null,
+  enemyCycles: number[] | null,
+  playerUnits: GridFrame['units'],
+  enemyUnits: GridFrame['units'],
+): LabelEntry[] {
+  const originY = 0
+  strokeGrid(graphics, 0, originY, GRID, 0x30362b)
+  graphics.fillStyle(0x1a1e16, 0.35)
+  graphics.fillRect(GRID * TILE, originY, NEUTRAL * TILE, GRID * TILE)
+  strokeGrid(graphics, GRID * TILE, originY, NEUTRAL, 0x30362b, 0.45)
+  strokeGrid(graphics, ENEMY_CITY_ORIGIN * TILE, originY, GRID, 0x30362b)
+
+  graphics.lineStyle(2, 0xc4554a, 0.9)
+  graphics.strokeRect((GRID - 1) * TILE, originY, TILE, GRID * TILE)
+  graphics.strokeRect(ENEMY_CITY_ORIGIN * TILE, originY, TILE, GRID * TILE)
+
+  const labels: LabelEntry[] = []
+
+  const drawSide = (
+    buildings: readonly DrawBuilding[],
+    side: 0 | 1,
+    hp: number[] | null,
+    cycles: number[] | null,
+    idPrefix: string,
+  ) => {
+    buildings.forEach((building, index) => {
+      if (hp && hp[index]! <= 0) return
+      const world = worldBuilding(side, building)
+      const mirroredFacing =
+        building.facing === undefined
+          ? undefined
+          : side === 0
+            ? building.facing
+            : building.facing === 0
+              ? 2
+              : building.facing === 2
+                ? 0
+                : building.facing
+      const max = balance.buildings[building.kind].hp
+      drawBuildingShell(graphics, 0, originY, {
+        ...building,
+        x: world.x,
+        y: world.y,
+        w: world.w,
+        h: world.h,
+        cells: world.cells,
+        facing: mirroredFacing,
+      }, {
+        hpRatio: hp ? hp[index]! / max : null,
+        cycle: hasClock(building.kind) && cycles ? cycles[index]! : null,
+      })
+      const color = `#${strokeFor(building.kind).toString(16).padStart(6, '0')}`
+      labels.push({
+        id: `${idPrefix}-${building.id ?? index}`,
+        text: shortLabel(building.kind),
+        x: (world.x + world.w / 2) * TILE,
+        y: originY + (world.y + world.h / 2) * TILE,
+        color,
+      })
+    })
+  }
+
+  drawSide(playerBuildings, 0, playerHp, playerCycles, 'p')
+  drawSide(enemyBuildings, 1, enemyHp, enemyCycles, 'e')
+
+  drawUnitList(graphics, playerUnits, 0xe07a5f, 0, originY)
+  drawUnitList(graphics, enemyUnits, 0x7dce7a, 0, originY)
+  return labels
+}
+
+/** Circle matching the engage check: euclidean distance in tiles. */
+export function drawAggroRing(
+  graphics: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  color: number,
+  range: number,
+) {
+  const radius = range * TILE
+  graphics.fillStyle(color, 0.08)
+  graphics.fillCircle(x * TILE, y * TILE, radius)
+  graphics.lineStyle(1, color, 0.95)
+  graphics.strokeCircle(x * TILE, y * TILE, radius)
+}
+
+/** Keep-goal flow next step on every tile that has a pointer. */
+export function drawFlowFieldOverlay(
+  graphics: Phaser.GameObjects.Graphics,
+  nextX: readonly [Int16Array, Int16Array],
+  nextY: readonly [Int16Array, Int16Array],
+) {
+  const mapW = LANE_TILES_W
+  const mapH = GRID
+  const half = TILE * 0.5
+  const tip = TILE * 0.28
+  for (const side of [0, 1] as const) {
+    const color = side === 0 ? 0xe07a5f : 0x7dce7a
+    const bias = side === 0 ? -1.5 : 1.5
+    graphics.lineStyle(1, color, 0.55)
+    for (let y = 0; y < mapH; y++) {
+      for (let x = 0; x < mapW; x++) {
+        const i = y * mapW + x
+        const nx = nextX[side][i]!
+        const ny = nextY[side][i]!
+        if (nx < 0 || ny < 0) continue
+        const cx = x * TILE + half + bias
+        const cy = y * TILE + half + bias
+        const tx = nx * TILE + half + bias
+        const ty = ny * TILE + half + bias
+        const dx = tx - cx
+        const dy = ty - cy
+        const len = Math.hypot(dx, dy) || 1
+        const ex = cx + (dx / len) * tip
+        const ey = cy + (dy / len) * tip
+        graphics.beginPath()
+        graphics.moveTo(cx, cy)
+        graphics.lineTo(ex, ey)
+        graphics.strokePath()
+      }
+    }
+  }
+}
+
+/** Route polylines plus one label per distinct target. */
+export function drawIntentOverlay(
+  graphics: Phaser.GameObjects.Graphics,
+  player: GridFrame,
+  enemy: GridFrame,
+): LabelEntry[] {
+  const labels = new Map<string, LabelEntry>()
+  strokeIntents(graphics, player, 0xe07a5f, labels)
+  strokeIntents(graphics, enemy, 0x7dce7a, labels)
+  return [...labels.values()]
+}
+
+function strokeIntents(
+  graphics: Phaser.GameObjects.Graphics,
+  frame: GridFrame,
+  color: number,
+  labels: Map<string, LabelEntry>,
+) {
+  for (const unit of frame.units) {
+    if (unit.hp <= 0) continue
+    if (!unit.target && unit.pathTiles === 0) continue
+    const points: number[] = [unit.x, unit.y]
+    for (let i = 0; i < unit.pathTiles; i++) {
+      const at = unit.pathAt + i * 2
+      points.push(frame.path[at]! + 0.5, frame.path[at + 1]! + 0.5)
+    }
+    if (unit.target) points.push(unit.targetX, unit.targetY)
+    graphics.lineStyle(2, color, 0.8)
+    graphics.beginPath()
+    let px = points[0]!
+    let py = points[1]!
+    graphics.moveTo(px * TILE, py * TILE)
+    for (let i = 2; i < points.length; i += 2) {
+      const nx = points[i]!
+      const ny = points[i + 1]!
+      if (Math.abs(nx - px) < 0.01 && Math.abs(ny - py) < 0.01) continue
+      graphics.lineTo(nx * TILE, ny * TILE)
+      px = nx
+      py = ny
+    }
+    graphics.strokePath()
+    if (!unit.target) continue
+    graphics.lineStyle(1, color, 1)
+    graphics.strokeCircle(unit.targetX * TILE, unit.targetY * TILE, 8)
+    const key = `${unit.target}:${Math.round(unit.targetX)}:${Math.round(unit.targetY)}`
+    if (labels.has(key)) continue
+    labels.set(key, {
+      id: `intent-${key}`,
+      text: unit.target,
+      x: unit.targetX * TILE,
+      y: unit.targetY * TILE - 12,
+      color: '#f4f1e8',
+    })
+  }
+}
+
+export function linkedNeighborKeys(
+  kind: BuildingKind,
+  neighbors: readonly Cell[],
+  buildings: readonly { cells: Cell[]; kind: BuildingKind }[],
+): Set<string> {
+  const family = linkFamily(kind)
+  const keys = new Set<string>()
+  if (!family) return keys
+  for (const cell of neighbors) {
+    for (const other of buildings) {
+      if (linkFamily(other.kind) !== family) continue
+      if (other.cells.some((owned) => owned.x === cell.x && owned.y === cell.y)) {
+        keys.add(`${cell.x},${cell.y}`)
+      }
+    }
+  }
+  return keys
+}

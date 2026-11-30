@@ -1,0 +1,97 @@
+import type { BuildingKind, Facing, ShopKind, UnitKind } from '../balance'
+
+/** What a unit is trying to do on this frame. */
+export type UnitIntent = 'march' | 'engage' | 'assault'
+
+export type Cell = { x: number; y: number }
+
+export type PlacedBuilding = {
+  id: string
+  kind: BuildingKind
+  x: number
+  y: number
+  w: number
+  h: number
+  rot: 0 | 1 | 2 | 3
+  facing: Facing
+  cells: Cell[]
+  scarred: boolean
+  locked: boolean
+}
+
+export type City = {
+  gold: number
+  buildings: PlacedBuilding[]
+  nextId: number
+}
+
+export type ShopState = {
+  kinds: ShopKind[]
+}
+
+export type RunEnd = 'win-cap' | 'loss-cap'
+
+export type RunState = {
+  city: City
+  wins: number
+  losses: number
+  round: number
+  over: boolean
+  endReason: RunEnd | null
+  shop: ShopState
+}
+
+export type UnitMark = {
+  x: number
+  y: number
+  hp: number
+  kind: UnitKind
+  intent: UnitIntent
+  /** Building or unit name this mark is aimed at. Empty when the route stops short. */
+  target: string
+  targetX: number
+  targetY: number
+  /** First index in the parent frame's `path` buffer. */
+  pathAt: number
+  /** Tile count. Each tile is two Int16 values, x then y. */
+  pathTiles: number
+}
+
+export type GridFrame = {
+  hp: number[]
+  /** 0..1 production/attack clock progress toward the next pulse. */
+  cycle: number[]
+  units: UnitMark[]
+  /**
+   * Packed tile coordinates for march and assault waypoints.
+   * One buffer per side so a long fight does not allocate a path array per unit.
+   */
+  path: Int16Array
+}
+
+export type FightFrame = {
+  t: number
+  player: GridFrame
+  enemy: GridFrame
+}
+
+export type FightOutcome = 'win' | 'loss' | 'draw'
+
+export type FightEnd = 'keeps' | 'armies-gone' | 'timeout'
+
+export type FightResult = {
+  outcome: FightOutcome
+  endReason: FightEnd
+  duration: number
+  playerKeepDestroyedAt: number | null
+  enemyKeepDestroyedAt: number | null
+  /** Raid loot from destroyed enemy loot-buildings. */
+  loot: number
+  /** Player gold after in-fight eco / upkeep (before stipend + loot). */
+  playerEndGold: number
+  playerSpawned: number
+  enemySpawned: number
+  playerDestroyedIds: string[]
+  enemyDestroyedIds: string[]
+  frames: FightFrame[]
+}

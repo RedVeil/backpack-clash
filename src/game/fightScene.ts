@@ -1,0 +1,320 @@
+import Phaser from 'phaser'
+import { balance, engageRangeFor, type UnitKind } from '../balance'
+import { settleFight, createRun } from '../sim/run'
+import type { City, FightFrame, FightResult, RunState, UnitMark } from '../sim/types'
+import { LANE_W, worldBuilding } from '../sim/world'
+import { buildingTooltip, unitTooltip } from './buildingInfo'
+import { computeKeepFlowFields, type KeepFlowView } from '../sim/fight'
+import {
+  BuildingLabels,
+  TILE,
+  drawAggroRing,
+  drawFlowFieldOverlay,
+  drawIntentOverlay,
+  drawLane,
+  focusLaneCamera,
+} from './draw'
+import { ensureHud, hideTooltip, placeFightLabels, renderHud, showTooltip } from './hud'
+
+const SPEED = 1.25
+
+export class FightScene extends Phaser.Scene {
+  private run!: RunState
+  private enemy!: City
+  private fight!: FightResult
+  private graphics!: Phaser.GameObjects.Graphics
+  private labels!: BuildingLabels
+  private elapsed = 0
+  private done = false
+  private showPaths = false
+  private showFields = false
+  private flowCache: { frame: number; view: KeepFlowView } | null = null
+  private pointer: { x: number; y: number } | null = null
+  private hover: { x: number; y: number; side: 0 | 1; kind: UnitKind } | null = null
+  private panning = false
+  private panX = 0
+  private panY = 0
+
+  constructor() {
+    super('fight')
+  }
+
+  init(data: { run: RunState; enemy: City; fight: FightResult }) {
+    this.run = data.run
+    this.enemy = data.enemy
+    this.fight = data.fight
+    this.elapsed = 0
+    this.done = data.fight.duration === 0
+    this.showPaths = false
+    this.showFields = false
+    this.flowCache = null
+    this.pointer = null
+    this.hover = null
+  }
+
+  create() {
+    this.graphics = this.add.graphics()
+    this.labels = new BuildingLabels(this)
+    const width = this.scale.width
+    const height = this.scale.height
+    ensureHud({
+      onBuy: () => undefined,
+      onUpgrade: () => undefined,
+      onCycleFacing: () => undefined,
+      onReady: () => undefined,
+      onRestart: () => {
+        hideTooltip()
+        this.labels.clear()
+        this.scene.start('build', { run: createRun() })
+      },
+      onContinue: () => this.continue(),
+      onSkip: () => this.finish(),
+      onTogglePaths: () => {
+        this.showPaths = !this.showPaths
+        this.refresh()
+      },
+      onToggleFields: () => {
+        this.showFields = !this.showFields
+        this.refresh()
+      },
+    })
+    this.layout(width, height)
+    this.scale.on('resize', (size: Phaser.Structs.Size) => this.layout(size.width, size.height))
+    this.input.mouse?.disableContextMenu()
+    this.input.keyboard?.on('keydown-SPACE', () => this.finish())
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.button !== 2) return
+      this.panning = true
+      this.panX = pointer.x
+      this.panY = pointer.y
+    })
+    this.input.on('pointerup', () => {
+      this.panning = false
+    })
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      this.pointer = { x: pointer.x, y: pointer.y }
+      if (!this.panning) return
+      const camera = this.cameras.main
+      camera.scrollX -= (pointer.x - this.panX) / camera.zoom
+      camera.scrollY -= (pointer.y - this.panY) / camera.zoom
+      this.panX = pointer.x
+      this.panY = pointer.y
+    })
+    this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number) => {
+      const camera = this.cameras.main
+      camera.setZoom(Phaser.Math.Clamp(camera.zoom * (dy > 0 ? 0.9 : 1.1), 0.12, 2.5))
+    })
+    this.events.once('shutdown', () => {
+      this.labels.clear()
+      hideTooltip()
+    })
+    this.refresh()
+    if (this.done) this.drawFrame()
+  }
+
+  update(_time: number, delta: number) {
+    if (!this.done) {
+      this.elapsed += (delta / 1000) * SPEED
+      if (this.elapsed >= this.fight.duration) this.finish()
+    }
+    this.drawFrame()
+  }
+
+  private layout(width: number, height: number) {
+    const top = 80
+    const label = 24
+    this.cameras.main.setViewport(0, top + label, width, Math.max(1, height - top - label - 8))
+    this.cameras.main.setBounds(-TILE, -TILE, (LANE_W + 2) * TILE, (balance.grid + 2) * TILE)
+    focusLaneCamera(this.cameras.main)
+    placeFightLabels(top, top)
+  }
+
+  private finish() {
+    if (this.done) return
+    this.elapsed = this.fight.duration
+    this.done = true
+    this.refresh()
+  }
+
+  private continue() {
+    if (!this.done) return
+    hideTooltip()
+    this.labels.clear()
+    const next = settleFight(this.run, this.fight)
+    this.scene.start('build', { run: next })
+  }
+
+  private frameIndex(): number {
+    if (this.fight.frames.length === 0) return 0
+    const index = Math.round(this.elapsed / balance.fight.tick)
+    return Math.max(0, Math.min(this.fight.frames.length - 1, index))
+  }
+
+  private drawFrame() {
+    const frame = this.fight.frames[this.frameIndex()]
+    this.graphics.clear()
+    if (!frame) {
+      this.labels.sync([])
+      return
+    }
+    const labels = drawLane(
+      this.graphics,
+      this.run.city.buildings,
+      this.enemy.buildings,
+      frame.player.hp,
+      frame.enemy.hp,
+      frame.player.cycle,
+      frame.enemy.cycle,
+      frame.player.units,
+      frame.enemy.units,
+    )
+    if (this.showFields) {
+      const view = this.flowForFrame(this.frameIndex(), frame)
+      drawFlowFieldOverlay(this.graphics, view.nextX, view.nextY)
+    }
+    if (this.showPaths) labels.push(...drawIntentOverlay(this.graphics, frame.player, frame.enemy))
+    this.syncHover(frame)
+    if (this.hover) {
+      drawAggroRing(
+        this.graphics,
+        this.hover.x,
+        this.hover.y,
+        this.hover.side === 0 ? 0xe07a5f : 0x7dce7a,
+        engageRangeFor(balance.units[this.hover.kind].role),
+      )
+    }
+    this.labels.sync(labels)
+  }
+
+  private syncHover(frame: FightFrame) {
+    if (!this.pointer) {
+      this.hover = null
+      return
+    }
+    const world = this.cameras.main.getWorldPoint(this.pointer.x, this.pointer.y)
+    const tileX = world.x / TILE
+    const tileY = world.y / TILE
+    const unit = this.unitUnder(frame, tileX, tileY)
+    if (unit) {
+      this.hover = { x: unit.mark.x, y: unit.mark.y, side: unit.side, kind: unit.mark.kind }
+      showTooltip(
+        unitTooltip(unit.mark.kind, unit.mark.hp, unit.mark.intent, unit.mark.target),
+        this.pointer.x,
+        this.pointer.y,
+      )
+      return
+    }
+    this.hover = null
+    const hit = this.buildingAtWorld(
+      Math.floor(tileX),
+      Math.floor(tileY),
+      frame.player.hp,
+      frame.enemy.hp,
+    )
+    if (!hit) {
+      hideTooltip()
+      return
+    }
+    showTooltip(buildingTooltip(hit.kind, hit.hp), this.pointer.x, this.pointer.y)
+  }
+
+  private unitUnder(
+    frame: FightFrame,
+    x: number,
+    y: number,
+  ): { mark: UnitMark; side: 0 | 1 } | null {
+    let best: { mark: UnitMark; side: 0 | 1; d: number } | null = null
+    const consider = (units: readonly UnitMark[], side: 0 | 1) => {
+      for (const mark of units) {
+        if (mark.hp <= 0) continue
+        const d = Math.hypot(mark.x - x, mark.y - y)
+        if (d > 0.7) continue
+        if (!best || d < best.d) best = { mark, side, d }
+      }
+    }
+    consider(frame.player.units, 0)
+    consider(frame.enemy.units, 1)
+    return best
+  }
+
+  private buildingAtWorld(
+    tileX: number,
+    tileY: number,
+    playerHp: number[] | null,
+    enemyHp: number[] | null,
+  ): { kind: City['buildings'][number]['kind']; hp: number } | null {
+    for (let i = 0; i < this.run.city.buildings.length; i++) {
+      const building = this.run.city.buildings[i]!
+      if (playerHp && playerHp[i]! <= 0) continue
+      const world = worldBuilding(0, building)
+      if (world.cells.some((cell) => cell.x === tileX && cell.y === tileY)) {
+        return {
+          kind: building.kind,
+          hp: playerHp ? playerHp[i]! : balance.buildings[building.kind].hp,
+        }
+      }
+    }
+    for (let i = 0; i < this.enemy.buildings.length; i++) {
+      const building = this.enemy.buildings[i]!
+      if (enemyHp && enemyHp[i]! <= 0) continue
+      const world = worldBuilding(1, building)
+      if (world.cells.some((cell) => cell.x === tileX && cell.y === tileY)) {
+        return {
+          kind: building.kind,
+          hp: enemyHp ? enemyHp[i]! : balance.buildings[building.kind].hp,
+        }
+      }
+    }
+    return null
+  }
+
+  private flowForFrame(frameIndex: number, frame: FightFrame): KeepFlowView {
+    if (this.flowCache?.frame === frameIndex) return this.flowCache.view
+    const view = computeKeepFlowFields(
+      this.run.city,
+      this.enemy,
+      frame.player.hp,
+      frame.enemy.hp,
+    )
+    this.flowCache = { frame: frameIndex, view }
+    return view
+  }
+
+  private refresh() {
+    const scars = this.run.city.buildings
+      .filter(
+        (building) =>
+          this.fight.playerDestroyedIds.includes(building.id) &&
+          balance.buildings[building.kind].scars,
+      )
+      .map((building) => balance.buildings[building.kind].label)
+    const scarText = scars.length > 0 ? `Scarred next round (−25% output): ${scars.join(', ')}.` : 'No scars.'
+    const income = balance.stipend + this.fight.loot
+    const endGold = this.fight.playerEndGold + income
+    renderHud({
+      mode: 'fight',
+      gold: this.run.city.gold,
+      wins: this.run.wins,
+      losses: this.run.losses,
+      round: this.run.round,
+      tool: null,
+      shop: this.run.shop,
+      upgrades: [],
+      selectedBuildingLabel: null,
+      canReady: false,
+      hint: 'Hover a unit for stats and aggro. Paths = routes, Fields = keep flow. Scroll zooms. Space skips.',
+      over: false,
+      endReason: null,
+      fighting: !this.done,
+      showPaths: this.showPaths,
+      showFields: this.showFields,
+      result: this.done
+        ? {
+            outcome: this.fight.outcome,
+            loot: this.fight.loot,
+            scars: `Carry ${this.fight.playerEndGold} + stipend ${balance.stipend} + raid ${this.fight.loot} = ${endGold}. ${scarText}`,
+          }
+        : null,
+    })
+  }
+}

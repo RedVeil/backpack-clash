@@ -1,0 +1,176 @@
+html,
+body,
+#app,
+#game {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #171a14;
+  color: #f4f1e8;
+  font: 16px/1.4 "Segoe UI", sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#app {
+  position: relative;
+  height: 100%;
+}
+
+#game {
+  position: absolute;
+  inset: 0;
+}
+
+#hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+button,
+.bar,
+.panel {
+  pointer-events: auto;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  padding: 12px 16px;
+  background: rgb(18 20 15 / 92%);
+}
+
+.top-bar {
+  border-bottom: 1px solid #30362b;
+}
+
+.shop-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-top: 1px solid #30362b;
+  gap: 8px;
+}
+
+.stats {
+  display: flex;
+  gap: 16px;
+  min-width: 240px;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.offer-buy,
+.upgrade-buy {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.upgrade-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+}
+
+.upgrade-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button {
+  border: 1px solid #8d927f;
+  background: #24281f;
+  color: #f4f1e8;
+  padding: 8px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+button[aria-pressed='true'] {
+  background: #3d7ea6;
+  border-color: #f4f1e8;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#hint {
+  margin: 0;
+  flex: 1 1 280px;
+}
+
+.fight-labels span {
+  position: absolute;
+  left: 16px;
+  font-weight: 600;
+}
+
+.fight-labels span:last-child {
+  left: auto;
+  right: 16px;
+}
+
+.panel {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100% - 32px));
+  padding: 20px;
+  background: #24281f;
+  border: 1px solid #8d927f;
+}
+
+.panel h2,
+.panel p {
+  margin: 0 0 12px;
+}
+
+.panel-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#tooltip {
+  position: fixed;
+  z-index: 20;
+  max-width: 260px;
+  padding: 10px 12px;
+  background: rgb(18 20 15 / 96%);
+  border: 1px solid #8d927f;
+  color: #f4f1e8;
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+#tooltip strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
