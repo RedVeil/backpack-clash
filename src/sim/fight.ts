@@ -41,6 +41,21 @@ import {
   playerTowerMaxX,
   worldBuilding,
 } from './world'
+import {
+  MARKS_PER_SIDE,
+  PATH_SAMPLE_TICKS,
+  createProbe,
+  digestFlow,
+  fnv32,
+  hashText,
+  noteFlow,
+  type FightObservation,
+  type FlowDigest,
+  type FlowKind,
+  type Probe,
+  type TickSample,
+  type UnitMarkSample,
+} from './observe'
 
 type SimBuilding = {
   id: string
@@ -92,8 +107,6 @@ type FlowSet = {
   aroundY: [Int16Array, Int16Array]
 }
 
-type FlowKind = 'smash' | 'rush' | 'loot' | 'siege'
-
 type Grid = {
   buildings: SimBuilding[]
   occ: Uint16Array
@@ -126,6 +139,11 @@ function isLootTarget(kind: BuildingKind): boolean {
 export type ResolveOptions = {
   duration?: number
   replay?: boolean
+}
+
+type RunOptions = ResolveOptions & {
+  /** Set only by observeSiege. Absent on the public resolve path. */
+  probe?: Probe | null
 }
 
 const DIRS = [
@@ -339,10 +357,12 @@ function pulseEco(building: SimBuilding, gold: [number, number]) {
   gold[building.side] += amount
 }
 
-export function resolveSiege(player: City, enemy: City, options: ResolveOptions = {}): FightResult {
+function runSiege(player: City, enemy: City, options: RunOptions = {}): FightResult {
   const tick = balance.fight.tick
   const duration = options.duration ?? balance.fight.duration
   const replay = options.replay ?? false
+  const probe = options.probe ?? null
+  const started = probe ? performance.now() : 0
   const maxTicks = Math.max(0, Math.round(duration / tick))
   const cells = MAP_W * MAP_H
   const grid: Grid = {
@@ -366,7 +386,8 @@ export function resolveSiege(player: City, enemy: City, options: ResolveOptions 
 
   paint(grid)
   paintUnits(grid)
-  rebuildFields(grid)
+  rebuildFields(grid, false, probe)
+  if (probe) sampleOpening(probe, grid)
   if (replay) frames.push(snapshot(0, grid, player, enemy))
 
   const finished = (): FightEnd | null => {
@@ -398,7 +419,12 @@ export function resolveSiege(player: City, enemy: City, options: ResolveOptions 
         if (building.cooldown <= 0) {
           building.cooldown += building.interval
           if (isTowerKind(building.kind)) {
+            const aimStarted = probe ? performance.now() : 0
             const target = nearestEnemyUnit(building, grid.units)
+            if (probe) {
+              probe.observation.meter.targetingMs += performance.now() - aimStarted
+              probe.observation.meter.targetingCalls += 1
+            }
             if (target) target.hp -= building.damage
           } else if (isEcoKind(building.kind)) {
             pulseEco(building, gold)
@@ -419,22 +445,35 @@ export function resolveSiege(player: City, enemy: City, options: ResolveOptions 
     paintUnits(grid)
 
     let dirty = false
-    rebuildFields(grid, true)
+    rebuildFields(grid, true, probe)
+    // Digest before movement. Death ticks are hashed even when this tick is not
+    // a sample, because a later rebuild would overwrite the fields units used.
+    let directed: FlowDigest[] | null = null
+    if (probe && WATCH_TICKS.has(ticks)) directed = digestGrid(grid)
+    const slotsStarted = probe ? performance.now() : 0
     const slots = assignAttackSlots(grid)
+    if (probe) {
+      probe.observation.meter.attackSlotsMs += performance.now() - slotsStarted
+      probe.observation.meter.attackSlotsCalls += 1
+    }
     const ordered = [...grid.units].sort((a, b) => progress(grid, a) - progress(grid, b))
     for (const unit of ordered) {
       if (unit.hp <= 0) continue
-      if (shouldSeekUnits(unit) && engageEnemyUnit(grid, unit)) continue
+      if (shouldSeekUnits(unit) && engageEnemyUnit(grid, unit, probe)) continue
       dirty = stepUnit(grid, unit, slots.get(unit) ?? null) || dirty
     }
     paintUnits(grid)
-    if (killBuildings(grid, t, keepAt)) dirty = true
+    const died = killBuildings(grid, t, keepAt, probe, ticks)
+    if (died) dirty = true
+    if (probe && dirty && !directed) directed = digestGrid(grid)
     if (dirty) {
       paint(grid)
-      rebuildFields(grid)
+      rebuildFields(grid, false, probe)
     }
     if (replay) frames.push(snapshot(t, grid, player, enemy))
     const reason = finished()
+    const isLast = reason !== null || ticks >= maxTicks
+    if (probe && (WATCH_TICKS.has(ticks) || isLast)) sampleTick(probe, grid, ticks, directed, dirty)
     if (reason) {
       endReason = reason
       break
@@ -446,6 +485,12 @@ export function resolveSiege(player: City, enemy: City, options: ResolveOptions 
   for (const building of grid.buildings) {
     if (building.side !== 1 || !building.counted) continue
     loot += raidLootFor(building.kind)
+  }
+
+  if (probe) {
+    probe.observation.endGold = [gold[0], gold[1]]
+    probe.observation.meter.ticks = ticks
+    probe.observation.meter.totalMs = performance.now() - started
   }
 
   return {
@@ -462,6 +507,21 @@ export function resolveSiege(player: City, enemy: City, options: ResolveOptions 
     enemyDestroyedIds: destroyedIds(grid, 1),
     frames,
   }
+}
+
+export function resolveSiege(player: City, enemy: City, options: ResolveOptions = {}): FightResult {
+  return runSiege(player, enemy, options)
+}
+
+/** Same battle as resolveSiege, plus timings and compact samples. */
+export function observeSiege(
+  player: City,
+  enemy: City,
+  options: ResolveOptions = {},
+): { result: FightResult; observation: FightObservation } {
+  const probe = createProbe()
+  const result = runSiege(player, enemy, { ...options, probe })
+  return { result, observation: probe.observation }
 }
 
 export type KeepFlowView = {
@@ -507,17 +567,17 @@ export function computeKeepFlowFields(
   return { nextX: grid.smash.nextX, nextY: grid.smash.nextY }
 }
 
-function rebuildFields(grid: Grid, withContactBlock = false) {
+function rebuildFields(grid: Grid, withContactBlock = false, probe: Probe | null = null) {
   const block0 = withContactBlock ? contactTiles(grid, 0) : undefined
   const block1 = withContactBlock ? contactTiles(grid, 1) : undefined
-  computeFlow(grid, 0, 'smash', block0)
-  computeFlow(grid, 1, 'smash', block1)
-  computeFlow(grid, 0, 'rush')
-  computeFlow(grid, 1, 'rush')
-  computeFlow(grid, 0, 'loot')
-  computeFlow(grid, 1, 'loot')
-  computeFlow(grid, 0, 'siege')
-  computeFlow(grid, 1, 'siege')
+  computeFlow(grid, 0, 'smash', block0, probe)
+  computeFlow(grid, 1, 'smash', block1, probe)
+  computeFlow(grid, 0, 'rush', undefined, probe)
+  computeFlow(grid, 1, 'rush', undefined, probe)
+  computeFlow(grid, 0, 'loot', undefined, probe)
+  computeFlow(grid, 1, 'loot', undefined, probe)
+  computeFlow(grid, 0, 'siege', undefined, probe)
+  computeFlow(grid, 1, 'siege', undefined, probe)
 }
 
 function flowOf(grid: Grid, kind: FlowKind): FlowSet {
@@ -561,7 +621,11 @@ function enemyStepCost(kind: FlowKind, mark: number, hit: SimBuilding | null, go
   return balance.fight.smashBreakCost
 }
 
-function computeFlow(grid: Grid, side: 0 | 1, kind: FlowKind, blocked?: Uint8Array) {
+function computeFlow(grid: Grid, side: 0 | 1, kind: FlowKind, blocked?: Uint8Array, probe: Probe | null = null) {
+  const started = probe ? performance.now() : 0
+  const finish = () => {
+    if (probe) noteFlow(probe.observation.meter, kind, side, performance.now() - started)
+  }
   const flow = flowOf(grid, kind)
   const dist = flow.dist[side]
   const nextX = flow.nextX[side]
@@ -621,6 +685,7 @@ function computeFlow(grid: Grid, side: 0 | 1, kind: FlowKind, blocked?: Uint8Arr
       aroundX[i] = smash.aroundX[side][i]!
       aroundY[i] = smash.aroundY[side][i]!
     }
+    finish()
     return
   }
 
@@ -696,6 +761,7 @@ function computeFlow(grid: Grid, side: 0 | 1, kind: FlowKind, blocked?: Uint8Arr
       aroundY[i] = ay
     }
   }
+  finish()
 }
 
 function towerMayEngage(tower: SimBuilding, unit: Unit): boolean {
@@ -858,12 +924,17 @@ function flowForUnit(grid: Grid, unit: Unit): FlowSet | null {
   return kind ? flowOf(grid, kind) : null
 }
 
-function engageEnemyUnit(grid: Grid, unit: Unit): boolean {
+function engageEnemyUnit(grid: Grid, unit: Unit, probe: Probe | null = null): boolean {
   const range = unit.order === 'hunt' ? MAP_W + MAP_H : engageRangeOf(unit)
+  const aimStarted = probe ? performance.now() : 0
   const foe =
     unit.order === 'hunt'
       ? nearestFoe(grid, unit, range, false)
       : nearestFoe(grid, unit, range, true)
+  if (probe) {
+    probe.observation.meter.targetingMs += performance.now() - aimStarted
+    probe.observation.meter.targetingCalls += 1
+  }
   if (!foe) return false
   const from = tileOf(unit)
   const to = tileOf(foe)
@@ -1083,7 +1154,13 @@ function contactTiles(grid: Grid, side: 0 | 1): Uint8Array {
   return blocked
 }
 
-function killBuildings(grid: Grid, t: number, keepAt: [number | null, number | null]): boolean {
+function killBuildings(
+  grid: Grid,
+  t: number,
+  keepAt: [number | null, number | null],
+  probe: Probe | null = null,
+  tick = 0,
+): boolean {
   let died = false
   for (const building of grid.buildings) {
     if (!building.alive || building.hp > 0) continue
@@ -1092,6 +1169,14 @@ function killBuildings(grid: Grid, t: number, keepAt: [number | null, number | n
     building.counted = true
     died = true
     if (building.kind === 'keep' && keepAt[building.side] === null) keepAt[building.side] = t
+    if (probe) {
+      probe.observation.deaths.push({
+        id: building.id,
+        side: building.side,
+        kind: building.kind,
+        tick,
+      })
+    }
   }
   return died
 }
@@ -1266,4 +1351,127 @@ function snapshot(t: number, grid: Grid, player: City, enemy: City): FightFrame 
       path: enemyUnits.path,
     },
   }
+}
+
+const WATCH_TICKS = new Set<number>(PATH_SAMPLE_TICKS)
+
+function digestGrid(grid: Grid): FlowDigest[] {
+  const out: FlowDigest[] = []
+  for (const kind of ['smash', 'rush', 'loot', 'siege'] as const) {
+    const flow = flowOf(grid, kind)
+    for (const side of [0, 1] as const) {
+      const digested = digestFlow(
+        flow.dist[side],
+        flow.nextX[side],
+        flow.nextY[side],
+        flow.aroundX[side],
+        flow.aroundY[side],
+      )
+      out.push({ kind, side, checksum: digested.checksum, reachable: digested.reachable })
+    }
+  }
+  return out
+}
+
+function blankSample(
+  tick: number,
+  directed: FlowDigest[],
+  settled: FlowDigest[],
+  rebuiltAfterDeaths: boolean,
+): TickSample {
+  return {
+    tick,
+    directed,
+    settled,
+    rebuiltAfterDeaths,
+    playerUnits: 0,
+    enemyUnits: 0,
+    unitChecksum: 0,
+    marks: [],
+  }
+}
+
+function sampleOpening(probe: Probe, grid: Grid) {
+  const directed = digestGrid(grid)
+  const sample = blankSample(0, directed, directed.map((row) => ({ ...row })), false)
+  fillUnits(grid, sample)
+  probe.observation.samples.push(sample)
+}
+
+function sampleTick(
+  probe: Probe,
+  grid: Grid,
+  tick: number,
+  directed: FlowDigest[] | null,
+  rebuiltAfterDeaths: boolean,
+) {
+  const directedDigest = directed ?? digestGrid(grid)
+  const settled = rebuiltAfterDeaths ? digestGrid(grid) : directedDigest.map((row) => ({ ...row }))
+  const sample = blankSample(tick, directedDigest, settled, rebuiltAfterDeaths)
+  fillUnits(grid, sample)
+  probe.observation.samples.push(sample)
+}
+
+function fillUnits(grid: Grid, sample: TickSample) {
+  const slots = assignAttackSlots(grid)
+  let checksum = 2166136261
+  let playerUnits = 0
+  let enemyUnits = 0
+  const marks: UnitMarkSample[] = []
+  const livingIndex: [number, number] = [0, 0]
+  for (const unit of grid.units) {
+    const side = unit.side
+    const living = unit.hp > 0
+    const index = living ? livingIndex[side] : -1
+    if (living) {
+      livingIndex[side] += 1
+      if (side === 0) playerUnits += 1
+      else enemyUnits += 1
+    }
+    const tile = tileOf(unit)
+    const flowKind = living ? activeFlowKind(grid, unit) : null
+    let nextX = -1
+    let nextY = -1
+    let dist = -1
+    if (flowKind && tile.x >= 0 && tile.y >= 0 && tile.x < MAP_W && tile.y < MAP_H) {
+      const flow = flowOf(grid, flowKind)
+      const at = mapIndex(tile.x, tile.y)
+      nextX = flow.nextX[side][at]!
+      nextY = flow.nextY[side][at]!
+      const distance = flow.dist[side][at]!
+      dist = distance >= INF ? -1 : distance
+    }
+    const trace = living ? traceUnit(grid, unit, slots) : emptyTrace(unit)
+    checksum = hashText(checksum, unit.kind)
+    checksum = hashText(checksum, unit.order)
+    checksum = hashText(checksum, trace.intent)
+    checksum = fnv32(checksum, side)
+    checksum = fnv32(checksum, Math.round(unit.x * 1000))
+    checksum = fnv32(checksum, Math.round(unit.y * 1000))
+    checksum = fnv32(checksum, Math.round(unit.hp * 1000))
+    checksum = hashText(checksum, flowKind ?? '')
+    checksum = fnv32(checksum, nextX)
+    checksum = fnv32(checksum, nextY)
+    checksum = fnv32(checksum, dist)
+    if (living && index < MARKS_PER_SIDE) {
+      marks.push({
+        side,
+        index,
+        kind: unit.kind,
+        order: unit.order,
+        x: unit.x,
+        y: unit.y,
+        hp: unit.hp,
+        intent: trace.intent,
+        flow: flowKind,
+        nextX,
+        nextY,
+        dist,
+      })
+    }
+  }
+  sample.playerUnits = playerUnits
+  sample.enemyUnits = enemyUnits
+  sample.unitChecksum = checksum >>> 0
+  sample.marks = marks
 }
