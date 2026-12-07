@@ -1,0 +1,147 @@
+import { balance } from '../../balance'
+import type { FightEnd, FightFrame, FightOutcome, FightResult, GridFrame } from '../types'
+import { fnv32, hashText, type BuildingDeath, type FightObservation, type TickSample } from '../observe'
+import type { BenchScenario, KnownDefect, ScenarioCategory } from '../bench/scenarios'
+
+export type BehaviorRecord = {
+  outcome: FightOutcome
+  endReason: FightEnd
+  ticks: number
+  duration: number
+  playerKeepDestroyedAt: number | null
+  enemyKeepDestroyedAt: number | null
+  playerKeepTick: number | null
+  enemyKeepTick: number | null
+  loot: number
+  playerEndGold: number
+  enemyEndGold: number
+  playerSpawned: number
+  enemySpawned: number
+  playerDestroyedIds: string[]
+  enemyDestroyedIds: string[]
+  deaths: BuildingDeath[]
+  samples: TickSample[]
+  replay: { frames: number; digest: string }
+}
+
+export type ScenarioReference = {
+  id: string
+  category: ScenarioCategory
+  knownDefect: KnownDefect | null
+  behavior: BehaviorRecord
+}
+
+export type RegressionReference = {
+  /**
+   * Fingerprint of the whole balance object. A change here means tuning or
+   * content changed. Update the reference only when that behavior change is intentional.
+   */
+  balanceFingerprint: string
+  scenarios: ScenarioReference[]
+}
+
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map((entry) => stableJson(entry)).join(',')}]`
+  const record = value as Record<string, unknown>
+  const keys = Object.keys(record).sort()
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`
+}
+
+export function balanceFingerprint(): string {
+  let hash = 2166136261
+  hash = hashText(hash, stableJson(balance))
+  return hash.toString(16).padStart(8, '0')
+}
+
+function tickIndex(at: number | null): number | null {
+  if (at === null) return null
+  return Math.round(at / balance.fight.tick)
+}
+
+function sameDuration(ticks: number, duration: number): boolean {
+  return duration === ticks * balance.fight.tick
+}
+
+export function replayDigest(frames: readonly FightFrame[]): { frames: number; digest: string } {
+  let hash = 2166136261
+  hash = fnv32(hash, frames.length)
+  for (const frame of frames) {
+    hash = fnv32(hash, Math.round(frame.t * 1000))
+    hash = hashSide(hash, frame.player)
+    hash = hashSide(hash, frame.enemy)
+  }
+  return { frames: frames.length, digest: hash.toString(16).padStart(8, '0') }
+}
+
+function hashSide(hash: number, side: GridFrame): number {
+  let next = hash
+  next = fnv32(next, side.hp.length)
+  for (const hp of side.hp) next = fnv32(next, Math.round(hp * 1000))
+  for (const cycle of side.cycle) next = fnv32(next, Math.round(cycle * 1000))
+  next = fnv32(next, side.units.length)
+  for (const unit of side.units) {
+    next = hashText(next, unit.kind)
+    next = hashText(next, unit.intent)
+    next = hashText(next, unit.target)
+    next = fnv32(next, Math.round(unit.x * 1000))
+    next = fnv32(next, Math.round(unit.y * 1000))
+    next = fnv32(next, Math.round(unit.hp * 1000))
+    next = fnv32(next, Math.round(unit.targetX * 1000))
+    next = fnv32(next, Math.round(unit.targetY * 1000))
+    next = fnv32(next, unit.pathAt)
+    next = fnv32(next, unit.pathTiles)
+  }
+  for (const tile of side.path) next = fnv32(next, tile)
+  return next
+}
+
+export function behaviorRecord(result: FightResult, observation: FightObservation): BehaviorRecord {
+  if (observation.endGold[0] !== result.playerEndGold) {
+    throw new Error('observed player gold does not match the fight result')
+  }
+  if (!sameDuration(observation.meter.ticks, result.duration)) {
+    throw new Error('observed tick count does not match the fight duration')
+  }
+  return {
+    outcome: result.outcome,
+    endReason: result.endReason,
+    ticks: observation.meter.ticks,
+    duration: result.duration,
+    playerKeepDestroyedAt: result.playerKeepDestroyedAt,
+    enemyKeepDestroyedAt: result.enemyKeepDestroyedAt,
+    playerKeepTick: tickIndex(result.playerKeepDestroyedAt),
+    enemyKeepTick: tickIndex(result.enemyKeepDestroyedAt),
+    loot: result.loot,
+    playerEndGold: result.playerEndGold,
+    enemyEndGold: observation.endGold[1],
+    playerSpawned: result.playerSpawned,
+    enemySpawned: result.enemySpawned,
+    playerDestroyedIds: result.playerDestroyedIds,
+    enemyDestroyedIds: result.enemyDestroyedIds,
+    deaths: observation.deaths,
+    samples: observation.samples,
+    replay: replayDigest(result.frames),
+  }
+}
+
+export function scenarioReference(scenario: BenchScenario, result: FightResult, observation: FightObservation): ScenarioReference {
+  return {
+    id: scenario.id,
+    category: scenario.category,
+    knownDefect: scenario.knownDefect,
+    behavior: behaviorRecord(result, observation),
+  }
+}
+
+export function renderReference(reference: RegressionReference): string {
+  return `// Generated by npm run regression:capture from the current simulation.
+// Locks battle results so a performance change can be checked for behavior drift.
+// knownDefect "side-asymmetry" locks mirrored cities that do not draw.
+// symmetry-barracks is a player loss. congestion-gate is a player win.
+// Neither result is intended gameplay. See docs/architecture/BENCHMARK.md.
+import type { RegressionReference } from './record'
+
+export const regressionReference: RegressionReference = ${JSON.stringify(reference, null, 2)}
+`
+}
