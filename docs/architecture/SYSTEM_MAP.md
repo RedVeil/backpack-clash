@@ -1,0 +1,64 @@
+# System map — baseline v0.1 prototype
+Status: describes code at `main` a7664f1 (E00.2 audit). Describes what exists, not target design; see [GDD](../design/GDD.md). Evidence tags: **[run]** observed by executing code, **[read]** code inspection, **[assume]** inference not verified.
+
+## Layers and dependencies
+```
+main.ts ──► game/ (Phaser + DOM) ──► sim/ (pure TS) ──► balance.ts (global config)
+                     │                  ▲
+                     └──► content/rivals.ts ──┘
+```
+- `sim/` and `content/` import no Phaser, DOM or timers; they run under Vitest's `node` environment **[read][run]**.
+- `game/` reads `balance` directly for labels/costs and holds some rules itself (below) **[read]**.
+- No `Math.random`, `Date.now`, `performance.now` or storage APIs anywhere in `src/` **[read]**.
+- Runtime dependency: `phaser` 3.90.0. Dev: `typescript` 7.0.2, `vite` 8.3.7, `vitest` 5.1.0. All pinned exact; `.npmrc` sets `ignore-scripts` and `save-exact` **[read]**.
+
+## Modules
+| File | Lines | Responsibility |
+|---|---|---|
+| `balance.ts` | 930 | Single `as const` object: grid 30, start gold 80, stipend 12, scar yield 0.75, 10W/3L caps, keep origin, move fee 20%, fight params (tick 0.05 s, duration 75 s, neutral 8 tiles, ranges), 13 units, 43 building kinds (12 purchasable bases + keep, 30 specializations), upgrade table. Type helpers `isEcoKind/isMilitaryKind/isTowerKind`, `SHOP_KINDS` (kinds with `base: true`). |
+| `sim/types.ts` | 97 | `PlacedBuilding`, `City`, `RunState`, `FightResult`, replay frame types. |
+| `sim/placement.ts` | 228 | Footprints, rotation (`rot` 0/1 only matters for non-square), bounds/overlap, `placeBuilding`, `moveBuilding` (fee if `locked`), `setFacing`, `lockAllBuildings`, `makeBuilding`. |
+| `sim/facing.ts` | 60 | Output (spawn) tile from `facing`; `facingIssue` (bounds/occupied); spawn-preserving rotation origin. |
+| `sim/upgrade.ts` | 38 | One-step permanent specialization by swapping `kind`; same footprint and id. |
+| `sim/shop.ts` | 10 | Full catalogue, no rolling/gating. |
+| `sim/economy.ts` | 71 | Per-kind derived values: eco pulse gold, military upkeep, scar penalties, tower stats, loot. |
+| `sim/world.ts` | 59 | Lane = player city 30 + neutral 8 + mirrored enemy city 30 (68×30 tiles); x-mirroring helpers. |
+| `sim/fight.ts` | 1269 | `resolveSiege(player, enemy, {duration, replay})` — full battle, optional per-tick frames; `computeKeepFlowFields` for the debug overlay. |
+| `sim/run.ts` | 74 | `createRun`, `beginBuildPhase` (lock buildings), `settleFight` (scars, W/L, gold carry + stipend + loot, caps). |
+| `content/rivals.ts` | 203 | 10 hand-authored rival layouts indexed by current wins; budget `startGold + wins×stipend`; fight gold `max(40, budget×0.5)` (literal, not in `balance`). |
+| `game/buildScene.ts` | 510 | Build input, ghost placement, facing/rotate keys, Ready → resolves fight → `fight` scene. |
+| `game/fightScene.ts` | 320 | Replays precomputed frames at fixed 1.25×, Skip, overlays (paths/flow fields), Continue → `settleFight` → `build` scene. |
+| `game/draw.ts` | 657 | Phaser Graphics drawing (full clear+redraw each frame), labels as Phaser Text, overlays, UI-only "connection" highlight. |
+| `game/hud.ts` | 243 | DOM HUD (shop buttons, upgrade panel, result panel); module-level handler state. |
+| `game/buildingInfo.ts` | 117 | Tooltips; `linkFamily` grouping used only for placement highlight. |
+
+## State flow (one round)
+1. `BuildScene.init` → `beginBuildPhase(run)` locks all buildings (later moves cost a fee) **[read]**.
+2. Player actions call pure sim functions that return a new `City`; UI keeps `this.run` in scene memory only **[read]**.
+3. `BuildScene.ready()` (UI): blocks if any military output is invalid → `lockAllBuildings` → `rivalForWins(wins)` → `resolveSiege(..., {replay: true})` → scene data `{run, enemy, fight}` **[read]**. **This is the pre-battle commit point; nothing is recorded or persisted.**
+4. `FightScene` plays frames; result is already decided before playback **[read]**.
+5. `Continue` → `settleFight(run, fight)` → new `BuildScene`. Reload loses the run (no persistence) **[read]**.
+
+## Fight simulation (per 0.05 s tick) [read]
+1. Buildings in array order (player first, then enemy): cooldowns; towers hit nearest enemy unit in range (no LOS, limited to `towerNeutralReach` 2 tiles past own border); eco buildings add gold; military pays upkeep from fight gold and spawns at the facing output tile (batch remainder queued; blocked tile = no spend).
+2. Remove dead units; rebuild all flow fields (smash/rush/loot/siege × 2 sides = 8 Dijkstra passes over 2 040 cells, with contact blocking).
+3. Assign building-attack perimeter slots; units sorted by flow distance act sequentially: engage foe (Euclidean aggro, Bresenham LOS blocked by any building) else step/strike via flow field.
+4. Kill buildings; if any died, rebuild 8 fields again. Record frame if `replay`.
+5. End: any keep dead (`keeps`), nothing left that can act (`armies-gone`), or tick cap (`timeout`). `judge`: earlier keep death loses; same tick or no keep death = `draw`.
+
+Unit orders: `smash` (keep, break through), `rush` (keep, avoid buildings, falls back to smash), `hunt` (units first, then any building), `loot` (eco/loot buildings, skirt others), `siege` (any building).
+
+## Configuration
+- One mutable module singleton; every module imports it. Tests mutate it in place (`withBarracksBatch`) **[read]**.
+- No schema, validation, version id or hash. Content (kinds, labels) and tuning (numbers) are mixed **[read]**.
+- Unused/deprecated keys: `fight.breakCost` (deprecated), `fight.unitSize` only re-exported as unused `UNIT_SPACING` **[read]**.
+
+## Rules that live only in the UI [read]
+These bypass any future AI that calls `sim/` directly:
+- Keep cannot be selected/moved (`BuildScene.onDown`); `moveBuilding` itself accepts the keep.
+- Military output must be free/in bounds to place or Ready (`facingIssue` checks in `BuildScene`); `placeBuilding` does not check.
+- Commit sequence (lock → pick rival → resolve) is inside `BuildScene.ready()`.
+- "Buff connection" highlight (`linkFamily`) has no simulation effect.
+
+## Tests (28, all in `src/sim/*.test.ts`)
+Covered: placement purchase/overlap, rotation spawn preservation, shop catalogue, scar yield, settlement arithmetic, spawn/upkeep/batch/blocked output, unit engagement, wall pathing, intent traces, mirroring, rival existence. Not covered: determinism, side symmetry, draw/timeout settlement, run caps, move fees, UI rules above, rival layout validity (overlaps), runtime budget. No UI or browser tests.

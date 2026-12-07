@@ -1,0 +1,63 @@
+# Migration plan — from v0.1 prototype to GDD
+Status: recommendations from E00.2 audit ([BASELINE](../architecture/BASELINE.md), [SYSTEM_MAP](../architecture/SYSTEM_MAP.md)). Nothing here is implemented. Items marked **owner decision** change gameplay or scope and need approval. Agreed GDD rules are not reinterpreted here.
+
+## Principles
+- Keep the game playable after every PR. Add new paths beside old ones and switch call sites behind compatible defaults, e.g. `resolveSiege(p, e, opts, rules = balance)`.
+- Every rule lives in `sim/`. UI only renders and calls commands.
+- Persist inputs and summaries, never replay frames. Records are immutable and versioned; schema changes add migrators instead of editing old data.
+
+## 1. Pre-battle snapshot capture (E01.1) — simplest architecture
+**Capture point:** `BuildScene.ready()`, after the output validation and `lockAllBuildings`, **before** `rivalForWins` / `resolveSiege` [read]. Move that sequence into a pure `sim` function so human UI and headless runs share it:
+```ts
+// sim/run.ts (proposed)
+commitRound(run): { run: RunState /* locked */, city: CitySnapshotContent }
+```
+**Pure module `sim/snapshot.ts`** (no DOM, no clock, no randomness):
+- `CitySnapshotContent` (immutable, deduped): `schemaVersion: 1`, `rulesVersion`, `balanceHash`, `round`, `wins`, `losses`, `gold`, `nextId`, `buildings[{id, kind, x, y, rot, facing, scarred}]`. Store `rot` and `facing` separately; the rotation-coupled spawn migration (E02/E05) will need both. Parcels, terrain, priorities and boons are added as schema versions when those systems exist.
+- `contentKey` = canonical JSON (sorted keys, buildings sorted by id). Dedupe compares keys; a short hash is only a display id.
+- `SnapshotOccurrence` (one per commit, never deduped): `occurrenceId`, `contentKey`, `runId`, `origin {type: 'human'|'ai'|'scripted', agent?, profile?}`, `capturedAt` (ISO UTC), `appVersion`.
+- `BattleRecord` (separate): `battleId`, player occurrence id, enemy content key (scripted rivals are recorded as `origin: 'scripted'` content so battles stay reproducible after layouts change), `seed: null` until E01.2 defines seeds, `rulesVersion`, result summary (`outcome`, `endReason`, duration and keep deaths **in ticks**, spawned, destroyed ids, loot, end gold).
+- `balanceHash`: hash of canonical `balance` JSON, computed at startup. `rulesVersion`: hand-maintained string bumped when rules change; hash catches untracked tuning edits.
+
+**Storage (outside `sim/`)**: `src/persistence/` with one interface `RecordSink { put(record) }`.
+- Browser: append-only `localStorage` key per schema version, plus Export (JSON download) and Import (validate `schemaVersion`, merge with dedupe). Sizes are small: a 15-building city is about 1–2 kB [assume], so thousands fit in a typical 5 MB quota [assume]. Move to IndexedDB only if quota is hit.
+- Headless: in-memory sink for tests; NDJSON file sink for runner scripts.
+
+**Acceptance tests (E01.1):** capture happens before opponent selection; identical cities dedupe content but keep both occurrences; losses and draws are recorded; export→import round-trips; unknown `schemaVersion` is archived, not loaded; capture does not change `resolveSiege` results.
+
+## 2. Headless simulation for automated playtesting
+Usable today [run]: `createRun` → build functions → `resolveSiege` → `settleFight` loops run in Node without Phaser and are deterministic. Gaps, in dependency order:
+1. **Legal commands.** Move UI-only rules (keep immovable, valid output tile, commit sequence) into `sim` commands that return `{ok, run} | {ok: false, reason}`; UI and AI call the same commands. This does not change human gameplay.
+2. **Injectable, validated config** (E01.2). Pass `rules` explicitly with `balance` as the default; validate with plain TS checks, no new dependency. Needed for Balance Lab variants and parallel configs.
+3. **Seed contract** (E01.2). There is no RNG now; any future randomness (terrain, parcels, no-man's-land, AI) must come from a seeded PRNG passed in, recorded in `BattleRecord`.
+4. **Side symmetry (owner decision; fix changes outcomes).** Add a mirrored-city regression test (identical cities → `draw` and equal spawns). Until fixed, every evaluation must run both side assignments and report both.
+5. **Runner.** Start with Vitest-based lab files under a separate include, which needs no new dependency and works now [run]. A standalone CLI needs a TS runner (`tsx`, a new dependency) or Node type stripping (needs `.ts` import extensions repo-wide); whether Vite 8's module runner can replace this is unverified [assume].
+6. **Runtime.** ≈2 s CPU per full fight [run]. 90 round-robin fights ≈ 3 min; 10 000 fights ≈ 5.5 core-hours [assume, extrapolated]. Cheap wins: parallel workers (pure functions), recompute flow fields only when occupancy changes, typed-array heap instead of object nodes in `computeFlow` (89% of CPU). Benchmark replay off as the default for analytics.
+7. **Metrics.** `FightResult` lacks per-unit/building damage and spawn efficiency. Extend summaries for E10; do not mine frames.
+
+## 3. Migration sequence and seams
+| Step | Seam in current code | Compatibility approach | Main risk |
+|---|---|---|---|
+| E01.1 capture | `BuildScene.ready()` → `commitRound` | Additive; no rule change | Forgetting AI/headless path; keep one function |
+| E01.2 config/seeds | `balance` imports everywhere | Default parameter `rules = balance`; migrate modules gradually | Hidden global reads (labels, HUD) |
+| E01.3 commands (proposed) | `placeBuilding/moveBuilding/setFacing/upgradeBuilding` + UI checks | Wrap existing pure functions; UI switches to commands | Behavior drift; add characterization tests first |
+| E01.4 symmetry + benchmark (proposed) | `resolveSiege` tick order, tie-breaks | Regression test + benchmark first; fix behind owner approval | Re-tunes every matchup; old battle records not comparable |
+| E02 territory/terrain | `inBoundsCells`, `world.ts` mirror, `GRID`, `LANE_*` constants | Owned-cell set replaces square bounds; world composed from two city footprints + generated neutral | Map growth multiplies flow-field cost; legacy snapshots map to a 30×30 owned square |
+| E02/E05 rotation-coupled spawn | `facing` field, `setFacing`, `F` key | Derive output from `rot`; migrator maps v1 `facing` → rotation | `rot` has 2 states for non-square footprints and 1 for square ones; four spawn directions need 4 |
+| E03 settlement/food | `pulseEco`, `tryPulse` upkeep, `settleFight` gold carry, rival fight gold | New settlement function; remove in-fight gold last | Rivals rely on fight gold; rework rival budgets at the same time |
+| E04 synergies | UI-only `linkFamily` highlight | Sim-owned influence map; delete UI rule | Preview/sim divergence if UI keeps its own logic |
+| E05 catalogue/levels | `balance.buildings/upgrades`, stub families | Add `level` field; map retired kinds via migrator | Owner decisions on catalogue; snapshot kinds that disappear |
+| E06 combat/LOS/routes | `computeFlow`, `hasLineOfSight`, `towerMayEngage` | Extend step costs and LOS with terrain; add Defend/Support | Performance; symmetry regressions |
+| E07 outcomes/overtime | `judge`, `settleFight`, scars | Draw = loss for both; overtime chip damage; remove generic scars | Records before E07 use old draw rule; tag by `rulesVersion` |
+| E08 matchmaking | `rivalForWins` | Snapshot pool by round; rivals as sparse-pool fallback | Sparse pool policy TBD (open in GDD) |
+
+## 4. Roadmap corrections (applied in [ROADMAP](ROADMAP.md), owner review requested)
+1. **Add E01.3 shared build commands/validation before E02 and E09.** AGENTS.md requires AI to use the same commands, and E02 rewrites placement validity. Today some rules exist only in the UI.
+2. **Add E01.4 side-symmetry regression and runtime benchmark before E08–E10 analytics.** The GDD already requires symmetry/runtime tests before large tournaments; the baseline shows a systematic player-side loss on identical cities. The fix itself is an owner decision because it changes outcomes.
+3. **Couple E03 with rival budget rework.** Rivals depend on in-fight gold and upkeep that E03 removes.
+4. **Treat flow-field performance as an E02/E06 gate**, since larger variable maps multiply cost.
+
+## Open questions for the owner
+- Approve fixing side asymmetry (changes current battle outcomes)?
+- Should scripted rival cities be recorded as `origin: 'scripted'` snapshots (recommended) or only referenced by layout index?
+- E01.1 browser storage: is `localStorage` + JSON export acceptable for now?
