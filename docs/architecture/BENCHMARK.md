@@ -1,6 +1,6 @@
-# Simulation benchmark and regression harness — E00.3a
+# Simulation benchmark and regression harness — E00.3a, with E00.3b cache results
 
-Status: harness only. No gameplay rule changed. Pathfinding still dominates combat, and mirrored cities still fail to draw. Those are measurements and a known defect. This slice does not optimize either one.
+Status: the harness is unchanged in what it locks. E00.3b caches flow fields inside one battle. No gameplay rule changed. Mirrored cities still fail to draw. That is a known defect. Dijkstra and the tick rate are unchanged.
 
 Roles for this slice: design lead scoped it, then prototype development implemented it. Systems design, economy design, and playtest review were skipped. The probe does not change rules, resources, or what a player sees. There is no player-experience hypothesis to judge. Manual gameplay was not run.
 
@@ -133,30 +133,66 @@ Flow fields by type (instrumented run, calls are identical across repeats):
 - **Replay adds 0–12%.** The largest share is in `late-rival` (+12%). In battles with few units, the difference is inside run-to-run noise.
 - **Run-to-run spread is small.** Median and mean differ by under 1.5% in every battle that ticks. Treat changes smaller than that as noise.
 
-## E00.3b: instrumentation that assumes a rebuild every tick
-The current code rebuilds all 8 flow fields at the opening, once per tick (contact-blocked smash), and again after any death. Some instrumentation checks encode that. An optimization that skips unchanged rebuilds, or builds fields per side or on demand, must update the checks below in the same PR. The behavior reference must not change.
+## E00.3b: flow-field caching
 
-**Must change when rebuilds are skipped, per side, or lazy:**
+Roles: the task scoped the slice. Prototype development implemented it. Systems design, economy design, and playtest review were skipped. Rules, resources, and what a player sees are unchanged. There is no player-experience hypothesis. Manual gameplay was not run. The behavior gate is the E00.3a reference. The speed gate is the benchmark below.
 
-| Location | Current check | Why it breaks |
-|---|---|---|
-| `src/sim/bench/run.ts`, `assertMeter` | Throws if any field type has fewer than `ticks + 1` calls | Skipping unchanged ticks drops calls below one per tick. The benchmark aborts. |
-| `src/sim/bench/run.ts`, `assertMeter` | Throws if side 0 and side 1 call counts differ | Per-side invalidation rebuilds only the side whose inputs changed. |
-| `src/sim/regression.test.ts`, "matches an uninstrumented fight and records every flow type" | Every type has `calls >= ticks + 1`, equal side calls, and `sides[0].ms > 0` | Same reasons. A side that is never rebuilt after the opening can also report near-zero time. |
-| `src/sim/benchmark.bench.ts` | Every type has `calls > 0` in every scenario | Holds while the opening builds all 8 fields. Fails if fields are built only when a unit uses that order (for example, `quiet-keeps` and `economy-only` have no units). |
+### Invalidation
+The cache is stored on the fight grid and discarded with it. Nothing is reused across battles.
 
-What replaces them is an E00.3b decision. A check that still fits a skipped, per-side, or lazy rebuild is: calls per type are deterministic across repeats, calls do not exceed the current every-tick count, and skipped or cached rebuilds are counted separately so the calls column is not read as work done.
+`paint` bumps a topology revision. That is the opening occupancy and one bump per tick that destroys any number of buildings, not one bump per building. Goal cells and step costs are read from that occupancy, so the cache does not hash the map. A later terrain or traversal-cost change should bump the same revision.
 
-**Reporting that changes meaning:**
-- Flow timing is recorded inside `computeFlow` (`noteFlow`). A new incremental or cached path that bypasses `computeFlow` is not timed unless it calls the meter itself.
-- The loot fallback that copies the smash field counts as a call.
-- The findings above ("all 8 fields every tick", "at least 2N + 2 calls per type") describe this baseline. Re-run `npm run bench` and record new numbers. Do not edit these.
+- **Rush and siege** recompute when the revision changes (`cold` the first time, then `topology`).
+- **Loot with goals** does the same.
+- **Loot with no goals** points its arrays at the current smash arrays. The first switch is `cold` if loot was never built, otherwise `loot-targets`. Later smash writes, including contact-mask rebuilds and the unblocked rebuild after a death, stay visible without a copy.
+- **Smash** is not reused just because occupancy is unchanged. Each contact-blocked rebuild fills a reused mask buffer from the smash field already stored (the previous rebuild), then compares it to the mask that built the stored field. A different mask is `contact-mask`. An empty mask restores the unblocked field saved for this revision, which is the same result as building with no mask. The post-death rebuild does not apply the contact mask. A field built with a non-empty mask is not used for that unblocked rebuild.
 
-**Must stay identical (behavior reference):**
-- `directed` and `settled` flow checksums hash the full `dist`, `next`, and `around` arrays of all 8 fields at ticks 0, 80, 400, and the final tick. A cached field must equal the field a fresh rebuild would produce at those ticks. `directed` is read right after the in-tick contact-blocked rebuild point, whether that rebuild runs or is skipped.
-- A field type that is never built, or is stored in a different layout, changes its checksum even when no unit moves differently. That is a reference change. Re-capture only with owner review, and record why.
-- `rebuiltAfterDeaths` records whether the tick was marked dirty, not whether `computeFlow` ran.
-- `attackSlotsCalls === ticks` does not depend on flow rebuilds and should keep holding.
+`calls` in the meter are Dijkstra builds. Hits are separate. A loot alias sync is neither.
+
+### Checks that replaced the every-tick assertions
+`assertMeter` now requires, per field type: misses equal calls, calls do not exceed the old ceiling of both sides times (opening + one contact rebuild per tick + one unblocked rebuild per tick), and calls plus hits plus loot fallback syncs is at least 1. Side counts may differ. Repeats must produce the same call, hit, and invalidation counts. `attackSlotsCalls === ticks` still holds. `src/sim/benchmark.bench.ts` still requires a smash, rush, and siege computation in every scenario, because the opening still builds those fields. Loot may be only an alias (`quiet-keeps`).
+
+The behavior reference was not regenerated. `directed` and `settled` checksums still hash the full field arrays. `rebuiltAfterDeaths` still means the tick was marked dirty.
+
+### Measured run
+Same machine and method as a fresh before-run of the uncached code, then the cached code. Replay-off median is the runtime compared below. Speedup is that median divided by the cached median.
+
+Before: Monday, 7 December 2026 at 20:55:12 GMT+5:30 (Asia/Calcutta); 2026-12-07T15:25:12.649Z UTC. The whole `npm run bench` took 360.70 s.
+After: Monday, 7 December 2026 at 21:05:27 GMT+5:30 (Asia/Calcutta); 2026-12-07T15:35:27.250Z UTC. The whole `npm run bench` took 33.46 s.
+Environment for both: Node v22.23.5, V8 12.4.254.21-node.57, linux x64, Intel Xeon Processor (4 logical CPUs), 16 004 MiB. Cloud VM, single-threaded, other load not controlled. The E00.3a table above is an earlier run on the same machine class and is not the before column here.
+
+Previous flow computations are the E00.3a-style counts: every type was rebuilt every tick, so each type has the same count and the total is 4 times that. Those counts include the loot copy. Cached loot calls are Dijkstra only.
+
+| Scenario | Before median ms | After median ms | Speedup | Before flow computations | After (smash/rush/loot/siege) | Smash hit rate | Rush hit rate |
+|---|---:|---:|---:|---:|---|---:|---:|
+| early-small | 1541.29 | 196.60 | 7.84× | 5376 | 622/10/10/10 | 53.7% | 99.3% |
+| mid-rival | 1768.44 | 139.94 | 12.64× | 6504 | 402/6/6/6 | 75.3% | 99.6% |
+| late-rival | 3442.82 | 174.78 | 19.70× | 12032 | 8/8/8/8 | 99.7% | 99.7% |
+| congestion-gate (known defect) | 3178.15 | 530.95 | 5.99× | 11256 | 1300/22/22/22 | 53.8% | 99.2% |
+| dense-defense | 2354.10 | 259.79 | 9.06× | 11208 | 825/20/10/20 | 70.6% | 99.3% |
+| destruction-line | 1772.16 | 142.63 | 12.43× | 6384 | 354/12/12/12 | 77.8% | 99.2% |
+| target-smash | 2092.64 | 195.46 | 10.71× | 7600 | 644/4/4/4 | 66.1% | 99.8% |
+| target-hunt | 1593.91 | 97.21 | 16.40× | 5792 | 312/4/4/4 | 78.5% | 99.7% |
+| target-rush | 2242.25 | 203.19 | 11.04× | 8000 | 669/4/4/4 | 66.5% | 99.8% |
+| target-loot | 1941.35 | 152.26 | 12.75× | 7088 | 486/4/4/4 | 72.6% | 99.8% |
+| target-siege | 1715.01 | 169.10 | 10.14× | 6264 | 554/4/4/4 | 64.6% | 99.7% |
+| economy-only | 3293.56 | 12.48 | 263.91× | 12008 | 2/2/2/2 | 99.9% | 99.9% |
+| quiet-keeps | 1.45 | 1.47 | 0.99× | 8 | 2/2/0/2 | 0% | 0% |
+| symmetry-barracks (known defect) | 2400.22 | 161.96 | 14.82× | 9104 | 523/4/4/4 | 77.0% | 99.8% |
+
+Rush and siege hit rates match in every scenario. `dense-defense` loot does not: that enemy has no loot goals, so the player side aliases smash (0 Dijkstra builds) and the enemy side builds loot 10 times. Hit rate 99.6%, plus one fallback sync. `quiet-keeps` aliases both loot fields (2 fallback syncs) and has no tick in which a field can be reused.
+
+Smash builds are not even across sides, because the two armies do not enter and leave contact on the same ticks. Counts are player/enemy: `symmetry-barracks` 2/521, `mid-rival` 3/399, `target-hunt` 2/310, `dense-defense` 815/10. Rush and siege stay even.
+
+Economy-only computations fell from 12 008 to 8, which is 99.93% fewer. Every battle that ticks is at least 5.99× faster. `quiet-keeps` stays about 1.5 ms. The 0.02 ms median difference is inside the noise of a battle that ends before the first tick.
+
+### Remaining bottlenecks
+- **Smash contact changes.** Where units keep stepping into and off buildings, smash is still most of the time: 347 ms of the 531 ms congestion-gate median, and 67–84% of instrumented time in the other contact-heavy battles. The Dijkstra heap is still an array of objects. That replacement was out of scope.
+- **Stable battles are no longer flow-bound.** `late-rival` recomputes each field 8 times (opening plus three death revisions, both sides) and spends 8.63 ms in Dijkstra. Replay-on median is 411.87 ms against replay-off 174.78 ms. Attack slots are 74.10 ms and targeting is 50.85 ms.
+- **Cache checks are small.** The slowest check total is 10.93 ms (`late-rival`, 1 500 ticks). `economy-only` spends 9.56 ms checking and 2.29 ms in Dijkstra, inside a 12.48 ms battle.
+- **`quiet-keeps` still pays for the opening fields.** There is no second tick to cache.
+
+Not done, on purpose: lazy per-order fields, a new pathfinding algorithm, multithreading, tick-rate changes, and any combat-symmetry fix.
 
 ## Remaining gaps
 - One machine and one run. No CPU pinning, no isolation from other VM load.

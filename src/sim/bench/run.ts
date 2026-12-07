@@ -1,7 +1,13 @@
 import { cpus, totalmem } from 'node:os'
 import { balance } from '../../balance'
 import { observeSiege, resolveSiege } from '../fight'
-import { FLOW_KINDS, type FightMeter, type FlowKind } from '../observe'
+import {
+  FLOW_KINDS,
+  INVALIDATION_REASONS,
+  type FightMeter,
+  type FlowKind,
+  type InvalidationReason,
+} from '../observe'
 import { BENCH_SCENARIOS, type BenchScenario } from './scenarios'
 import { collectRuns, summarizeTimes, type TimeStats } from './stats'
 
@@ -21,7 +27,16 @@ export type ExecutionEnvironment = {
 
 export type FlowReport = Record<
   FlowKind,
-  { calls: number; meanMs: number; sideCalls: [number, number] }
+  {
+    /** Dijkstra computations. Cache hits are not included. */
+    calls: number
+    meanMs: number
+    sideCalls: [number, number]
+    hits: number
+    sideHits: [number, number]
+    /** Hits divided by hits plus computations. Loot fallback syncs are not in this rate. */
+    hitRate: number
+  }
 >
 
 export type ScenarioBench = {
@@ -41,6 +56,10 @@ export type ScenarioBench = {
   targetingCalls: number
   attackSlotsMeanMs: number
   attackSlotsCalls: number
+  cacheCheckMeanMs: number
+  invalidations: Record<InvalidationReason, number>
+  lootFallbackSyncs: number
+  emptyMaskRestores: number
 }
 
 export type BenchReport = {
@@ -90,19 +109,53 @@ function assertSameTicks(id: string, label: string, runs: readonly Measured[]) {
   }
 }
 
+/** Opening, one contact rebuild per tick, and one unblocked rebuild if that tick also destroys a building. */
+function everyTickCeiling(ticks: number): number {
+  return 2 * (1 + 2 * ticks)
+}
+
+function reasonTotal(reasons: Record<InvalidationReason, number>): number {
+  return INVALIDATION_REASONS.reduce((sum, reason) => sum + reasons[reason], 0)
+}
+
 function assertMeter(id: string, meter: FightMeter) {
   if (meter.attackSlotsCalls !== meter.ticks) {
     throw new Error(`${id} attack-slot calls ${meter.attackSlotsCalls} did not match ticks ${meter.ticks}`)
   }
+  const ceiling = everyTickCeiling(meter.ticks)
+  let misses = 0
   for (const kind of FLOW_KINDS) {
     const row = meter.flow[kind]
-    if (row.calls < meter.ticks + 1) {
-      throw new Error(`${id} ${kind} flow calls ${row.calls} were below ticks+1 (${meter.ticks + 1})`)
+    if (row.misses !== row.calls) {
+      throw new Error(`${id} ${kind} misses ${row.misses} did not match computations ${row.calls}`)
     }
-    if (row.sides[0].calls !== row.sides[1].calls) {
-      throw new Error(`${id} ${kind} flow calls differed by side`)
+    if (row.calls > ceiling) {
+      throw new Error(`${id} ${kind} computations ${row.calls} exceeded the every-tick ceiling ${ceiling}`)
     }
+    const fallbacks = kind === 'loot' ? meter.lootFallbackSyncs : 0
+    if (row.calls + row.hits + fallbacks < 1) {
+      throw new Error(`${id} ${kind} produced no field`)
+    }
+    if (reasonTotal(row.invalidations) !== row.misses + fallbacks) {
+      throw new Error(`${id} ${kind} invalidations did not match computations and loot fallbacks`)
+    }
+    misses += row.misses
   }
+  if (reasonTotal(meter.invalidations) !== misses + meter.lootFallbackSyncs) {
+    throw new Error(`${id} invalidation total did not match computations and loot fallbacks`)
+  }
+  if (meter.cacheCheckMs < 0) {
+    throw new Error(`${id} cache-check time was negative`)
+  }
+}
+
+function flowSignature(meter: FightMeter): string {
+  const kinds = FLOW_KINDS.map((kind) => {
+    const row = meter.flow[kind]
+    const reasons = INVALIDATION_REASONS.map((reason) => row.invalidations[reason]).join(',')
+    return `${kind}:${row.calls}:${row.hits}:${row.sides[0].calls}:${row.sides[1].calls}:${reasons}`
+  }).join('|')
+  return `${kinds}|fb:${meter.lootFallbackSyncs}|empty:${meter.emptyMaskRestores}|topo:${meter.topologyRevision}`
 }
 
 function mean(values: readonly number[]): number {
@@ -119,23 +172,31 @@ function profileScenario(scenario: BenchScenario, warmup: number, repeats: numbe
     return { ms: performance.now() - start, meter: observed.observation.meter }
   })
   for (const run of runs) assertMeter(scenario.id, run.meter)
-  const calls = runs[0]!.meter.flow.smash.calls
+  const signature = flowSignature(runs[0]!.meter)
   for (const run of runs) {
-    if (run.meter.ticks !== runs[0]!.meter.ticks || run.meter.flow.smash.calls !== calls) {
+    if (run.meter.ticks !== runs[0]!.meter.ticks || flowSignature(run.meter) !== signature) {
       throw new Error(`${scenario.id} instrumented structure changed across repeats`)
     }
   }
   return { meters: runs.map((run) => run.meter), instrumentedMs: runs.map((run) => run.ms) }
 }
 
+function hitRate(hits: number, calls: number): number {
+  const total = hits + calls
+  return total === 0 ? 0 : hits / total
+}
+
 function flowReport(meters: readonly FightMeter[]): FlowReport {
   const report = {} as FlowReport
   for (const kind of FLOW_KINDS) {
-    const calls = meters[0]!.flow[kind].calls
+    const first = meters[0]!.flow[kind]
     report[kind] = {
-      calls,
+      calls: first.calls,
       meanMs: mean(meters.map((meter) => meter.flow[kind].ms)),
-      sideCalls: [meters[0]!.flow[kind].sides[0].calls, meters[0]!.flow[kind].sides[1].calls],
+      sideCalls: [first.sides[0].calls, first.sides[1].calls],
+      hits: first.hits,
+      sideHits: [first.sides[0].hits, first.sides[1].hits],
+      hitRate: hitRate(first.hits, first.calls),
     }
   }
   return report
@@ -177,6 +238,10 @@ export function measureScenario(
     targetingCalls: profiled.meters[0]!.targetingCalls,
     attackSlotsMeanMs: mean(profiled.meters.map((meter) => meter.attackSlotsMs)),
     attackSlotsCalls: profiled.meters[0]!.attackSlotsCalls,
+    cacheCheckMeanMs: mean(profiled.meters.map((meter) => meter.cacheCheckMs)),
+    invalidations: { ...profiled.meters[0]!.invalidations },
+    lootFallbackSyncs: profiled.meters[0]!.lootFallbackSyncs,
+    emptyMaskRestores: profiled.meters[0]!.emptyMaskRestores,
   }
 }
 
@@ -214,8 +279,8 @@ export function formatBenchReport(report: BenchReport): string {
     `Runtime: Node ${env.node}, V8 ${env.v8}, ${env.platform} ${env.arch}`,
     `CPU: ${env.cpuModel} (${env.logicalCpus} logical), memory ${Math.round(env.totalMemoryBytes / (1024 * 1024))} MiB`,
     `Method: ${report.warmup} warm-up run discarded per mode, then ${report.repeats} measured runs. Mean and median use measured runs only.`,
-    'Modes: replay off and replay on are uninstrumented `resolveSiege` wall times. Flow, targeting and attack-slot times come from a separate instrumented `observeSiege` run with replay off. Those subsystem times include timer overhead and are not a partition of the uninstrumented total.',
-    'Flow share is flow time divided by the instrumented wall time.',
+    'Modes: replay off and replay on are uninstrumented `resolveSiege` wall times. Flow, targeting, attack-slot and cache-check times come from a separate instrumented `observeSiege` run with replay off. Those subsystem times include timer overhead and are not a partition of the uninstrumented total.',
+    'Flow calls are Dijkstra computations. A cache hit reuses the stored field. Flow share is Dijkstra time divided by the instrumented wall time. Hit rate is hits divided by hits plus computations. Loot fallback syncs are not part of that rate.',
     '',
     '| Scenario | Ticks | Off mean ms | Off median | On mean ms | On median | Flow ms | Flow share | Targeting ms | Slots ms |',
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
@@ -227,12 +292,26 @@ export function formatBenchReport(report: BenchReport): string {
     )
   }
   lines.push('', '## Flow fields by type', '')
-  lines.push('| Scenario | smash calls | smash ms | rush calls | rush ms | loot calls | loot ms | siege calls | siege ms |')
-  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|')
+  lines.push(
+    '| Scenario | smash calls | smash hits | smash hit rate | smash ms | rush calls | rush hits | rush hit rate | rush ms | loot calls | loot hits | loot hit rate | loot ms | siege calls | siege hits | siege hit rate | siege ms |',
+  )
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
   for (const scenario of report.scenarios) {
-    const cell = (kind: FlowKind) => `${scenario.flow[kind].calls} | ${ms(scenario.flow[kind].meanMs)}`
+    const cell = (kind: FlowKind) => {
+      const row = scenario.flow[kind]
+      return `${row.calls} (${row.sideCalls[0]}/${row.sideCalls[1]}) | ${row.hits} | ${pct(row.hitRate)} | ${ms(row.meanMs)}`
+    }
+    lines.push(`| ${scenario.id} | ${cell('smash')} | ${cell('rush')} | ${cell('loot')} | ${cell('siege')} |`)
+  }
+  lines.push('', '## Cache checks and invalidations', '')
+  lines.push(
+    '| Scenario | cache check ms | cold | topology | contact-mask | loot-targets | loot fallbacks | empty-mask restores |',
+  )
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|')
+  for (const scenario of report.scenarios) {
+    const reasons = scenario.invalidations
     lines.push(
-      `| ${scenario.id} | ${cell('smash')} | ${cell('rush')} | ${cell('loot')} | ${cell('siege')} |`,
+      `| ${scenario.id} | ${ms(scenario.cacheCheckMeanMs)} | ${reasons.cold} | ${reasons.topology} | ${reasons['contact-mask']} | ${reasons['loot-targets']} | ${scenario.lootFallbackSyncs} | ${scenario.emptyMaskRestores} |`,
     )
   }
   lines.push('')
