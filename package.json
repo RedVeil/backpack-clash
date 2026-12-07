@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
+    "bench": "vitest run --mode bench src/sim/benchmark.bench.ts",
+    "regression:capture": "vitest run --mode capture src/sim/regression.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

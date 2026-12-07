@@ -60,5 +60,7 @@ These bypass any future AI that calls `sim/` directly:
 - Commit sequence (lock → pick rival → resolve) is inside `BuildScene.ready()`.
 - "Buff connection" highlight (`linkFamily`) has no simulation effect.
 
-## Tests (28, all in `src/sim/*.test.ts`)
-Covered: placement purchase/overlap, rotation spawn preservation, shop catalogue, scar yield, settlement arithmetic, spawn/upkeep/batch/blocked output, unit engagement, wall pathing, intent traces, mirroring, rival existence. Not covered: determinism, side symmetry, draw/timeout settlement, run caps, move fees, UI rules above, rival layout validity (overlaps), runtime budget. No UI or browser tests.
+## Tests (28 at E00.2, all in `src/sim/*.test.ts`)
+Covered: placement purchase/overlap, rotation spawn preservation, shop catalogue, scar yield, settlement arithmetic, spawn/upkeep/batch/blocked output, unit engagement, wall pathing, intent traces, mirroring, rival existence. Not covered at E00.2: determinism, side symmetry, draw/timeout settlement, run caps, move fees, UI rules above, rival layout validity (overlaps), runtime budget. No UI or browser tests.
+
+E00.3a adds opt-in observation inside `resolveSiege` (`observeSiege`). Clocks run only when a probe is passed. The public `resolveSiege` result is unchanged. New modules: `sim/observe.ts` (meter and digests), `sim/bench/` (scenarios and the benchmark runner), `sim/regression/` (reference record). `npm test` compares battles to `src/sim/regression/reference.ts`. `npm run bench` writes timings to `bench-report.md` and is skipped by `npm test`. See [BENCHMARK](BENCHMARK.md).

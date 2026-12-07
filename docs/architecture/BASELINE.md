@@ -1,5 +1,5 @@
 # Baseline validation — E00.2
-Status: audit of `main` a7664f1 on 2026-12-07. No gameplay code changed. Evidence tags: **[run]** executed, **[read]** code inspection, **[assume]** unverified inference. Architecture detail: [SYSTEM_MAP](SYSTEM_MAP.md). Follow-up plan: [MIGRATION_PLAN](../implementation/MIGRATION_PLAN.md).
+Status: audit of `main` a7664f1 on 2026-12-07. No gameplay code changed. Evidence tags: **[run]** executed, **[read]** code inspection, **[assume]** unverified inference. Architecture detail: [SYSTEM_MAP](SYSTEM_MAP.md). Follow-up plan: [MIGRATION_PLAN](../implementation/MIGRATION_PLAN.md). E00.3a locks this behavior, including side asymmetry as a known defect, in [BENCHMARK](BENCHMARK.md).
 
 ## 1. Commands and results [run]
 Environment: Linux, Node 22.23.5, npm 10.9.9, `npm ci` from lockfile (41 packages, `found 0 vulnerabilities`).
