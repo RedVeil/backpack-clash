@@ -4,7 +4,7 @@ Status: planned; issue IDs are stable epic identifiers, not GitHub numbers. Each
 | Epic | Scope | Depends on |
 |---|---|---|
 | E00 | GDD, agent contract, baseline audit and validation | — |
-| E01 | Early snapshot capture, versioned data/config | E00 |
+| E01 | Early snapshot capture, versioned data/config, shared build commands, side-symmetry/runtime harness | E00 |
 | E02 | Irregular territory, parcels, terrain, variable battlefield | E01 |
 | E03 | Gold settlement, local food capacity and priorities | E01,E02 |
 | E04 | Local/global synergies, direct auras | E03 |
@@ -17,4 +17,5 @@ Status: planned; issue IDs are stable epic identifiers, not GitHub numbers. Each
 | E11 | Integrated player UX and feedback | E02–E08; incremental |
 | E12 | Playtesting and refinement | E09–E11 |
 
-First tasks: E00.1 documentation/setup (this PR); E00.2 baseline validation and architecture map (run npm test/build, document existing rules, identify migration seams, no redesign). E01.1 capture current pre-battle snapshots immediately with durable local export/import and version metadata; E01.2 validated configuration and deterministic seed contracts. Preserve recordings across later schema changes. Before each subsequent epic, write concrete acceptance cases and resolve open design choices rather than asking an agent to implement the entire epic.
+First tasks: E00.1 documentation/setup (this PR); E00.2 baseline validation and architecture map (run npm test/build, document existing rules, identify migration seams, no redesign). E01.1 capture current pre-battle snapshots immediately with durable local export/import and version metadata; E01.2 validated configuration and deterministic seed contracts. Preserve recordings across later schema changes.
+E00.2 audit additions (see [BASELINE](../architecture/BASELINE.md), [MIGRATION_PLAN](MIGRATION_PLAN.md)): E01.3 move UI-only rules into shared sim commands (required before E02 placement changes and E09 AI); E01.4 mirrored-city symmetry regression test and runtime benchmark (required before E08–E10 metrics; fixing the measured player-side bias changes outcomes and needs owner approval). E03 includes rival budget rework, since rivals depend on in-fight gold. Flow-field performance gates E02/E06 map growth. Before each subsequent epic, write concrete acceptance cases and resolve open design choices rather than asking an agent to implement the entire epic.
