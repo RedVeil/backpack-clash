@@ -1,0 +1,20 @@
+# Implementation roadmap
+Status: planned; issue IDs are stable epic identifiers, not GitHub numbers. Each epic must be sliced into small agent PRs before implementation. No gameplay changes in E00 setup. Dependencies are minimum gates; UI/tests accompany every slice.
+
+| Epic | Scope | Depends on |
+|---|---|---|
+| E00 | GDD, agent contract, baseline audit and validation | — |
+| E01 | Early snapshot capture, versioned data/config | E00 |
+| E02 | Irregular territory, parcels, terrain, variable battlefield | E01 |
+| E03 | Gold settlement, local food capacity and priorities | E01,E02 |
+| E04 | Local/global synergies, direct auras | E03 |
+| E05 | Catalogue, upgrades, specializations, management | E02–E04 |
+| E06 | Combat behaviors, abilities, terrain LOS, routes | E02–E05 |
+| E07 | Overtime, run outcomes, rewards and boons | E03–E06 |
+| E08 | Snapshot library and matchmaking | E01,E07 |
+| E09 | Heuristic AI build agents and self-play | E05–E08 |
+| E10 | Balance Lab, simulation and analytics | E01; incremental through E09 |
+| E11 | Integrated player UX and feedback | E02–E08; incremental |
+| E12 | Playtesting and refinement | E09–E11 |
+
+First tasks: E00.1 documentation/setup (this PR); E00.2 baseline validation and architecture map (run npm test/build, document existing rules, identify migration seams, no redesign). E01.1 capture current pre-battle snapshots immediately with durable local export/import and version metadata; E01.2 validated configuration and deterministic seed contracts. Preserve recordings across later schema changes. Before each subsequent epic, write concrete acceptance cases and resolve open design choices rather than asking an agent to implement the entire epic.
