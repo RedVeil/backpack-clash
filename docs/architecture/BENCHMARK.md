@@ -73,7 +73,9 @@ npm run bench
 npm run regression:capture
 ```
 
-`npm test` skips the benchmark. The benchmark sets `BENCH=1` and is not a pass/fail gate. One warm-up run is discarded for each mode, then three runs are measured. Mean and median use the measured runs only. The report is written to `bench-report.md` in the repo root (gitignored), or to the path in `BENCH_OUT`.
+The scripts select behavior with Vitest's `--mode` flag (`--mode bench`, `--mode capture`), read in tests as `import.meta.env.MODE`. They use no shell variable syntax, so they run the same in bash, PowerShell, and `cmd.exe`. `npm test` runs in the default `test` mode, which skips the benchmark and compares against the reference instead of rewriting it.
+
+The benchmark is not a pass/fail gate. One warm-up run is discarded for each mode, then three runs are measured. Mean and median use the measured runs only. The report is written to `bench-report.md` in the repo root (gitignored). The optional `BENCH_OUT` environment variable overrides that path.
 
 Cost: 14 scenarios × 3 modes × 4 runs = 168 full battles. That took 360 s on the machine below. The regression check in `npm test` re-simulates all 14 battles with replay on, plus a plain run of each. That raised `npm test` from about 13 s (E00.2) to about 68 s.
 
@@ -130,6 +132,31 @@ Flow fields by type (instrumented run, calls are identical across repeats):
 - **Targeting and attack slots are small.** The busiest battles spend about 50–60 ms on targeting and about 100–120 ms on attack slots. Together that is under 5% of total time.
 - **Replay adds 0–12%.** The largest share is in `late-rival` (+12%). In battles with few units, the difference is inside run-to-run noise.
 - **Run-to-run spread is small.** Median and mean differ by under 1.5% in every battle that ticks. Treat changes smaller than that as noise.
+
+## E00.3b: instrumentation that assumes a rebuild every tick
+The current code rebuilds all 8 flow fields at the opening, once per tick (contact-blocked smash), and again after any death. Some instrumentation checks encode that. An optimization that skips unchanged rebuilds, or builds fields per side or on demand, must update the checks below in the same PR. The behavior reference must not change.
+
+**Must change when rebuilds are skipped, per side, or lazy:**
+
+| Location | Current check | Why it breaks |
+|---|---|---|
+| `src/sim/bench/run.ts`, `assertMeter` | Throws if any field type has fewer than `ticks + 1` calls | Skipping unchanged ticks drops calls below one per tick. The benchmark aborts. |
+| `src/sim/bench/run.ts`, `assertMeter` | Throws if side 0 and side 1 call counts differ | Per-side invalidation rebuilds only the side whose inputs changed. |
+| `src/sim/regression.test.ts`, "matches an uninstrumented fight and records every flow type" | Every type has `calls >= ticks + 1`, equal side calls, and `sides[0].ms > 0` | Same reasons. A side that is never rebuilt after the opening can also report near-zero time. |
+| `src/sim/benchmark.bench.ts` | Every type has `calls > 0` in every scenario | Holds while the opening builds all 8 fields. Fails if fields are built only when a unit uses that order (for example, `quiet-keeps` and `economy-only` have no units). |
+
+What replaces them is an E00.3b decision. A check that still fits a skipped, per-side, or lazy rebuild is: calls per type are deterministic across repeats, calls do not exceed the current every-tick count, and skipped or cached rebuilds are counted separately so the calls column is not read as work done.
+
+**Reporting that changes meaning:**
+- Flow timing is recorded inside `computeFlow` (`noteFlow`). A new incremental or cached path that bypasses `computeFlow` is not timed unless it calls the meter itself.
+- The loot fallback that copies the smash field counts as a call.
+- The findings above ("all 8 fields every tick", "at least 2N + 2 calls per type") describe this baseline. Re-run `npm run bench` and record new numbers. Do not edit these.
+
+**Must stay identical (behavior reference):**
+- `directed` and `settled` flow checksums hash the full `dist`, `next`, and `around` arrays of all 8 fields at ticks 0, 80, 400, and the final tick. A cached field must equal the field a fresh rebuild would produce at those ticks. `directed` is read right after the in-tick contact-blocked rebuild point, whether that rebuild runs or is skipped.
+- A field type that is never built, or is stored in a different layout, changes its checksum even when no unit moves differently. That is a reference change. Re-capture only with owner review, and record why.
+- `rebuiltAfterDeaths` records whether the tick was marked dirty, not whether `computeFlow` ran.
+- `attackSlotsCalls === ticks` does not depend on flow rebuilds and should keep holding.
 
 ## Remaining gaps
 - One machine and one run. No CPU pinning, no isolation from other VM load.

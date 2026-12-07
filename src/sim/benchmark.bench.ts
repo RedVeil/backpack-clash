@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { formatBenchReport, runBenchmark } from './bench/run'
 import { BENCH_SCENARIOS } from './bench/scenarios'
 
-describe.skipIf(process.env.BENCH !== '1')('simulation benchmark', () => {
+describe.skipIf(import.meta.env.MODE !== 'bench')('simulation benchmark', () => {
   it('measures every scenario with a discarded warm-up', () => {
     const report = runBenchmark()
     const text = formatBenchReport(report)

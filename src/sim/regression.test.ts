@@ -127,7 +127,7 @@ describe('fight observation', () => {
 })
 
 describe('simulation regression', () => {
-  if (process.env.CAPTURE === '1') {
+  if (import.meta.env.MODE === 'capture') {
     it('writes the behavior reference', () => {
       const reference = captureReference()
       writeFileSync('src/sim/regression/reference.ts', renderReference(reference))
