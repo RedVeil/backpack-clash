@@ -1,21 +1,15 @@
 import Phaser from 'phaser'
-import {
-  balance,
-  GRID,
-  FACE_DELTA,
-  isEcoKind,
-  isMilitaryKind,
-  isTowerKind,
-  type BuildingKind,
-  type Facing,
-  type UnitKind,
-} from '../balance'
+import { FACE_DELTA, type BuildingKind, type Facing, type UnitKind } from '../balance'
+import { isEcoKind, isMilitaryKind, isTowerKind, requireBuilding, requireUnit } from '../sim/catalog'
 import { outputCell } from '../sim/facing'
+import type { SimRules } from '../sim/rules'
+import type { LaneGeometry } from '../sim/rules'
 import type { Cell, GridFrame } from '../sim/types'
-import { ENEMY_CITY_ORIGIN, LANE_W, NEUTRAL, worldBuilding } from '../sim/world'
+import { LANE_W, NEUTRAL, worldBuilding } from '../sim/world'
 import { linkFamily, shortLabel } from './buildingInfo'
 
 export const TILE = 16
+/** Shipped neutral width. A scene draws `run.rules.geometry` instead. */
 export const APPROACH = NEUTRAL
 export const LANE_TILES_W = LANE_W
 
@@ -167,13 +161,14 @@ function drawUnitList(
   color: number,
   originX: number,
   originY: number,
+  rules: SimRules,
 ) {
   for (const unit of units) {
     if (unit.hp <= 0) continue
     const cx = originX + unit.x * TILE
     const cy = originY + unit.y * TILE
     drawUnitIcon(graphics, cx, cy, unit.kind, color)
-    drawUnitHp(graphics, cx, cy, unit.hp / balance.units[unit.kind].hp)
+    drawUnitHp(graphics, cx, cy, unit.hp / requireUnit(rules, unit.kind).hp)
   }
 }
 
@@ -260,21 +255,27 @@ export class BuildingLabels {
   }
 }
 
-export function drawCityGrid(graphics: Phaser.GameObjects.Graphics, originX: number, originY: number) {
+export function drawCityGrid(
+  graphics: Phaser.GameObjects.Graphics,
+  originX: number,
+  originY: number,
+  geometry: LaneGeometry,
+) {
+  const grid = geometry.grid
   graphics.lineStyle(1, 0x30362b, 1)
-  for (let i = 0; i <= GRID; i++) {
-    graphics.lineBetween(originX + i * TILE, originY, originX + i * TILE, originY + GRID * TILE)
-    graphics.lineBetween(originX, originY + i * TILE, originX + GRID * TILE, originY + i * TILE)
+  for (let i = 0; i <= grid; i++) {
+    graphics.lineBetween(originX + i * TILE, originY, originX + i * TILE, originY + grid * TILE)
+    graphics.lineBetween(originX, originY + i * TILE, originX + grid * TILE, originY + i * TILE)
   }
   graphics.lineStyle(2, 0xc4554a, 0.9)
-  graphics.strokeRect(originX + (GRID - 1) * TILE, originY, TILE, GRID * TILE)
+  graphics.strokeRect(originX + (grid - 1) * TILE, originY, TILE, grid * TILE)
 
-  const bufferX = originX + GRID * TILE
+  const bufferX = originX + grid * TILE
   graphics.fillStyle(0x1a1e16, 0.35)
-  graphics.fillRect(bufferX, originY, NEUTRAL * TILE, GRID * TILE)
+  graphics.fillRect(bufferX, originY, geometry.neutral * TILE, grid * TILE)
   graphics.lineStyle(1, 0x30362b, 0.45)
-  for (let i = 0; i <= NEUTRAL; i++) {
-    graphics.lineBetween(bufferX + i * TILE, originY, bufferX + i * TILE, originY + GRID * TILE)
+  for (let i = 0; i <= geometry.neutral; i++) {
+    graphics.lineBetween(bufferX + i * TILE, originY, bufferX + i * TILE, originY + grid * TILE)
   }
 }
 
@@ -283,6 +284,7 @@ export function drawBuildingShell(
   originX: number,
   originY: number,
   building: DrawBuilding,
+  rules: SimRules,
   options: { hpRatio?: number | null; cycle?: number | null } = {},
 ) {
   const color = strokeFor(building.kind)
@@ -313,7 +315,7 @@ export function drawBuildingShell(
     graphics.fillRect(px + 3, barY, (pw - 6) * ratio, 4)
   }
 
-  if (building.facing !== undefined && isMilitaryKind(building.kind)) {
+  if (building.facing !== undefined && isMilitaryKind(rules, building.kind)) {
     const local = outputCell({ cells: building.cells, facing: building.facing })
     if (local) {
       drawSpawnTriangle(
@@ -371,6 +373,7 @@ export function labelEntriesForCity(
   buildings: readonly DrawBuilding[],
   originX: number,
   originY: number,
+  rules: SimRules,
   hiddenId?: string | null,
 ): LabelEntry[] {
   const entries: LabelEntry[] = []
@@ -379,7 +382,7 @@ export function labelEntriesForCity(
     const color = `#${strokeFor(building.kind).toString(16).padStart(6, '0')}`
     entries.push({
       id: building.id ?? `${building.kind}-${building.x}-${building.y}`,
-      text: shortLabel(building.kind),
+      text: shortLabel(rules, building.kind),
       x: originX + (building.x + building.w / 2) * TILE,
       y: originY + (building.y + building.h / 2) * TILE,
       color,
@@ -397,41 +400,43 @@ export function drawCity(
   cycles: number[] | null,
   units: GridFrame['units'],
   unitColor: number,
+  rules: SimRules,
 ) {
-  drawCityGrid(graphics, originX, originY)
+  drawCityGrid(graphics, originX, originY, rules.geometry)
   buildings.forEach((building, index) => {
     if (hp && hp[index]! <= 0) return
-    const max = balance.buildings[building.kind].hp
-    drawBuildingShell(graphics, originX, originY, building, {
+    const max = requireBuilding(rules, building.kind).hp
+    drawBuildingShell(graphics, originX, originY, building, rules, {
       hpRatio: hp ? hp[index]! / max : null,
-      cycle: hasClock(building.kind) ? (cycles ? cycles[index]! : 0) : null,
+      cycle: hasClock(rules, building.kind) ? (cycles ? cycles[index]! : 0) : null,
     })
   })
 
-  drawUnitList(graphics, units, unitColor, originX, originY)
+  drawUnitList(graphics, units, unitColor, originX, originY, rules)
 }
 
 /** Cycle bar is the produce or shoot timer. Passive buildings have no clock. */
-function hasClock(kind: BuildingKind): boolean {
-  return isEcoKind(kind) || isMilitaryKind(kind) || isTowerKind(kind)
+function hasClock(rules: SimRules, kind: BuildingKind): boolean {
+  return isEcoKind(rules, kind) || isMilitaryKind(rules, kind) || isTowerKind(rules, kind)
 }
 
 export function focusCamera(
   camera: Phaser.Cameras.Scene2D.Camera,
   originX: number,
   originY: number,
+  geometry: LaneGeometry,
 ) {
-  const tilesW = GRID + APPROACH
-  const tilesH = GRID
+  const tilesW = geometry.grid + geometry.neutral
+  const tilesH = geometry.grid
   const zoom = Math.min(camera.width / (tilesW * TILE), camera.height / (tilesH * TILE))
   camera.setZoom(Math.max(0.2, zoom))
   camera.centerOn(originX + (tilesW / 2) * TILE, originY + (tilesH / 2) * TILE)
 }
 
-export function focusLaneCamera(camera: Phaser.Cameras.Scene2D.Camera) {
-  const zoom = Math.min(camera.width / (LANE_W * TILE), (camera.height - 40) / ((GRID + 2) * TILE))
+export function focusLaneCamera(camera: Phaser.Cameras.Scene2D.Camera, geometry: LaneGeometry) {
+  const zoom = Math.min(camera.width / (geometry.laneW * TILE), (camera.height - 40) / ((geometry.grid + 2) * TILE))
   camera.setZoom(Math.max(0.12, zoom))
-  camera.centerOn((LANE_W / 2) * TILE, (GRID / 2) * TILE)
+  camera.centerOn((geometry.laneW / 2) * TILE, (geometry.grid / 2) * TILE)
 }
 
 function strokeGrid(
@@ -439,14 +444,15 @@ function strokeGrid(
   originX: number,
   originY: number,
   tilesW: number,
+  tilesH: number,
   color: number,
   alpha = 1,
 ) {
   graphics.lineStyle(1, color, alpha)
   for (let i = 0; i <= tilesW; i++) {
-    graphics.lineBetween(originX + i * TILE, originY, originX + i * TILE, originY + GRID * TILE)
+    graphics.lineBetween(originX + i * TILE, originY, originX + i * TILE, originY + tilesH * TILE)
   }
-  for (let i = 0; i <= GRID; i++) {
+  for (let i = 0; i <= tilesH; i++) {
     graphics.lineBetween(originX, originY + i * TILE, originX + tilesW * TILE, originY + i * TILE)
   }
 }
@@ -462,17 +468,19 @@ export function drawLane(
   enemyCycles: number[] | null,
   playerUnits: GridFrame['units'],
   enemyUnits: GridFrame['units'],
+  rules: SimRules,
 ): LabelEntry[] {
+  const geometry = rules.geometry
   const originY = 0
-  strokeGrid(graphics, 0, originY, GRID, 0x30362b)
+  strokeGrid(graphics, 0, originY, geometry.grid, geometry.grid, 0x30362b)
   graphics.fillStyle(0x1a1e16, 0.35)
-  graphics.fillRect(GRID * TILE, originY, NEUTRAL * TILE, GRID * TILE)
-  strokeGrid(graphics, GRID * TILE, originY, NEUTRAL, 0x30362b, 0.45)
-  strokeGrid(graphics, ENEMY_CITY_ORIGIN * TILE, originY, GRID, 0x30362b)
+  graphics.fillRect(geometry.grid * TILE, originY, geometry.neutral * TILE, geometry.grid * TILE)
+  strokeGrid(graphics, geometry.grid * TILE, originY, geometry.neutral, geometry.grid, 0x30362b, 0.45)
+  strokeGrid(graphics, geometry.enemyCityOrigin * TILE, originY, geometry.grid, geometry.grid, 0x30362b)
 
   graphics.lineStyle(2, 0xc4554a, 0.9)
-  graphics.strokeRect((GRID - 1) * TILE, originY, TILE, GRID * TILE)
-  graphics.strokeRect(ENEMY_CITY_ORIGIN * TILE, originY, TILE, GRID * TILE)
+  graphics.strokeRect((geometry.grid - 1) * TILE, originY, TILE, geometry.grid * TILE)
+  graphics.strokeRect(geometry.enemyCityOrigin * TILE, originY, TILE, geometry.grid * TILE)
 
   const labels: LabelEntry[] = []
 
@@ -485,7 +493,7 @@ export function drawLane(
   ) => {
     buildings.forEach((building, index) => {
       if (hp && hp[index]! <= 0) return
-      const world = worldBuilding(side, building)
+      const world = worldBuilding(side, building, geometry)
       const mirroredFacing =
         building.facing === undefined
           ? undefined
@@ -496,7 +504,7 @@ export function drawLane(
               : building.facing === 2
                 ? 0
                 : building.facing
-      const max = balance.buildings[building.kind].hp
+      const max = requireBuilding(rules, building.kind).hp
       drawBuildingShell(graphics, 0, originY, {
         ...building,
         x: world.x,
@@ -505,14 +513,14 @@ export function drawLane(
         h: world.h,
         cells: world.cells,
         facing: mirroredFacing,
-      }, {
+      }, rules, {
         hpRatio: hp ? hp[index]! / max : null,
-        cycle: hasClock(building.kind) && cycles ? cycles[index]! : null,
+        cycle: hasClock(rules, building.kind) && cycles ? cycles[index]! : null,
       })
       const color = `#${strokeFor(building.kind).toString(16).padStart(6, '0')}`
       labels.push({
         id: `${idPrefix}-${building.id ?? index}`,
-        text: shortLabel(building.kind),
+        text: shortLabel(rules, building.kind),
         x: (world.x + world.w / 2) * TILE,
         y: originY + (world.y + world.h / 2) * TILE,
         color,
@@ -523,8 +531,8 @@ export function drawLane(
   drawSide(playerBuildings, 0, playerHp, playerCycles, 'p')
   drawSide(enemyBuildings, 1, enemyHp, enemyCycles, 'e')
 
-  drawUnitList(graphics, playerUnits, 0xe07a5f, 0, originY)
-  drawUnitList(graphics, enemyUnits, 0x7dce7a, 0, originY)
+  drawUnitList(graphics, playerUnits, 0xe07a5f, 0, originY, rules)
+  drawUnitList(graphics, enemyUnits, 0x7dce7a, 0, originY, rules)
   return labels
 }
 
@@ -548,9 +556,10 @@ export function drawFlowFieldOverlay(
   graphics: Phaser.GameObjects.Graphics,
   nextX: readonly [Int16Array, Int16Array],
   nextY: readonly [Int16Array, Int16Array],
+  geometry: LaneGeometry,
 ) {
-  const mapW = LANE_TILES_W
-  const mapH = GRID
+  const mapW = geometry.laneW
+  const mapH = geometry.laneH
   const half = TILE * 0.5
   const tip = TILE * 0.28
   for (const side of [0, 1] as const) {
@@ -638,16 +647,17 @@ function strokeIntents(
 }
 
 export function linkedNeighborKeys(
+  rules: SimRules,
   kind: BuildingKind,
   neighbors: readonly Cell[],
   buildings: readonly { cells: Cell[]; kind: BuildingKind }[],
 ): Set<string> {
-  const family = linkFamily(kind)
+  const family = linkFamily(rules, kind)
   const keys = new Set<string>()
   if (!family) return keys
   for (const cell of neighbors) {
     for (const other of buildings) {
-      if (linkFamily(other.kind) !== family) continue
+      if (linkFamily(rules, other.kind) !== family) continue
       if (other.cells.some((owned) => owned.x === cell.x && owned.y === cell.y)) {
         keys.add(`${cell.x},${cell.y}`)
       }

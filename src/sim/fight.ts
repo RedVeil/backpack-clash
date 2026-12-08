@@ -1,17 +1,15 @@
+import type { BuildingKind, Facing, UnitKind, UnitOrder, UnitRole } from '../balance'
 import {
-  balance,
   engageRangeFor,
   isEcoKind,
+  isHeadquartersKind,
   isMilitaryKind,
   isTowerKind,
   isWallKind,
+  requireBuilding,
+  requireUnit,
   spawnBatchSize,
-  type BuildingKind,
-  type Facing,
-  type UnitKind,
-  type UnitOrder,
-  type UnitRole,
-} from '../balance'
+} from './catalog'
 import {
   ecoPulseGold,
   militaryUpkeep,
@@ -21,6 +19,7 @@ import {
   towerDamage,
   towerRange,
 } from './economy'
+import { shippedRules, type SimRules } from './rules'
 import { outputCell } from './facing'
 import type {
   Cell,
@@ -33,15 +32,7 @@ import type {
   UnitIntent,
   UnitMark,
 } from './types'
-import {
-  LANE_H,
-  LANE_W,
-  enemyTowerMinX,
-  mirrorCityX,
-  mirrorFacing,
-  playerTowerMaxX,
-  worldBuilding,
-} from './world'
+import { LANE_H, LANE_W, mirrorCityX, mirrorFacing, worldBuilding } from './world'
 import { mapGeometry, traversalStepCost, type MapGeometry } from './flowSearch'
 import {
   MARKS_PER_SIDE,
@@ -179,6 +170,8 @@ type Grid = {
   cache: FlowCache
   /** Neighbor indices for this battlefield size. Shared with other grids of the same size. */
   geometry: MapGeometry
+  /** Rules for this battle. The fight does not write to `rules.config`. */
+  rules: SimRules
 }
 
 const INF = 1_000_000_000
@@ -244,8 +237,8 @@ function makeFlowCache(cells: number, loot: FlowSet): FlowCache {
   }
 }
 
-function makeGrid(buildings: SimBuilding[]): Grid {
-  const geometry = mapGeometry(MAP_W, MAP_H)
+function makeGrid(buildings: SimBuilding[], rules: SimRules): Grid {
+  const geometry = mapGeometry(rules.geometry.laneW, rules.geometry.laneH)
   const cells = geometry.cells
   const loot = makeFlowSet(cells)
   return {
@@ -259,12 +252,13 @@ function makeGrid(buildings: SimBuilding[]): Grid {
     siege: makeFlowSet(cells),
     cache: makeFlowCache(cells, loot),
     geometry,
+    rules,
   }
 }
 
-function isLootTarget(kind: BuildingKind): boolean {
-  if (kind === 'keep' || isTowerKind(kind) || isWallKind(kind)) return false
-  return isEcoKind(kind) || raidLootFor(kind) > 0
+function isLootTarget(rules: SimRules, kind: string): boolean {
+  if (isHeadquartersKind(kind) || isTowerKind(rules, kind) || isWallKind(kind)) return false
+  return isEcoKind(rules, kind) || raidLootFor(kind, rules) > 0
 }
 
 export type ResolveOptions = {
@@ -275,6 +269,13 @@ export type ResolveOptions = {
    * Off unless a test asks. Bench and replay leave it unset.
    */
   audit?: boolean
+  /**
+   * Rules for this battle. Omitted means the live shipped table, read when
+   * the call starts. The battle does not draw `seed`; combat stays deterministic.
+   */
+  rules?: SimRules
+  /** Accepted so a caller can pass the recorded seed. The fight does not read it. */
+  seed?: string
 }
 
 type RunOptions = ResolveOptions & {
@@ -300,15 +301,19 @@ const SIDE_NEIGHBOR_INDEX = [
   [1, 0, 2, 3],
 ] as const
 
+/** Shipped lane size. A fight uses `rules.geometry` instead of these. */
 export const MAP_W = LANE_W
 export const MAP_H = LANE_H
-export const UNIT_SPACING = balance.fight.unitSize
-const MELEE_RANGE = balance.fight.meleeRange
-/** Seconds of travel budget needed to step one tile at speed 1. */
+/**
+ * Shipped `fight.unitSize`. The simulation still does not read it.
+ * A config that changes `unitSize` does not change movement.
+ */
+export const UNIT_SPACING = shippedRules().unitSize
+/** Seconds of travel budget needed to step one tile at speed 1. Not a config field. */
 const STEP_COST = 1
 
-function mapIndex(x: number, y: number): number {
-  return y * MAP_W + x
+function mapIndex(grid: Grid, x: number, y: number): number {
+  return y * grid.geometry.width + x
 }
 
 function tileOf(unit: Unit): { x: number; y: number } {
@@ -323,11 +328,11 @@ function chebyshev(ax: number, ay: number, bx: number, by: number): number {
   return Math.max(Math.abs(ax - bx), Math.abs(ay - by))
 }
 
-function makeSimBuildings(city: City, side: 0 | 1): SimBuilding[] {
+function makeSimBuildings(rules: SimRules, city: City, side: 0 | 1): SimBuilding[] {
   return city.buildings.map((building) => {
-    const world = worldBuilding(side, building)
+    const world = worldBuilding(side, building, rules.geometry)
     const facing = side === 0 ? building.facing : mirrorFacing(building.facing)
-    const interval = pulseInterval(building)
+    const interval = pulseInterval(building, rules)
     return {
       id: building.id,
       kind: building.kind,
@@ -339,10 +344,10 @@ function makeSimBuildings(city: City, side: 0 | 1): SimBuilding[] {
       cells: world.cells,
       facing,
       scarred: building.scarred,
-      range: isTowerKind(building.kind) ? towerRange(building) : 0,
-      damage: isTowerKind(building.kind) ? towerDamage(building) : 0,
+      range: isTowerKind(rules, building.kind) ? towerRange(building, rules) : 0,
+      damage: isTowerKind(rules, building.kind) ? towerDamage(building, rules) : 0,
       interval,
-      hp: balance.buildings[building.kind].hp,
+      hp: requireBuilding(rules, building.kind).hp,
       alive: true,
       cooldown: interval > 0 ? interval : 0,
       spawnCharge: 0,
@@ -352,20 +357,21 @@ function makeSimBuildings(city: City, side: 0 | 1): SimBuilding[] {
   })
 }
 
-function worldOutput(building: SimBuilding): Cell | null {
+function worldOutput(rules: SimRules, building: SimBuilding): Cell | null {
   // outputCell picks the upper-middle of an even front after sorting by
   // ascending x. Doing that in world space walks the enemy front the other
   // way, so a north or south door on an even width is not the mirror of the
   // player's door. Resolve the door in city space, then mirror the tile.
+  const laneW = rules.geometry.laneW
   const cells =
     building.side === 0
       ? building.cells
-      : building.cells.map((cell) => ({ x: LANE_W - 1 - cell.x, y: cell.y }))
+      : building.cells.map((cell) => ({ x: laneW - 1 - cell.x, y: cell.y }))
   const facing = building.side === 0 ? building.facing : mirrorFacing(building.facing)
   const local = outputCell({ cells, facing })
   if (!local) return null
   if (building.side === 0) return local
-  return { x: mirrorCityX(local.x), y: local.y }
+  return { x: mirrorCityX(local.x, rules.geometry), y: local.y }
 }
 
 function paint(grid: Grid) {
@@ -373,7 +379,7 @@ function paint(grid: Grid) {
   grid.buildings.forEach((building, index) => {
     if (!building.alive) return
     for (const cell of building.cells) {
-      grid.occ[mapIndex(cell.x, cell.y)] = index + 1
+      grid.occ[mapIndex(grid, cell.x, cell.y)] = index + 1
     }
   })
   // Occupancy is the topology input: goals and step costs are read from it.
@@ -385,14 +391,14 @@ function paintUnits(grid: Grid) {
   grid.units.forEach((unit, index) => {
     if (unit.hp <= 0) return
     const { x, y } = tileOf(unit)
-    if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return
-    grid.unitOcc[mapIndex(x, y)] = index + 1
+    if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return
+    grid.unitOcc[mapIndex(grid, x, y)] = index + 1
   })
 }
 
 function occupant(grid: Grid, x: number, y: number): SimBuilding | null {
-  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return null
-  const mark = grid.occ[mapIndex(x, y)]!
+  if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return null
+  const mark = grid.occ[mapIndex(grid, x, y)]!
   if (mark === 0) return null
   return grid.buildings[mark - 1]!
 }
@@ -408,7 +414,7 @@ function assertMovementInvariants(grid: Grid, tick: number, phase: string) {
       throw new Error(`tick ${tick} ${phase}: ${unit.kind} move budget ${unit.moveAcc}`)
     }
     const { x, y } = tileOf(unit)
-    if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue
+    if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) continue
     if (occupant(grid, x, y)) {
       throw new Error(`tick ${tick} ${phase}: ${unit.kind} on a building at ${x},${y}`)
     }
@@ -419,14 +425,14 @@ function assertMovementInvariants(grid: Grid, tick: number, phase: string) {
 }
 
 function unitAt(grid: Grid, x: number, y: number): Unit | null {
-  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return null
-  const mark = grid.unitOcc[mapIndex(x, y)]!
+  if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return null
+  const mark = grid.unitOcc[mapIndex(grid, x, y)]!
   if (mark === 0) return null
   return grid.units[mark - 1] ?? null
 }
 
 function tileFreeFor(grid: Grid, x: number, y: number, self?: Unit): boolean {
-  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false
+  if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return false
   if (occupant(grid, x, y)) return false
   const other = unitAt(grid, x, y)
   return !other || other === self
@@ -449,19 +455,19 @@ function asPlaced(building: SimBuilding): PlacedBuilding {
 }
 
 function freeOutput(grid: Grid, building: SimBuilding): Cell | null {
-  const out = worldOutput(building)
+  const out = worldOutput(grid.rules, building)
   if (!out || !tileFreeFor(grid, out.x, out.y)) return null
   return out
 }
 
 function emitUnit(grid: Grid, building: SimBuilding, out: Cell) {
-  const spec = balance.buildings[building.kind]
-  if (!('spawns' in spec) || !spec.spawns) return
-  const unitSpec = balance.units[spec.spawns]
+  const spec = requireBuilding(grid.rules, building.kind)
+  if (!spec.spawns) return
+  const unitSpec = requireUnit(grid.rules, spec.spawns)
   const pos = center(out.x, out.y)
   grid.units.push({
     side: building.side,
-    kind: spec.spawns,
+    kind: spec.spawns as UnitKind,
     role: unitSpec.role,
     order: unitSpec.order,
     peelToUnits: unitSpec.peelToUnits,
@@ -480,27 +486,27 @@ function emitUnit(grid: Grid, building: SimBuilding, out: Cell) {
 
 /** Completed pulse: pay once, release the first unit, and queue the rest. */
 function tryPulse(grid: Grid, building: SimBuilding, gold: [number, number]): boolean {
-  if (!isMilitaryKind(building.kind) || !building.alive) return false
-  const spec = balance.buildings[building.kind]
-  if (!('spawns' in spec) || !spec.spawns) return false
+  if (!isMilitaryKind(grid.rules, building.kind) || !building.alive) return false
+  const spec = requireBuilding(grid.rules, building.kind)
+  if (!spec.spawns) return false
   const out = freeOutput(grid, building)
   if (!out) return false
   const placed = asPlaced(building)
-  const upkeep = militaryUpkeep(placed)
+  const upkeep = militaryUpkeep(placed, grid.rules)
   if (gold[building.side] < upkeep) return false
-  building.spawnCharge += spawnChargeGain(placed)
+  building.spawnCharge += spawnChargeGain(placed, grid.rules)
   if (building.spawnCharge < 1) return false
   building.spawnCharge -= 1
   gold[building.side] -= upkeep
   emitUnit(grid, building, out)
-  const extra = spawnBatchSize(building.kind) - 1
+  const extra = spawnBatchSize(grid.rules, building.kind) - 1
   if (extra > 0) building.spawnQueue += extra
   return true
 }
 
 /** One queued unit, already paid for, when the output tile is free. */
 function tryDrain(grid: Grid, building: SimBuilding): boolean {
-  if (!isMilitaryKind(building.kind) || !building.alive || building.spawnQueue <= 0) return false
+  if (!isMilitaryKind(grid.rules, building.kind) || !building.alive || building.spawnQueue <= 0) return false
   const out = freeOutput(grid, building)
   if (!out) return false
   emitUnit(grid, building, out)
@@ -508,8 +514,8 @@ function tryDrain(grid: Grid, building: SimBuilding): boolean {
   return true
 }
 
-function pulseEco(building: SimBuilding, gold: [number, number]) {
-  if (!isEcoKind(building.kind) || !building.alive) return
+function pulseEco(rules: SimRules, building: SimBuilding, gold: [number, number]) {
+  if (!isEcoKind(rules, building.kind) || !building.alive) return
   const amount = ecoPulseGold({
     id: building.id,
     kind: building.kind,
@@ -522,19 +528,22 @@ function pulseEco(building: SimBuilding, gold: [number, number]) {
     cells: [],
     scarred: building.scarred,
     locked: true,
-  })
+  }, rules)
   gold[building.side] += amount
 }
 
-function runSiege(player: City, enemy: City, options: RunOptions = {}): FightResult {
-  const tick = balance.fight.tick
-  const duration = options.duration ?? balance.fight.duration
+function runSiege(player: City, enemy: City, options: RunOptions, rules: SimRules): FightResult {
+  const tick = rules.tick
+  const duration = options.duration ?? rules.duration
   const replay = options.replay ?? false
   const audit = options.audit ?? false
   const probe = options.probe ?? null
   const started = probe ? performance.now() : 0
   const maxTicks = Math.max(0, Math.round(duration / tick))
-  const grid = makeGrid([...makeSimBuildings(player, 0), ...makeSimBuildings(enemy, 1)])
+  const grid = makeGrid(
+    [...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)],
+    rules,
+  )
   const gold: [number, number] = [player.gold, enemy.gold]
   let playerSpawned = 0
   let enemySpawned = 0
@@ -558,7 +567,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
       (building) =>
         building.alive &&
         building.interval > 0 &&
-        (isMilitaryKind(building.kind) || isEcoKind(building.kind) || isTowerKind(building.kind)),
+        (isMilitaryKind(rules, building.kind) || isEcoKind(rules, building.kind) || isTowerKind(rules, building.kind)),
     )
     if (!attackingPlayer && !attackingEnemy && !canTick) return 'armies-gone'
     return null
@@ -578,22 +587,22 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
         building.cooldown -= tick
         if (building.cooldown <= 0) {
           building.cooldown += building.interval
-          if (isTowerKind(building.kind)) {
+          if (isTowerKind(rules, building.kind)) {
             const aimStarted = probe ? performance.now() : 0
-            const target = nearestEnemyUnit(building, grid.units)
+            const target = nearestEnemyUnit(rules, building, grid.units)
             if (probe) {
               probe.observation.meter.targetingMs += performance.now() - aimStarted
               probe.observation.meter.targetingCalls += 1
             }
             if (target) target.hp -= building.damage
-          } else if (isEcoKind(building.kind)) {
-            pulseEco(building, gold)
-          } else if (isMilitaryKind(building.kind)) {
+          } else if (isEcoKind(rules, building.kind)) {
+            pulseEco(rules, building, gold)
+          } else if (isMilitaryKind(rules, building.kind)) {
             spawnedThisTick = tryPulse(grid, building, gold)
           }
         }
       }
-      if (!spawnedThisTick && isMilitaryKind(building.kind) && tryDrain(grid, building)) {
+      if (!spawnedThisTick && isMilitaryKind(rules, building.kind) && tryDrain(grid, building)) {
         spawnedThisTick = true
       }
       if (spawnedThisTick) {
@@ -644,7 +653,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
   let loot = 0
   for (const building of grid.buildings) {
     if (building.side !== 1 || !building.counted) continue
-    loot += raidLootFor(building.kind)
+    loot += raidLootFor(building.kind, rules)
   }
 
   if (probe) {
@@ -671,7 +680,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
 }
 
 export function resolveSiege(player: City, enemy: City, options: ResolveOptions = {}): FightResult {
-  return runSiege(player, enemy, options)
+  return runSiege(player, enemy, options, options.rules ?? shippedRules())
 }
 
 /** Same battle as resolveSiege, plus timings and compact samples. */
@@ -681,7 +690,7 @@ export function observeSiege(
   options: ResolveOptions = {},
 ): { result: FightResult; observation: FightObservation } {
   const probe = createProbe()
-  const result = runSiege(player, enemy, { ...options, probe })
+  const result = runSiege(player, enemy, { ...options, probe }, options.rules ?? shippedRules())
   return { result, observation: probe.observation }
 }
 
@@ -696,8 +705,9 @@ export function computeKeepFlowFields(
   enemy: City,
   playerHp: readonly number[],
   enemyHp: readonly number[],
+  rules: SimRules = shippedRules(),
 ): KeepFlowView {
-  const buildings = [...makeSimBuildings(player, 0), ...makeSimBuildings(enemy, 1)]
+  const buildings = [...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)]
   for (let i = 0; i < player.buildings.length; i++) {
     const building = buildings[i]!
     const hp = playerHp[i] ?? building.hp
@@ -711,7 +721,7 @@ export function computeKeepFlowFields(
     building.hp = hp
     building.alive = hp > 0
   }
-  const grid = makeGrid(buildings)
+  const grid = makeGrid(buildings, rules)
   paint(grid)
   computeFlow(grid, 0, 'smash')
   computeFlow(grid, 1, 'smash')
@@ -847,7 +857,7 @@ function ensureStatic(grid: Grid, side: 0 | 1, kind: 'rush' | 'siege', probe: Pr
 function hasLootTargets(grid: Grid, side: 0 | 1): boolean {
   const goalSide = side === 0 ? 1 : 0
   for (const building of grid.buildings) {
-    if (building.alive && building.side === goalSide && isLootTarget(building.kind)) return true
+    if (building.alive && building.side === goalSide && isLootTarget(grid.rules, building.kind)) return true
   }
   return false
 }
@@ -959,13 +969,13 @@ function seedGoals(grid: Grid, side: 0 | 1, kind: FlowKind, dist: Int32Array, he
     if (!building.alive || building.side !== goalSide) continue
     if (kind === 'smash' || kind === 'rush') {
       if (building.kind !== 'keep') continue
-    } else if (kind === 'loot') {
-      if (!isLootTarget(building.kind)) continue
+    } else     if (kind === 'loot') {
+      if (!isLootTarget(grid.rules, building.kind)) continue
     }
     // siege: any enemy building
     any = true
     for (const cell of building.cells) {
-      const index = mapIndex(cell.x, cell.y)
+      const index = mapIndex(grid, cell.x, cell.y)
       dist[index] = 0
       pushNode(heap, 0, index)
     }
@@ -977,8 +987,8 @@ function ensureStepCosts(grid: Grid, side: 0 | 1, kind: FlowKind): Int32Array {
   const slot = grid.cache.costs[kind][side]
   if (slot.rev === grid.cache.topologyRev) return slot.step
   const goalSide = (side === 0 ? 1 : 0) as 0 | 1
-  const smashBreakCost = balance.fight.smashBreakCost
-  const avoidBreakCost = balance.fight.avoidBreakCost
+  const smashBreakCost = grid.rules.smashBreakCost
+  const avoidBreakCost = grid.rules.avoidBreakCost
   const step = slot.step
   const occ = grid.occ
   const buildings = grid.buildings
@@ -989,7 +999,7 @@ function ensureStepCosts(grid: Grid, side: 0 | 1, kind: FlowKind): Int32Array {
       kind,
       goalSide,
       hit && hit.alive
-        ? { side: hit.side, kind: hit.kind, alive: true, lootTarget: kind === 'loot' && isLootTarget(hit.kind) }
+        ? { side: hit.side, kind: hit.kind, alive: true, lootTarget: kind === 'loot' && isLootTarget(grid.rules, hit.kind) }
         : null,
       smashBreakCost,
       avoidBreakCost,
@@ -1144,20 +1154,20 @@ function computeFlow(
   finish()
 }
 
-function towerMayEngage(tower: SimBuilding, unit: Unit): boolean {
+function towerMayEngage(rules: SimRules, tower: SimBuilding, unit: Unit): boolean {
   if (unit.side === tower.side) return false
-  if (tower.side === 0) return unit.x <= playerTowerMaxX()
-  return unit.x >= enemyTowerMinX()
+  if (tower.side === 0) return unit.x <= rules.geometry.playerTowerMaxX
+  return unit.x >= rules.geometry.enemyTowerMinX
 }
 
-function nearestEnemyUnit(tower: SimBuilding, units: Unit[]): Unit | null {
+function nearestEnemyUnit(rules: SimRules, tower: SimBuilding, units: Unit[]): Unit | null {
   const cx = tower.x + tower.w / 2
   const cy = tower.y + tower.h / 2
   const range = tower.range
   let best: Unit | null = null
   let bestDist = range * range
   for (const unit of units) {
-    if (unit.hp <= 0 || !towerMayEngage(tower, unit)) continue
+    if (unit.hp <= 0 || !towerMayEngage(rules, tower, unit)) continue
     const dx = unit.x - cx
     const dy = unit.y - cy
     const dist = dx * dx + dy * dy
@@ -1170,8 +1180,8 @@ function nearestEnemyUnit(tower: SimBuilding, units: Unit[]): Unit | null {
 }
 
 /** True when this shot lands. Cooldown advances either way, matching the old strike functions. */
-function expendShot(unit: Unit): boolean {
-  unit.cooldown -= balance.fight.tick
+function expendShot(unit: Unit, tick: number): boolean {
+  unit.cooldown -= tick
   if (unit.cooldown > 0) return false
   unit.cooldown += unit.interval
   return true
@@ -1181,20 +1191,20 @@ function expendShot(unit: Unit): boolean {
  * Every ray on a mirrored battlefield blocks exactly when its mirror blocks.
  * Used by the symmetry diagnostics. Returns the first disagreeing ray.
  */
-export function mirroredSightMismatch(player: City, enemy: City): string | null {
-  const grid = makeGrid([...makeSimBuildings(player, 0), ...makeSimBuildings(enemy, 1)])
+export function mirroredSightMismatch(player: City, enemy: City, rules: SimRules = shippedRules()): string | null {
+  const grid = makeGrid([...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)], rules)
   paint(grid)
   const rays: [number, number, number, number][] = []
-  for (let ay = 0; ay < MAP_H; ay++) {
-    for (let ax = 0; ax < MAP_W; ax += 2) {
-      for (let by = 0; by < MAP_H; by += 2) {
-        for (let bx = ax; bx < MAP_W; bx += 2) rays.push([ax, ay, bx, by])
+  for (let ay = 0; ay < grid.geometry.height; ay++) {
+    for (let ax = 0; ax < grid.geometry.width; ax += 2) {
+      for (let by = 0; by < grid.geometry.height; by += 2) {
+        for (let bx = ax; bx < grid.geometry.width; bx += 2) rays.push([ax, ay, bx, by])
       }
     }
   }
   for (const [ax, ay, bx, by] of rays) {
     const left = hasLineOfSight(grid, ax, ay, bx, by)
-    const right = hasLineOfSight(grid, MAP_W - 1 - ax, ay, MAP_W - 1 - bx, by)
+    const right = hasLineOfSight(grid, grid.geometry.width - 1 - ax, ay, grid.geometry.width - 1 - bx, by)
     if (left !== right) {
       return `${ax},${ay}->${bx},${by} is ${left ? 'clear' : 'blocked'} and the mirror is ${right ? 'clear' : 'blocked'}`
     }
@@ -1267,7 +1277,7 @@ type UnitPlan = {
 function planStepToward(grid: Grid, unit: Unit, goalX: number, goalY: number): StepPlan {
   const from = tileOf(unit)
   if (from.x === goalX && from.y === goalY) return { kind: 'stay' }
-  const gain = unit.speed * balance.fight.tick
+  const gain = unit.speed * grid.rules.tick
   if (unit.moveAcc + gain < STEP_COST) return { kind: 'charge' }
 
   const candidates: { x: number; y: number; score: number }[] = []
@@ -1293,8 +1303,8 @@ function lateralTie(side: 0 | 1, ax: number, bx: number): number {
   return side === 0 ? ax - bx : bx - ax
 }
 
-function engageRangeOf(unit: Unit): number {
-  return engageRangeFor(unit.role)
+function engageRangeOf(rules: SimRules, unit: Unit): number {
+  return engageRangeFor(rules, unit.role)
 }
 
 function shouldSeekUnits(unit: Unit): boolean {
@@ -1321,8 +1331,8 @@ function activeFlowKind(grid: Grid, unit: Unit): FlowKind | null {
   if (unit.order === 'siege') return 'siege'
   if (unit.order === 'rush') {
     const { x, y } = tileOf(unit)
-    if (x >= 0 && y >= 0 && x < MAP_W && y < MAP_H) {
-      const d = grid.rush.dist[unit.side][mapIndex(x, y)]!
+    if (x >= 0 && y >= 0 && x < grid.geometry.width && y < grid.geometry.height) {
+      const d = grid.rush.dist[unit.side][mapIndex(grid, x, y)]!
       if (d < INF) return 'rush'
     }
     return 'smash' // sealed → smash bottleneck
@@ -1336,7 +1346,7 @@ function flowForUnit(grid: Grid, unit: Unit): FlowSet | null {
 }
 
 function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | null {
-  const range = unit.order === 'hunt' ? MAP_W + MAP_H : engageRangeOf(unit)
+  const range = unit.order === 'hunt' ? grid.geometry.width + grid.geometry.height : engageRangeOf(grid.rules, unit)
   const aimStarted = probe ? performance.now() : 0
   const foe =
     unit.order === 'hunt'
@@ -1350,7 +1360,7 @@ function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | nul
   const from = tileOf(unit)
   const to = tileOf(foe)
   const manhattan = Math.abs(from.x - to.x) + Math.abs(from.y - to.y)
-  if (manhattan === 1 || Math.hypot(unit.x - foe.x, unit.y - foe.y) <= MELEE_RANGE) {
+  if (manhattan === 1 || Math.hypot(unit.x - foe.x, unit.y - foe.y) <= grid.rules.meleeRange) {
     return { unit, step: { kind: 'stay' }, strikeUnit: foe, strikeBuilding: null, buildingNeedsAdjacent: false }
   }
   let bestAdj: { x: number; y: number } | null = null
@@ -1379,9 +1389,9 @@ function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | nul
 
 function progress(grid: Grid, unit: Unit): number {
   const { x, y } = tileOf(unit)
-  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return INF + x
+  if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return INF + x
   const flow = flowForUnit(grid, unit) ?? grid.smash
-  return flow.dist[unit.side][mapIndex(x, y)]!
+  return flow.dist[unit.side][mapIndex(grid, x, y)]!
 }
 
 type AttackSlot = { x: number; y: number; building: SimBuilding }
@@ -1398,7 +1408,7 @@ function perimeterSlots(grid: Grid, building: SimBuilding): { x: number; y: numb
       const key = `${x},${y}`
       if (seen.has(key) || owned.has(key)) continue
       seen.add(key)
-      if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue
+      if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) continue
       if (occupant(grid, x, y)) continue
       slots.push({ x, y })
     }
@@ -1419,10 +1429,10 @@ function contactBuilding(grid: Grid, unit: Unit): SimBuilding | null {
     if (hit && hit.alive && hit.side !== unit.side) return hit
   }
 
-  if (tileX < 0 || tileY < 0 || tileX >= MAP_W || tileY >= MAP_H) return null
+  if (tileX < 0 || tileY < 0 || tileX >= grid.geometry.width || tileY >= grid.geometry.height) return null
   const flow = flowForUnit(grid, unit)
   if (!flow) return null
-  const index = mapIndex(tileX, tileY)
+  const index = mapIndex(grid, tileX, tileY)
   const nx = flow.nextX[unit.side][index]!
   const ny = flow.nextY[unit.side][index]!
   if (nx < 0 || ny < 0) return null
@@ -1444,7 +1454,7 @@ function assignAttackSlots(grid: Grid): Map<Unit, AttackSlot> {
   for (const unit of ordered) {
     if (unit.hp <= 0) continue
     if (!canAssaultBuildings(grid, unit)) continue
-    if (shouldSeekUnits(unit) && nearestFoe(grid, unit, engageRangeOf(unit))) continue
+    if (shouldSeekUnits(unit) && nearestFoe(grid, unit, engageRangeOf(grid.rules, unit))) continue
     const building = contactBuilding(grid, unit)
     if (!building) continue
     // Mirrored cities reuse building ids. The key has to include the side or
@@ -1508,7 +1518,7 @@ function idlePlan(unit: Unit): UnitPlan {
 
 function planMarch(grid: Grid, unit: Unit, slot: AttackSlot | null): UnitPlan {
   const { x: tileX, y: tileY } = tileOf(unit)
-  if (tileX < 0 || tileY < 0 || tileX >= MAP_W || tileY >= MAP_H) return idlePlan(unit)
+  if (tileX < 0 || tileY < 0 || tileX >= grid.geometry.width || tileY >= grid.geometry.height) return idlePlan(unit)
 
   if (slot) {
     const step =
@@ -1550,7 +1560,7 @@ function planMarch(grid: Grid, unit: Unit, slot: AttackSlot | null): UnitPlan {
 
   const flow = flowForUnit(grid, unit)
   if (!flow) return idlePlan(unit)
-  const index = mapIndex(tileX, tileY)
+  const index = mapIndex(grid, tileX, tileY)
   const nx = flow.nextX[unit.side][index]!
   const ny = flow.nextY[unit.side][index]!
   if (nx < 0 || ny < 0) return idlePlan(unit)
@@ -1581,7 +1591,7 @@ function planMarch(grid: Grid, unit: Unit, slot: AttackSlot | null): UnitPlan {
       const sx = tileX + dx
       const sy = tileY + dy
       if (!tileFreeFor(grid, sx, sy, unit)) continue
-      const d = dist[mapIndex(sx, sy)]!
+      const d = dist[mapIndex(grid, sx, sy)]!
       if (d < bestD) {
         bestD = d
         best = { x: sx, y: sy }
@@ -1600,7 +1610,7 @@ function planMarch(grid: Grid, unit: Unit, slot: AttackSlot | null): UnitPlan {
     // resolver allows it when that unit is leaving, including a swap.
     const blocker = unitAt(grid, tx, ty)
     if (blocker && blocker.hp > 0 && blocker !== unit && !occupant(grid, tx, ty)) {
-      const gain = unit.speed * balance.fight.tick
+      const gain = unit.speed * grid.rules.tick
       return {
         unit,
         step: unit.moveAcc + gain < STEP_COST ? { kind: 'charge' } : { kind: 'move', x: tx, y: ty },
@@ -1648,7 +1658,7 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
   const accepted = acceptedMoves(grid, plans)
   const moved: { unit: Unit; x: number; y: number }[] = []
   for (const plan of plans) {
-    const gain = plan.unit.speed * balance.fight.tick
+    const gain = plan.unit.speed * grid.rules.tick
     if (plan.step.kind === 'charge') {
       plan.unit.moveAcc += gain
     } else if (plan.step.kind === 'move') {
@@ -1664,7 +1674,7 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
   // the other unit's new occupancy.
   for (const move of moved) {
     const from = tileOf(move.unit)
-    const old = mapIndex(from.x, from.y)
+    const old = mapIndex(grid, from.x, from.y)
     if (grid.unitOcc[old] !== 0) grid.unitOcc[old] = 0
   }
   for (const move of moved) {
@@ -1672,20 +1682,20 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
     move.unit.x = pos.x
     move.unit.y = pos.y
     const idx = grid.units.indexOf(move.unit)
-    if (idx >= 0) grid.unitOcc[mapIndex(move.x, move.y)] = idx + 1
+    if (idx >= 0) grid.unitOcc[mapIndex(grid, move.x, move.y)] = idx + 1
   }
 
   const unitDamage: { target: Unit; damage: number }[] = []
   const buildingDamage: { target: SimBuilding; damage: number }[] = []
   for (const plan of plans) {
     if (plan.unit.hp <= 0) continue
-    if (plan.strikeUnit && plan.strikeUnit.hp > 0 && expendShot(plan.unit)) {
+    if (plan.strikeUnit && plan.strikeUnit.hp > 0 && expendShot(plan.unit, grid.rules.tick)) {
       unitDamage.push({ target: plan.strikeUnit, damage: plan.unit.damage })
     }
     const building = plan.strikeBuilding
     if (!building || !building.alive) continue
     if (plan.buildingNeedsAdjacent && !adjacentToBuilding(plan.unit, building)) continue
-    if (expendShot(plan.unit)) buildingDamage.push({ target: building, damage: plan.unit.damage })
+    if (expendShot(plan.unit, grid.rules.tick)) buildingDamage.push({ target: building, damage: plan.unit.damage })
   }
   for (const hit of unitDamage) hit.target.hp -= hit.damage
   let dirty = false
@@ -1734,12 +1744,12 @@ function fillContactMask(grid: Grid, side: 0 | 1): Uint8Array {
   for (const unit of grid.units) {
     if (unit.side !== side || unit.hp <= 0) continue
     const { x, y } = tileOf(unit)
-    if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue
+    if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) continue
     if (occupant(grid, x, y)) {
-      blocked[mapIndex(x, y)] = 1
+      blocked[mapIndex(grid, x, y)] = 1
       continue
     }
-    const index = mapIndex(x, y)
+    const index = mapIndex(grid, x, y)
     const nx = grid.smash.nextX[side][index]!
     const ny = grid.smash.nextY[side][index]!
     if (nx >= 0 && ny >= 0 && occupant(grid, nx, ny)) blocked[index] = 1
@@ -1809,7 +1819,7 @@ function emptyTrace(unit: Unit): Trace {
 /** Same priority as the tick: seek units, else attack slot, else flow field. */
 function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace {
   if (shouldSeekUnits(unit)) {
-    const range = unit.order === 'hunt' ? MAP_W + MAP_H : engageRangeOf(unit)
+    const range = unit.order === 'hunt' ? grid.geometry.width + grid.geometry.height : engageRangeOf(grid.rules, unit)
     const foe =
       unit.order === 'hunt'
         ? nearestFoe(grid, unit, range, false)
@@ -1817,7 +1827,7 @@ function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace 
     if (foe) {
       return {
         intent: 'engage',
-        target: balance.units[foe.kind].label,
+        target: requireUnit(grid.rules, foe.kind).label,
         targetX: foe.x,
         targetY: foe.y,
         tiles: [],
@@ -1829,7 +1839,7 @@ function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace 
     const building = slot.building
     return {
       intent: 'assault',
-      target: balance.buildings[building.kind].label,
+      target: requireBuilding(grid.rules, building.kind).label,
       targetX: building.x + building.w / 2,
       targetY: building.y + building.h / 2,
       tiles: [slot.x, slot.y],
@@ -1841,7 +1851,7 @@ function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace 
 function traceMarch(grid: Grid, unit: Unit): Trace {
   let x = Math.floor(unit.x)
   let y = Math.floor(unit.y)
-  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return emptyTrace(unit)
+  if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return emptyTrace(unit)
   const flow = flowForUnit(grid, unit)
   if (!flow) return emptyTrace(unit)
   const nextX = flow.nextX[unit.side]
@@ -1851,8 +1861,8 @@ function traceMarch(grid: Grid, unit: Unit): Trace {
   const seen = new Set<number>()
   let goalX = -1
   let goalY = -1
-  for (let step = 0; step < MAP_W + MAP_H; step++) {
-    const index = mapIndex(x, y)
+  for (let step = 0; step < grid.geometry.width + grid.geometry.height; step++) {
+    const index = mapIndex(grid, x, y)
     if (seen.has(index)) break
     seen.add(index)
     if (dist[index] === 0) {
@@ -1879,7 +1889,7 @@ function traceMarch(grid: Grid, unit: Unit): Trace {
   if (!hit) return { intent: 'march', target: '', targetX: unit.x, targetY: unit.y, tiles }
   return {
     intent: 'march',
-    target: balance.buildings[hit.kind].label,
+    target: requireBuilding(grid.rules, hit.kind).label,
     targetX: hit.x + hit.w / 2,
     targetY: hit.y + hit.h / 2,
     tiles,
@@ -2026,9 +2036,9 @@ function fillUnits(grid: Grid, sample: TickSample) {
     let nextX = -1
     let nextY = -1
     let dist = -1
-    if (flowKind && tile.x >= 0 && tile.y >= 0 && tile.x < MAP_W && tile.y < MAP_H) {
+    if (flowKind && tile.x >= 0 && tile.y >= 0 && tile.x < grid.geometry.width && tile.y < grid.geometry.height) {
       const flow = flowOf(grid, flowKind)
-      const at = mapIndex(tile.x, tile.y)
+      const at = mapIndex(grid, tile.x, tile.y)
       nextX = flow.nextX[side][at]!
       nextY = flow.nextY[side][at]!
       const distance = flow.dist[side][at]!

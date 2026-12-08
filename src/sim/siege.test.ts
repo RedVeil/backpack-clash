@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { balance } from '../balance'
+import { cloneConfig, loadConfig } from '../config'
 import { buildingTooltip } from '../game/buildingInfo'
+import { prepareRules, shippedRules, type SimRules } from './rules'
 import { RIVAL_COUNT, rivalBudget, rivalForWins } from '../content/rivals'
 import { ecoPulseGold } from './economy'
 import { facingIssue, outputCell } from './facing'
@@ -19,15 +21,10 @@ function city(buildings: PlacedBuilding[], gold = 100): City {
   return { gold, buildings, nextId: 500 }
 }
 
-function withBarracksBatch(count: number, run: () => void) {
-  const spec = balance.buildings.barracks as { spawnCount: number }
-  const previous = spec.spawnCount
-  spec.spawnCount = count
-  try {
-    run()
-  } finally {
-    spec.spawnCount = previous
-  }
+function barracksBatchRules(count: number): SimRules {
+  const draft = cloneConfig(loadConfig(balance))
+  draft.buildings.barracks.spawnCount = count
+  return prepareRules(draft)
 }
 
 function scripted(outcome: FightResult['outcome'], extra: Partial<FightResult> = {}): FightResult {
@@ -127,35 +124,33 @@ describe('siege clocks', () => {
   })
 
   it('files a spawn group out of one door for one upkeep payment', () => {
-    withBarracksBatch(3, () => {
-      const player = city(
-        [keep(), makeBuilding('barracks', 'b1', 0, 0, 0, { facing: 0 })],
-        80,
-      )
-      const enemy = city([keep('keep-e')], 80)
-      const fight = resolveSiege(player, enemy, { duration: 5, replay: false })
-      expect(fight.playerSpawned).toBe(3)
-      expect(fight.playerEndGold).toBe(78)
-    })
+    const rules = barracksBatchRules(3)
+    const player = city(
+      [keep(), makeBuilding('barracks', 'b1', 0, 0, 0, { facing: 0 })],
+      80,
+    )
+    const enemy = city([keep('keep-e')], 80)
+    const fight = resolveSiege(player, enemy, { duration: 5, replay: false, rules })
+    expect(fight.playerSpawned).toBe(3)
+    expect(fight.playerEndGold).toBe(78)
   })
 
   it('does not spend gold or spawn when the output tile is blocked', () => {
-    withBarracksBatch(3, () => {
-      const barracks = makeBuilding('barracks', 'b1', 0, 0, 0, { facing: 0 })
-      const door = outputCell(barracks)
-      expect(door).not.toBeNull()
-      if (!door) return
-      const wall = makeBuilding('wall', 'block', door.x, door.y)
-      const player = city([keep(), barracks, wall], 80)
-      const enemy = city([keep('keep-e')], 80)
-      const fight = resolveSiege(player, enemy, { duration: 5, replay: false })
-      expect(fight.playerSpawned).toBe(0)
-      expect(fight.playerEndGold).toBe(80)
-    })
+    const rules = barracksBatchRules(3)
+    const barracks = makeBuilding('barracks', 'b1', 0, 0, 0, { facing: 0 })
+    const door = outputCell(barracks)
+    expect(door).not.toBeNull()
+    if (!door) return
+    const wall = makeBuilding('wall', 'block', door.x, door.y)
+    const player = city([keep(), barracks, wall], 80)
+    const enemy = city([keep('keep-e')], 80)
+    const fight = resolveSiege(player, enemy, { duration: 5, replay: false, rules })
+    expect(fight.playerSpawned).toBe(0)
+    expect(fight.playerEndGold).toBe(80)
   })
 
   it('describes a default barracks as one guard per pulse', () => {
-    expect(buildingTooltip('barracks')).toContain('Spawns 1× Guard / 3s')
+    expect(buildingTooltip(shippedRules(), 'barracks')).toContain('Spawns 1× Guard / 3s')
   })
 
   it('has opposing units meet within engage range', () => {
@@ -334,7 +329,7 @@ describe('siege clocks', () => {
     expect(unit.intent).toBe('march')
     expect(unit.target).toBe('City Center')
     expect(unit.pathTiles).toBeGreaterThan(3)
-    const goal = worldBuilding(1, enemyKeep)
+    const goal = worldBuilding(1, enemyKeep, shippedRules().geometry)
     expect(unit.targetX).toBeCloseTo(goal.x + goal.w / 2)
     expect(unit.targetY).toBeCloseTo(goal.y + goal.h / 2)
     const at = unit.pathAt + (unit.pathTiles - 1) * 2
@@ -433,7 +428,7 @@ describe('siege clocks', () => {
   })
 
   it('mirrors enemy city onto the far side of the lane', () => {
-    expect(mirrorCityX(0)).toBe(ENEMY_CITY_ORIGIN + balance.grid - 1)
+    expect(mirrorCityX(0, shippedRules().geometry)).toBe(ENEMY_CITY_ORIGIN + balance.grid - 1)
   })
 
   it('builds rivals within budget', () => {

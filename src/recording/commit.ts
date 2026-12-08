@@ -1,9 +1,12 @@
-import { isMilitaryKind, type BuildingKind } from '../balance'
+import type { BuildingKind } from '../balance'
+import { isMilitaryKind } from '../sim/catalog'
 import { facingIssue, type FacingIssue } from '../sim/facing'
 import { lockAllBuildings } from '../sim/placement'
+import { battleSeed } from '../sim/rng'
+import type { SimRules } from '../sim/rules'
 import type { City, FightResult, RunState } from '../sim/types'
 import type { SnapshotOrigin } from '../snapshot/types'
-import type { BattleAttempt, BattleRecorder, OpponentSpec } from './recorder'
+import type { BattleAttempt, BattleRecorder, BattleSimContext, OpponentSpec } from './recorder'
 
 export type OutputIssue = {
   buildingId: string
@@ -12,10 +15,10 @@ export type OutputIssue = {
 }
 
 /** First military building whose output tile is blocked or out of bounds. */
-export function firstOutputIssue(city: City): OutputIssue | null {
+export function firstOutputIssue(city: City, rules: SimRules): OutputIssue | null {
   for (const building of city.buildings) {
-    if (!isMilitaryKind(building.kind)) continue
-    const issue = facingIssue(city, building, building.facing)
+    if (!isMilitaryKind(rules, building.kind)) continue
+    const issue = facingIssue(city, building, building.facing, rules)
     if (issue) return { buildingId: building.id, kind: building.kind, issue }
   }
   return null
@@ -25,8 +28,8 @@ export type CommitInput = {
   run: RunState
   runId: string
   origin: SnapshotOrigin
-  selectOpponent: (encounter: { round: number; wins: number }) => OpponentSpec
-  resolve: (player: City, enemy: City) => FightResult
+  selectOpponent: (encounter: { round: number; wins: number }, battle: BattleSimContext) => OpponentSpec
+  resolve: (player: City, enemy: City, battle: BattleSimContext) => FightResult
 }
 
 export type CommitResult =
@@ -61,8 +64,9 @@ export function createCommitController() {
           origin: input.origin,
           runId: input.runId,
         },
-        selectOpponent: () => input.selectOpponent({ round: run.round, wins: run.wins }),
-        resolve: input.resolve,
+        seed: battleSeed(run.seed, run.round),
+        selectOpponent: (battle) => input.selectOpponent({ round: battle.round, wins: battle.wins }, battle),
+        resolve: (player, enemy, battle) => input.resolve(player, enemy, battle),
       })
       attempt = result.attempt
       if (!result.ok) return { status: 'failed', run, attempt, error: result.error }
@@ -88,7 +92,7 @@ export function createCommitController() {
     commit(openRecorder: () => Promise<BattleRecorder>, input: CommitInput): Promise<CommitResult> {
       if (inflight) return Promise.resolve({ status: 'ignored', run: input.run })
       if (!attempt) {
-        const issue = firstOutputIssue(input.run.city)
+        const issue = firstOutputIssue(input.run.city, input.run.rules)
         if (issue) return Promise.resolve({ status: 'invalid', run: input.run, issue })
       }
       const run = attempt ? input.run : { ...input.run, city: lockAllBuildings(input.run.city) }

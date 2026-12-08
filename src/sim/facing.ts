@@ -1,6 +1,7 @@
 import { FACE_DELTA, type BuildingKind, type Facing } from '../balance'
 import type { Cell, City, PlacedBuilding } from './types'
 import { buildingAt, footprint, inBoundsCells } from './placement'
+import type { SimRules } from './rules'
 
 /** Pick the outward cell in `facing` from the building's front-most edge. */
 export function outputCell(building: Pick<PlacedBuilding, 'cells' | 'facing'>): Cell | null {
@@ -28,8 +29,9 @@ export function originKeepingSpawn(
   rot: 0 | 1 | 2 | 3,
   facing: Facing,
   spawn: Cell,
+  rules?: SimRules,
 ): Cell {
-  const { w, h } = footprint(kind, rot % 2 === 1)
+  const { w, h } = footprint(kind, rot % 2 === 1, rules)
   const { dx, dy } = FACE_DELTA[facing]
   if (dx === 1) return { x: spawn.x - w, y: spawn.y - Math.floor(h / 2) }
   if (dx === -1) return { x: spawn.x + 1, y: spawn.y - Math.floor(h / 2) }
@@ -40,10 +42,15 @@ export function originKeepingSpawn(
 export type FacingIssue = 'bounds' | 'occupied'
 
 /** Validate output tile for build UX. */
-export function facingIssue(city: City, building: PlacedBuilding, facing: Facing): FacingIssue | null {
+export function facingIssue(
+  city: City,
+  building: PlacedBuilding,
+  facing: Facing,
+  rules?: SimRules,
+): FacingIssue | null {
   const probe = outputCell({ cells: building.cells, facing })
   if (!probe) return 'bounds'
-  if (!inBoundsCells([probe])) return 'bounds'
+  if (!inBoundsCells([probe], rules)) return 'bounds'
   if (buildingAt(city.buildings, probe.x, probe.y)) return 'occupied'
   return null
 }

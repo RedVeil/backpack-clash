@@ -1,4 +1,5 @@
 import type { BuildingKind, Facing, ShopKind, UnitKind } from '../balance'
+import type { SimRules } from './rules'
 
 /** What a unit is trying to do on this frame. */
 export type UnitIntent = 'march' | 'engage' | 'assault'
@@ -39,6 +40,10 @@ export type RunState = {
   over: boolean
   endReason: RunEnd | null
   shop: ShopState
+  /** Rules this run was created with. Battles and the UI read this object. */
+  rules: SimRules
+  /** Canonical RNG seed. Battle seeds are derived from it. Combat does not draw it yet. */
+  seed: string
 }
 
 export type UnitMark = {

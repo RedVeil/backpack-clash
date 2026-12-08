@@ -1,57 +1,61 @@
+import type { BuildingKind, UnitKind, UnitOrder, UnitRole } from '../balance'
 import {
-  balance,
   engageRangeFor,
   isEcoKind,
   isMilitaryKind,
   isTowerKind,
+  requireBuilding,
+  requireUnit,
+  scarCutPercent,
   spawnBatchSize,
-  type BuildingKind,
-  type UnitKind,
-  type UnitOrder,
-  type UnitRole,
-} from '../balance'
+} from '../sim/catalog'
+import type { SimRules } from '../sim/rules'
 import type { UnitIntent } from '../sim/types'
 
 /** Short label that fits inside a footprint. */
-export function shortLabel(kind: BuildingKind): string {
-  const full = balance.buildings[kind].label
+export function shortLabel(rules: SimRules, kind: BuildingKind): string {
+  const full = requireBuilding(rules, kind).label
   if (full.length <= 10) return full
   const parts = full.split(' ')
   if (parts.length > 1) return parts.map((part) => part[0]).join('')
   return full.slice(0, 8)
 }
 
-export function buildingTooltip(kind: BuildingKind, hp?: number): string {
-  const spec = balance.buildings[kind]
+export function buildingTooltip(rules: SimRules, kind: BuildingKind, hp?: number): string {
+  const spec = requireBuilding(rules, kind)
   const lines: string[] = [`<strong>${spec.label}</strong>`]
-  lines.push(describe(kind))
+  lines.push(describe(rules, kind))
   const hpText = hp !== undefined ? `${Math.max(0, Math.round(hp))}/${spec.hp}` : `${spec.hp}`
   lines.push(`HP ${hpText}`)
-  if (isTowerKind(kind) && 'damage' in spec && 'range' in spec) {
+  if (isTowerKind(rules, kind) && spec.damage !== undefined && spec.range !== undefined) {
     lines.push(`DMG ${spec.damage} · Range ${spec.range} · ${spec.interval}s`)
   }
-  if (isEcoKind(kind) && 'goldPulse' in spec) {
+  if (isEcoKind(rules, kind) && spec.goldPulse !== undefined) {
     lines.push(`+${spec.goldPulse} gold / ${spec.interval}s`)
   }
-  if (isMilitaryKind(kind) && 'spawns' in spec && spec.spawns) {
-    const unit = balance.units[spec.spawns]
-    const count = spawnBatchSize(kind)
-    lines.push(
-      `Spawns ${count}× ${unit.label} / ${spec.interval}s · Upkeep ${'upkeep' in spec ? spec.upkeep : 0}`,
-    )
+  if (isMilitaryKind(rules, kind) && spec.spawns) {
+    const unit = requireUnit(rules, spec.spawns)
+    const count = spawnBatchSize(rules, kind)
+    lines.push(`Spawns ${count}× ${unit.label} / ${spec.interval}s · Upkeep ${spec.upkeep ?? 0}`)
     lines.push(`Unit HP ${unit.hp} · DMG ${unit.damage} · Spd ${unit.speed}`)
   }
   if (spec.loot > 0) lines.push(`Raid loot ${spec.loot}`)
-  if (spec.scars) lines.push('Can be scarred (−25% output next fight)')
+  if (spec.scars) lines.push(`Can be scarred (−${scarCutPercent(rules)}% output next fight)`)
   return lines.join('<br>')
 }
 
-export function unitTooltip(kind: UnitKind, hp: number, intent: UnitIntent, target: string): string {
-  const spec = balance.units[kind]
+export function unitTooltip(
+  rules: SimRules,
+  kind: UnitKind,
+  hp: number,
+  intent: UnitIntent,
+  target: string,
+): string {
+  const spec = requireUnit(rules, kind)
   const lines = [
     `<strong>${spec.label}</strong>`,
     `${orderName(spec.order)} · ${roleName(spec.role)}`,
-    `Aggro ${engageRangeFor(spec.role)} · Peel ${spec.peelToUnits ? 'on' : 'off'} · Buildings ${spec.attackBuildings ? 'on' : 'off'}`,
+    `Aggro ${engageRangeFor(rules, spec.role)} · Peel ${spec.peelToUnits ? 'on' : 'off'} · Buildings ${spec.attackBuildings ? 'on' : 'off'}`,
     `HP ${Math.max(0, Math.round(hp))}/${spec.hp}`,
     `DMG ${spec.damage} · ${spec.interval}s · Spd ${spec.speed}`,
   ]
@@ -79,12 +83,12 @@ function orderName(order: UnitOrder): string {
   return 'Order: Siege buildings'
 }
 
-function describe(kind: BuildingKind): string {
+function describe(rules: SimRules, kind: BuildingKind): string {
   if (kind === 'keep') return 'Destroy the enemy City Center to win.'
   if (kind === 'wall') return 'Impassable to friendly units; enemies must break through or go around.'
-  if (isEcoKind(kind)) return 'Produces gold on a clock during combat.'
-  if (isMilitaryKind(kind)) return 'Spawns units at its output facing on a clock.'
-  if (isTowerKind(kind)) return 'Static defense. Fires at enemies in range.'
+  if (isEcoKind(rules, kind)) return 'Produces gold on a clock during combat.'
+  if (isMilitaryKind(rules, kind)) return 'Spawns units at its output facing on a clock.'
+  if (isTowerKind(rules, kind)) return 'Static defense. Fires at enemies in range.'
   if (kind === 'smithy' || kind.startsWith('armour') || kind === 'weaponsmith' || kind === 'engineeringWorkshop') {
     return 'Support building (buffs stub — connection field still shown).'
   }
@@ -92,14 +96,14 @@ function describe(kind: BuildingKind): string {
     return 'Support building (effects stub).'
   }
   if (kind === 'academy') return 'Research building (discoveries stub).'
-  return balance.buildings[kind].label
+  return requireBuilding(rules, kind).label
 }
 
 /** Buildings that share a connection/buff neighborhood when placing. */
-export function linkFamily(kind: BuildingKind): string | null {
-  if (isEcoKind(kind)) return 'eco'
-  if (isMilitaryKind(kind)) return 'army'
-  if (isTowerKind(kind) || kind === 'wall') return 'defense'
+export function linkFamily(rules: SimRules, kind: BuildingKind): string | null {
+  if (isEcoKind(rules, kind)) return 'eco'
+  if (isMilitaryKind(rules, kind)) return 'army'
+  if (isTowerKind(rules, kind) || kind === 'wall') return 'defense'
   if (
     kind === 'smithy' ||
     kind === 'armoury' ||

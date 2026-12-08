@@ -1,10 +1,11 @@
 import Phaser from 'phaser'
-import { balance, engageRangeFor, type UnitKind } from '../balance'
+import type { UnitKind } from '../balance'
+import { engageRangeFor, requireBuilding, requireUnit, scarCutPercent } from '../sim/catalog'
 import { settleFight } from '../sim/run'
 import { exportFailureMessage } from '../recording/messages'
 import { downloadSnapshotLibrary } from './snapshotLibrary'
 import type { City, FightFrame, FightResult, RunState, UnitMark } from '../sim/types'
-import { LANE_W, worldBuilding } from '../sim/world'
+import { worldBuilding } from '../sim/world'
 import { buildingTooltip, unitTooltip } from './buildingInfo'
 import { computeKeepFlowFields, type KeepFlowView } from '../sim/fight'
 import {
@@ -140,8 +141,9 @@ export class FightScene extends Phaser.Scene {
     const top = 80
     const label = 24
     this.cameras.main.setViewport(0, top + label, width, Math.max(1, height - top - label - 8))
-    this.cameras.main.setBounds(-TILE, -TILE, (LANE_W + 2) * TILE, (balance.grid + 2) * TILE)
-    focusLaneCamera(this.cameras.main)
+    const geometry = this.run.rules.geometry
+    this.cameras.main.setBounds(-TILE, -TILE, (geometry.laneW + 2) * TILE, (geometry.grid + 2) * TILE)
+    focusLaneCamera(this.cameras.main, geometry)
     placeFightLabels(top, top)
   }
 
@@ -162,7 +164,7 @@ export class FightScene extends Phaser.Scene {
 
   private frameIndex(): number {
     if (this.fight.frames.length === 0) return 0
-    const index = Math.round(this.elapsed / balance.fight.tick)
+    const index = Math.round(this.elapsed / this.run.rules.tick)
     return Math.max(0, Math.min(this.fight.frames.length - 1, index))
   }
 
@@ -183,10 +185,11 @@ export class FightScene extends Phaser.Scene {
       frame.enemy.cycle,
       frame.player.units,
       frame.enemy.units,
+      this.run.rules,
     )
     if (this.showFields) {
       const view = this.flowForFrame(this.frameIndex(), frame)
-      drawFlowFieldOverlay(this.graphics, view.nextX, view.nextY)
+      drawFlowFieldOverlay(this.graphics, view.nextX, view.nextY, this.run.rules.geometry)
     }
     if (this.showPaths) labels.push(...drawIntentOverlay(this.graphics, frame.player, frame.enemy))
     this.syncHover(frame)
@@ -196,7 +199,7 @@ export class FightScene extends Phaser.Scene {
         this.hover.x,
         this.hover.y,
         this.hover.side === 0 ? 0xe07a5f : 0x7dce7a,
-        engageRangeFor(balance.units[this.hover.kind].role),
+        engageRangeFor(this.run.rules, requireUnit(this.run.rules, this.hover.kind).role),
       )
     }
     this.labels.sync(labels)
@@ -214,7 +217,7 @@ export class FightScene extends Phaser.Scene {
     if (unit) {
       this.hover = { x: unit.mark.x, y: unit.mark.y, side: unit.side, kind: unit.mark.kind }
       showTooltip(
-        unitTooltip(unit.mark.kind, unit.mark.hp, unit.mark.intent, unit.mark.target),
+        unitTooltip(this.run.rules, unit.mark.kind, unit.mark.hp, unit.mark.intent, unit.mark.target),
         this.pointer.x,
         this.pointer.y,
       )
@@ -231,7 +234,7 @@ export class FightScene extends Phaser.Scene {
       hideTooltip()
       return
     }
-    showTooltip(buildingTooltip(hit.kind, hit.hp), this.pointer.x, this.pointer.y)
+    showTooltip(buildingTooltip(this.run.rules, hit.kind, hit.hp), this.pointer.x, this.pointer.y)
   }
 
   private unitUnder(
@@ -262,22 +265,22 @@ export class FightScene extends Phaser.Scene {
     for (let i = 0; i < this.run.city.buildings.length; i++) {
       const building = this.run.city.buildings[i]!
       if (playerHp && playerHp[i]! <= 0) continue
-      const world = worldBuilding(0, building)
+      const world = worldBuilding(0, building, this.run.rules.geometry)
       if (world.cells.some((cell) => cell.x === tileX && cell.y === tileY)) {
         return {
           kind: building.kind,
-          hp: playerHp ? playerHp[i]! : balance.buildings[building.kind].hp,
+          hp: playerHp ? playerHp[i]! : requireBuilding(this.run.rules, building.kind).hp,
         }
       }
     }
     for (let i = 0; i < this.enemy.buildings.length; i++) {
       const building = this.enemy.buildings[i]!
       if (enemyHp && enemyHp[i]! <= 0) continue
-      const world = worldBuilding(1, building)
+      const world = worldBuilding(1, building, this.run.rules.geometry)
       if (world.cells.some((cell) => cell.x === tileX && cell.y === tileY)) {
         return {
           kind: building.kind,
-          hp: enemyHp ? enemyHp[i]! : balance.buildings[building.kind].hp,
+          hp: enemyHp ? enemyHp[i]! : requireBuilding(this.run.rules, building.kind).hp,
         }
       }
     }
@@ -291,21 +294,24 @@ export class FightScene extends Phaser.Scene {
       this.enemy,
       frame.player.hp,
       frame.enemy.hp,
+      this.run.rules,
     )
     this.flowCache = { frame: frameIndex, view }
     return view
   }
 
   private refresh() {
+    const rules = this.run.rules
     const scars = this.run.city.buildings
       .filter(
         (building) =>
           this.fight.playerDestroyedIds.includes(building.id) &&
-          balance.buildings[building.kind].scars,
+          requireBuilding(rules, building.kind).scars,
       )
-      .map((building) => balance.buildings[building.kind].label)
-    const scarText = scars.length > 0 ? `Scarred next round (−25% output): ${scars.join(', ')}.` : 'No scars.'
-    const income = balance.stipend + this.fight.loot
+      .map((building) => requireBuilding(rules, building.kind).label)
+    const scarText =
+      scars.length > 0 ? `Scarred next round (−${scarCutPercent(rules)}% output): ${scars.join(', ')}.` : 'No scars.'
+    const income = rules.stipend + this.fight.loot
     const endGold = this.fight.playerEndGold + income
     renderHud({
       mode: 'fight',
@@ -328,10 +334,10 @@ export class FightScene extends Phaser.Scene {
         ? {
             outcome: this.fight.outcome,
             loot: this.fight.loot,
-            scars: `Carry ${this.fight.playerEndGold} + stipend ${balance.stipend} + raid ${this.fight.loot} = ${endGold}. ${scarText}`,
+            scars: `Carry ${this.fight.playerEndGold} + stipend ${rules.stipend} + raid ${this.fight.loot} = ${endGold}. ${scarText}`,
           }
           : null,
       snapshot: { state: 'saved', detail: 'Snapshot saved' },
-    })
+    }, rules)
   }
 }

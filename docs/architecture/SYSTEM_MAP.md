@@ -41,7 +41,7 @@ main.ts ──► game/ (Phaser + DOM) ──► sim/ (pure TS) ──► balanc
 
 ## Fight simulation (per 0.05 s tick) [read]
 1. Buildings in array order (player first, then enemy): cooldowns; towers hit nearest enemy unit in range (no LOS, limited to `towerNeutralReach` 2 tiles past own border); eco buildings add gold; military pays upkeep from fight gold and spawns at the facing output tile (batch remainder queued; blocked tile = no spend).
-2. Remove dead units. Reuse per-battle flow fields (E00.3b). Rush, siege, and loot-with-goals rebuild only when a topology revision changes. That revision increments when building occupancy is repainted, which is the opening and each tick that destroys one or more buildings. Smash also rebuilds when its contact mask changes. The mask is filled from the smash field already stored, then compared to the mask that built it. An empty mask reuses the unblocked field. A side with no loot goals aliases smash instead of keeping its own arrays. There is no shared cache between battles. Each Dijkstra reads neighbor indices for the battlefield size and a step-cost table cached on that same revision (E00.3c). The contact mask is applied during the search and is not part of the cost table. The queue is still an object heap.
+2. Remove dead units. Reuse per-battle flow fields (E00.3b). Rush, siege, and loot-with-goals rebuild only when a topology revision changes. That revision increments when building occupancy is repainted, which is the opening and each tick that destroys one or more buildings. Smash also rebuilds when its contact mask changes. The mask is filled from the smash field already stored, then compared to the mask that built it. An empty mask reuses the unblocked field. A side with no loot goals aliases smash instead of keeping its own arrays. Flow fields, contact masks, and step costs are not shared between battles. Neighbor indexes for a lane size are shared (`mapGeometry`, keyed by width and height) and hold no traversal cost (E00.3c). Each Dijkstra reads those indexes and a step-cost table cached on that battle's revision. The contact mask is applied during the search and is not part of the cost table. The queue is still an object heap.
 3. Assign building-attack perimeter slots; units sorted by flow distance act sequentially: engage foe (Euclidean aggro, Bresenham LOS blocked by any building) else step/strike via flow field.
 4. Kill buildings. If any died, repaint occupancy once and rebuild fields whose inputs changed, without contact blocking. Loot with no remaining goals aliases that smash field instead of copying it. Record frame if `replay`.
 5. End: any keep dead (`keeps`), nothing left that can act (`armies-gone`), or tick cap (`timeout`). `judge`: earlier keep death loses; same tick or no keep death = `draw`.
@@ -49,10 +49,11 @@ main.ts ──► game/ (Phaser + DOM) ──► sim/ (pure TS) ──► balanc
 Unit orders: `smash` (keep, break through), `rush` (keep, avoid buildings, falls back to smash), `hunt` (units first, then any building), `loot` (eco/loot buildings, skirt others), `siege` (any building).
 
 ## Configuration
-- One mutable module singleton; every module imports it. Tests mutate it in place (`withBarracksBatch`) **[read]**.
-- E01.2a adds `src/config`: schema 1 validation, frozen copies, and the snapshot balance fingerprint. The global `balance` object and the simulation call sites are unchanged. See [CONFIG](CONFIG.md).
+- E01.2b passes a `SimRules` value through the fight and the current UI. `prepareRules` and `createRun` validate once and keep a frozen copy. `shippedRules()` reads the live `balance` object when a public call omits rules. There is no active-config singleton. See [CONFIG](CONFIG.md) and [INJECTION](INJECTION.md).
+- E01.2a adds `src/config`: schema 1 validation, frozen copies, and the snapshot balance fingerprint.
 - Content (kinds, labels) and tuning (numbers) are still mixed in `balance.ts` **[read]**.
 - Unused/deprecated keys: `fight.breakCost` (deprecated alias of `smashBreakCost`), `fight.unitSize` only re-exported as unused `UNIT_SPACING` **[read]**.
+- `mulberry32-1` seeds a run and each battle. Combat does not draw from the seed. New records store it. Historical records keep `null`.
 
 ## Rules that live only in the UI [read]
 These bypass any future AI that calls `sim/` directly:

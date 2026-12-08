@@ -13,6 +13,7 @@ import { fingerprintBalance, RULES_VERSION } from '../snapshot/index'
 import type { Clock } from './clock'
 import { createCommitController, type CommitController, type CommitResult } from './commit'
 import { recordingFailureMessage } from './messages'
+import { DEFAULT_RUN_SEED, battleSeed } from '../sim/rng'
 import { BattleRecorder, type BattleAttempt } from './recorder'
 import { scriptedRivalForWins } from './scriptedRival'
 import { APP_VERSION } from './version'
@@ -161,7 +162,8 @@ describe('battle recording', () => {
     const battle = await library.getBattle(result.attempt.battleId)
     expect(battle?.playerOccurrenceId).toBe(human?.occurrence.occurrenceId)
     expect(battle?.enemyOccurrenceId).toBe(scripted?.occurrence.occurrenceId)
-    expect(battle?.seed).toBeNull()
+    expect(battle?.seed).toBe(battleSeed(run.seed, run.round))
+    expect(battle?.seed).toBe(battleSeed(DEFAULT_RUN_SEED, 1))
     expect(battle?.rulesVersion).toBe(RULES_VERSION)
     const fingerprint = fingerprintBalance(balance)
     expect(human?.content.balanceFingerprint).toBe(fingerprint)
@@ -353,6 +355,7 @@ describe('battle recording', () => {
         origin: { type: 'human' },
         runId: attempt.runId,
       },
+      seed: attempt.seed,
       selectOpponent: () => {
         throw new Error('The opponent was already selected.')
       },
@@ -387,13 +390,17 @@ describe('battle recording', () => {
     const file = await library.exportLibrary({ appVersion: APP_VERSION, exportedAt: '2026-12-08T05:02:00.000Z' })
     const parsed = JSON.parse(serializeLibraryFile(file)) as {
       contents: { content: { buildings: { id: string; locked: boolean }[]; gold: number } }[]
-      battles: { outcome: FightOutcome; playerEndGold: number; seed: null }[]
+      battles: { outcome: FightOutcome; playerEndGold: number; seed: string }[]
       balances: { fingerprint: string }[]
     }
     const player = parsed.contents.find((entry) => entry.content.buildings[0]?.id === 'keep-1')
     expect(player?.content.buildings.map((building) => building.id)).toEqual(['keep-1', 'z-farm', 'a-wall', 'm-farm'])
     expect(player?.content.gold).toBe(orderedCity().gold)
-    expect(parsed.battles[0]).toMatchObject({ outcome: 'win', playerEndGold: 11, seed: null })
+    expect(parsed.battles[0]).toMatchObject({
+      outcome: 'win',
+      playerEndGold: 11,
+      seed: battleSeed(DEFAULT_RUN_SEED, 1),
+    })
     expect(parsed.balances[0]?.fingerprint).toBe(fingerprintBalance(balance))
   })
 

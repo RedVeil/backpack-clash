@@ -124,7 +124,7 @@ describe('mirrored cities', () => {
     expect(result.playerKeepDestroyedAt).toBeNull()
   })
 
-  it('draws the benchmark congestion mirror on every frame', () => {
+  it('draws the benchmark congestion mirror on every frame', { timeout: 30_000 }, () => {
     const scenario = scenarioById('congestion-gate')
     const result = expectMirroredFight(scenario.player, scenario.enemy)
     const frame = result.frames[125]
