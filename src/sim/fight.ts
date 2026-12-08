@@ -41,6 +41,7 @@ import {
   playerTowerMaxX,
   worldBuilding,
 } from './world'
+import { mapGeometry, traversalStepCost, type MapGeometry } from './flowSearch'
 import {
   MARKS_PER_SIDE,
   PATH_SAMPLE_TICKS,
@@ -140,6 +141,15 @@ type LootSlot = StaticSlot & {
 }
 
 /**
+ * Entering a cell costs `step[i]`. -1 is impassable.
+ * Rebuilt when the topology revision changes. The contact mask is not in this table.
+ */
+type CostSlot = {
+  rev: number
+  step: Int32Array
+}
+
+/**
  * Per-battle field cache. Not shared across fights.
  * `topologyRev` advances when occupancy is repainted. Goal sets and traversal
  * costs are derived from that occupancy, so they do not need their own hash.
@@ -152,6 +162,7 @@ type FlowCache = {
   rush: [StaticSlot, StaticSlot]
   siege: [StaticSlot, StaticSlot]
   loot: [LootSlot, LootSlot]
+  costs: Record<FlowKind, [CostSlot, CostSlot]>
 }
 
 type Grid = {
@@ -165,6 +176,8 @@ type Grid = {
   loot: FlowSet
   siege: FlowSet
   cache: FlowCache
+  /** Neighbor indices for this battlefield size. Shared with other grids of the same size. */
+  geometry: MapGeometry
 }
 
 const INF = 1_000_000_000
@@ -205,6 +218,14 @@ function makeLootSlot(loot: FlowSet, side: 0 | 1): LootSlot {
   }
 }
 
+function makeCostSlot(cells: number): CostSlot {
+  return { rev: -1, step: new Int32Array(cells) }
+}
+
+function makeCostRow(cells: number): [CostSlot, CostSlot] {
+  return [makeCostSlot(cells), makeCostSlot(cells)]
+}
+
 function makeFlowCache(cells: number, loot: FlowSet): FlowCache {
   return {
     topologyRev: 0,
@@ -213,11 +234,18 @@ function makeFlowCache(cells: number, loot: FlowSet): FlowCache {
     rush: [{ rev: -1 }, { rev: -1 }],
     siege: [{ rev: -1 }, { rev: -1 }],
     loot: [makeLootSlot(loot, 0), makeLootSlot(loot, 1)],
+    costs: {
+      smash: makeCostRow(cells),
+      rush: makeCostRow(cells),
+      loot: makeCostRow(cells),
+      siege: makeCostRow(cells),
+    },
   }
 }
 
 function makeGrid(buildings: SimBuilding[]): Grid {
-  const cells = MAP_W * MAP_H
+  const geometry = mapGeometry(MAP_W, MAP_H)
+  const cells = geometry.cells
   const loot = makeFlowSet(cells)
   return {
     buildings,
@@ -229,6 +257,7 @@ function makeGrid(buildings: SimBuilding[]): Grid {
     loot,
     siege: makeFlowSet(cells),
     cache: makeFlowCache(cells, loot),
+    geometry,
   }
 }
 
@@ -848,7 +877,44 @@ function flowOf(grid: Grid, kind: FlowKind): FlowSet {
   return grid.siege
 }
 
-function seedGoals(grid: Grid, side: 0 | 1, kind: FlowKind, dist: Int32Array, push: (d: number, i: number) => void) {
+type HeapNode = { d: number; i: number }
+
+/** Equal distances do not bubble. The step tie-break is neighbor order, not this queue. */
+function pushNode(heap: HeapNode[], d: number, i: number) {
+  heap.push({ d, i })
+  let n = heap.length - 1
+  while (n > 0) {
+    const parent = (n - 1) >> 1
+    if (heap[parent]!.d <= heap[n]!.d) break
+    const swap = heap[parent]!
+    heap[parent] = heap[n]!
+    heap[n] = swap
+    n = parent
+  }
+}
+
+function popNode(heap: HeapNode[]): HeapNode | undefined {
+  const top = heap[0]
+  const last = heap.pop()
+  if (!top || !last || heap.length === 0) return top
+  heap[0] = last
+  let n = 0
+  for (;;) {
+    const left = n * 2 + 1
+    const right = left + 1
+    let smallest = n
+    if (left < heap.length && heap[left]!.d < heap[smallest]!.d) smallest = left
+    if (right < heap.length && heap[right]!.d < heap[smallest]!.d) smallest = right
+    if (smallest === n) break
+    const swap = heap[n]!
+    heap[n] = heap[smallest]!
+    heap[smallest] = swap
+    n = smallest
+  }
+  return top
+}
+
+function seedGoals(grid: Grid, side: 0 | 1, kind: FlowKind, dist: Int32Array, heap: HeapNode[]) {
   const goalSide = (side === 0 ? 1 : 0) as 0 | 1
   let any = false
   for (const building of grid.buildings) {
@@ -863,23 +929,133 @@ function seedGoals(grid: Grid, side: 0 | 1, kind: FlowKind, dist: Int32Array, pu
     for (const cell of building.cells) {
       const index = mapIndex(cell.x, cell.y)
       dist[index] = 0
-      push(0, index)
+      pushNode(heap, 0, index)
     }
   }
   return any
 }
 
-function enemyStepCost(kind: FlowKind, mark: number, hit: SimBuilding | null, goalSide: 0 | 1): number | null {
-  if (mark === 0) return 1
-  if (!hit || !hit.alive) return 1
-  if (hit.side !== goalSide) return null // friendly — never pass
-  // Goal cells are seeded; do not expand onto them from outside.
-  if ((kind === 'smash' || kind === 'rush') && hit.kind === 'keep') return null
-  if (kind === 'loot' && isLootTarget(hit.kind)) return null
-  if (kind === 'siege') return null
-  if (kind === 'rush') return null // avoid enemy buildings entirely
-  if (kind === 'loot') return balance.fight.avoidBreakCost
-  return balance.fight.smashBreakCost
+function ensureStepCosts(grid: Grid, side: 0 | 1, kind: FlowKind): Int32Array {
+  const slot = grid.cache.costs[kind][side]
+  if (slot.rev === grid.cache.topologyRev) return slot.step
+  const goalSide = (side === 0 ? 1 : 0) as 0 | 1
+  const smashBreakCost = balance.fight.smashBreakCost
+  const avoidBreakCost = balance.fight.avoidBreakCost
+  const step = slot.step
+  const occ = grid.occ
+  const buildings = grid.buildings
+  for (let i = 0; i < step.length; i++) {
+    const mark = occ[i]!
+    const hit = mark === 0 ? undefined : buildings[mark - 1]
+    step[i] = traversalStepCost(
+      kind,
+      goalSide,
+      hit && hit.alive
+        ? { side: hit.side, kind: hit.kind, alive: true, lootTarget: kind === 'loot' && isLootTarget(hit.kind) }
+        : null,
+      smashBreakCost,
+      avoidBreakCost,
+    )
+  }
+  slot.rev = grid.cache.topologyRev
+  return step
+}
+
+function relax(grid: Grid, dist: Int32Array, costs: Int32Array, blocked: Uint8Array | undefined, heap: HeapNode[]) {
+  const neighbors = grid.geometry.neighbors
+  const mask = blocked ?? null
+  for (;;) {
+    const current = popNode(heap)
+    if (!current) break
+    if (current.d !== dist[current.i]) continue
+    const base = current.i * 4
+    for (let direction = 0; direction < 4; direction++) {
+      const next = neighbors[base + direction]!
+      if (next < 0) continue
+      if (mask !== null && mask[next] !== 0) continue
+      const step = costs[next]!
+      if (step < 0) continue
+      const alt = current.d + step
+      if (alt >= dist[next]!) continue
+      dist[next] = alt
+      pushNode(heap, alt, next)
+    }
+  }
+}
+
+function writeNext(
+  geometry: MapGeometry,
+  dist: Int32Array,
+  nextX: Int16Array,
+  nextY: Int16Array,
+  blocked: Uint8Array | undefined,
+) {
+  const neighbors = geometry.neighbors
+  const xs = geometry.x
+  const ys = geometry.y
+  const mask = blocked ?? null
+  const cells = geometry.cells
+  for (let index = 0; index < cells; index++) {
+    const baseDist = dist[index]!
+    if (baseDist >= INF || baseDist === 0) continue
+    let best = baseDist
+    let bestX = -1
+    let bestY = -1
+    const origin = index * 4
+    for (let direction = 0; direction < 4; direction++) {
+      const next = neighbors[origin + direction]!
+      if (next < 0) continue
+      if (mask !== null && mask[next] !== 0) continue
+      const nextDist = dist[next]!
+      if (nextDist < best) {
+        best = nextDist
+        bestX = xs[next]!
+        bestY = ys[next]!
+      }
+    }
+    nextX[index] = bestX
+    nextY[index] = bestY
+  }
+}
+
+/** Around ignores the contact mask. Only the search and the next step treat masked tiles as blocked. */
+function writeAround(
+  grid: Grid,
+  dist: Int32Array,
+  nextX: Int16Array,
+  nextY: Int16Array,
+  aroundX: Int16Array,
+  aroundY: Int16Array,
+) {
+  const geometry = grid.geometry
+  const neighbors = geometry.neighbors
+  const xs = geometry.x
+  const ys = geometry.y
+  const width = geometry.width
+  const occ = grid.occ
+  const cells = geometry.cells
+  for (let index = 0; index < cells; index++) {
+    const aheadX = nextX[index]!
+    if (aheadX < 0) continue
+    if (occ[nextY[index]! * width + aheadX] === 0) continue
+    let bestD = dist[index]!
+    let bestX = -1
+    let bestY = -1
+    const origin = index * 4
+    for (let direction = 0; direction < 4; direction++) {
+      const side = neighbors[origin + direction]!
+      if (side < 0) continue
+      if (occ[side] !== 0) continue
+      const sideDist = dist[side]!
+      if (sideDist < bestD) {
+        bestD = sideDist
+        bestX = xs[side]!
+        bestY = ys[side]!
+      }
+    }
+    aroundX[index] = bestX
+    aroundY[index] = bestY
+  }
 }
 
 function computeFlow(
@@ -906,129 +1082,23 @@ function computeFlow(
   aroundX.fill(-1)
   aroundY.fill(-1)
 
-  type Node = { i: number; d: number }
-  const heap: Node[] = []
-  const push = (d: number, i: number) => {
-    heap.push({ d, i })
-    let n = heap.length - 1
-    while (n > 0) {
-      const p = (n - 1) >> 1
-      if (heap[p]!.d <= heap[n]!.d) break
-      const swap = heap[p]!
-      heap[p] = heap[n]!
-      heap[n] = swap
-      n = p
-    }
-  }
-  const pop = (): Node | undefined => {
-    const top = heap[0]
-    const last = heap.pop()
-    if (!top || !last || heap.length === 0) return top
-    heap[0] = last
-    let n = 0
-    for (;;) {
-      const left = n * 2 + 1
-      const right = left + 1
-      let smallest = n
-      if (left < heap.length && heap[left]!.d < heap[smallest]!.d) smallest = left
-      if (right < heap.length && heap[right]!.d < heap[smallest]!.d) smallest = right
-      if (smallest === n) break
-      const swap = heap[n]!
-      heap[n] = heap[smallest]!
-      heap[smallest] = swap
-      n = smallest
-    }
-    return top
-  }
-
-  const goalSide = (side === 0 ? 1 : 0) as 0 | 1
-  const any = seedGoals(grid, side, kind, dist, push)
+  const heap: HeapNode[] = []
+  const any = seedGoals(grid, side, kind, dist, heap)
   if (!any && kind === 'loot') {
     // No loot targets left — fall back to smash keep path.
     const smash = grid.smash
-    for (let i = 0; i < dist.length; i++) {
-      dist[i] = smash.dist[side][i]!
-      nextX[i] = smash.nextX[side][i]!
-      nextY[i] = smash.nextY[side][i]!
-      aroundX[i] = smash.aroundX[side][i]!
-      aroundY[i] = smash.aroundY[side][i]!
-    }
+    dist.set(smash.dist[side])
+    nextX.set(smash.nextX[side])
+    nextY.set(smash.nextY[side])
+    aroundX.set(smash.aroundX[side])
+    aroundY.set(smash.aroundY[side])
     finish()
     return
   }
 
-  while (heap.length > 0) {
-    const current = pop()
-    if (!current || current.d !== dist[current.i]) continue
-    const cx = current.i % MAP_W
-    const cy = (current.i / MAP_W) | 0
-    for (const [dx, dy] of DIRS) {
-      const nx = cx + dx
-      const ny = cy + dy
-      if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue
-      const ni = mapIndex(nx, ny)
-      if (blocked?.[ni]) continue
-      const mark = grid.occ[ni]!
-      const hit = mark === 0 ? null : grid.buildings[mark - 1]!
-      const step = enemyStepCost(kind, mark, hit, goalSide)
-      if (step === null) continue
-      const alt = current.d + step
-      if (alt >= dist[ni]!) continue
-      dist[ni] = alt
-      push(alt, ni)
-    }
-  }
-
-  for (let y = 0; y < MAP_H; y++) {
-    for (let x = 0; x < MAP_W; x++) {
-      const i = mapIndex(x, y)
-      if (dist[i]! >= INF || dist[i] === 0) continue
-      let best = dist[i]!
-      let bx = -1
-      let by = -1
-      for (const [dx, dy] of DIRS) {
-        const nx = x + dx
-        const ny = y + dy
-        if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue
-        const ni = mapIndex(nx, ny)
-        if (blocked?.[ni]) continue
-        if (dist[ni]! < best) {
-          best = dist[ni]!
-          bx = nx
-          by = ny
-        }
-      }
-      nextX[i] = bx
-      nextY[i] = by
-    }
-  }
-
-  for (let y = 0; y < MAP_H; y++) {
-    for (let x = 0; x < MAP_W; x++) {
-      const i = mapIndex(x, y)
-      const nx = nextX[i]!
-      const ny = nextY[i]!
-      if (nx < 0) continue
-      if (!occupant(grid, nx, ny)) continue
-      let bestD = dist[i]!
-      let ax = -1
-      let ay = -1
-      for (const [dx, dy] of DIRS) {
-        const sx = x + dx
-        const sy = y + dy
-        if (sx < 0 || sy < 0 || sx >= MAP_W || sy >= MAP_H) continue
-        if (occupant(grid, sx, sy)) continue
-        const d = dist[mapIndex(sx, sy)]!
-        if (d < bestD) {
-          bestD = d
-          ax = sx
-          ay = sy
-        }
-      }
-      aroundX[i] = ax
-      aroundY[i] = ay
-    }
-  }
+  relax(grid, dist, ensureStepCosts(grid, side, kind), blocked, heap)
+  writeNext(grid.geometry, dist, nextX, nextY, blocked)
+  writeAround(grid, dist, nextX, nextY, aroundX, aroundY)
   finish()
 }
 

@@ -1,5 +1,5 @@
 # Migration plan — from v0.1 prototype to GDD
-Status: recommendations from E00.2 audit ([BASELINE](../architecture/BASELINE.md), [SYSTEM_MAP](../architecture/SYSTEM_MAP.md)). E00.3a implemented the regression harness and benchmark in items 4–6 below. E00.3b caches flow fields inside a battle; it does not change the Dijkstra algorithm or the symmetry defect. Items marked **owner decision** change gameplay or scope and need approval. Agreed GDD rules are not reinterpreted here.
+Status: recommendations from E00.2 audit ([BASELINE](../architecture/BASELINE.md), [SYSTEM_MAP](../architecture/SYSTEM_MAP.md)). E00.3a implemented the regression harness and benchmark in items 4–6 below. E00.3b caches flow fields inside a battle. E00.3c speeds each Dijkstra that still runs, using neighbor indices and a step-cost table on the same topology revision. Neither changes distances, tie-breaks, or the symmetry defect. Items marked **owner decision** change gameplay or scope and need approval. Agreed GDD rules are not reinterpreted here.
 
 ## Principles
 - Keep the game playable after every PR. Add new paths beside old ones and switch call sites behind compatible defaults, e.g. `resolveSiege(p, e, opts, rules = balance)`.
@@ -34,7 +34,7 @@ commitRound(run): { run: RunState /* locked */, city: CitySnapshotContent }
 - Commits write the keys they name. They do not clear and rewrite the database. Two connections share IndexedDB transaction order, or a lock on the in-memory database.
 - A battle references two snapshot occurrence ids. It does not point at an enemy content key or a rival layout index. Scripted rivals are recorded as `origin: 'scripted'` occurrences and cited by those ids.
 - Duration and keep-destruction times are copied from `FightResult` in seconds. That result has no tick index, enemy end gold, or per-building death time. Battle records do not read the benchmark probe.
-- `BuildScene.ready()` is unchanged. Wiring capture, and proving it does not change `resolveSiege`, is E01.1b.
+- E01.1b wires `BuildScene.ready()` through `src/recording`. The player snapshot is written before the scripted rival is chosen. `resolveSiege` is unchanged. See [SNAPSHOTS](../architecture/SNAPSHOTS.md).
 
 ## 2. Headless simulation for automated playtesting
 Usable today [run]: `createRun` → build functions → `resolveSiege` → `settleFight` loops run in Node without Phaser and are deterministic. Gaps, in dependency order:

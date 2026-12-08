@@ -1,6 +1,8 @@
 import Phaser from 'phaser'
 import { balance, engageRangeFor, type UnitKind } from '../balance'
-import { settleFight, createRun } from '../sim/run'
+import { settleFight } from '../sim/run'
+import { exportFailureMessage } from '../recording/messages'
+import { downloadSnapshotLibrary } from './snapshotLibrary'
 import type { City, FightFrame, FightResult, RunState, UnitMark } from '../sim/types'
 import { LANE_W, worldBuilding } from '../sim/world'
 import { buildingTooltip, unitTooltip } from './buildingInfo'
@@ -34,6 +36,7 @@ export class FightScene extends Phaser.Scene {
   private panning = false
   private panX = 0
   private panY = 0
+  private exportNote = ''
 
   constructor() {
     super('fight')
@@ -65,7 +68,7 @@ export class FightScene extends Phaser.Scene {
       onRestart: () => {
         hideTooltip()
         this.labels.clear()
-        this.scene.start('build', { run: createRun() })
+        this.scene.start('build', { fresh: true })
       },
       onContinue: () => this.continue(),
       onSkip: () => this.finish(),
@@ -77,6 +80,19 @@ export class FightScene extends Phaser.Scene {
         this.showFields = !this.showFields
         this.refresh()
       },
+      onExportSnapshots: () => {
+        void downloadSnapshotLibrary().then(
+          () => {
+            this.exportNote = 'Snapshot library exported.'
+            this.refresh()
+          },
+          (error: unknown) => {
+            this.exportNote = exportFailureMessage(error)
+            this.refresh()
+          },
+        )
+      },
+      onRetrySnapshot: () => undefined,
     })
     this.layout(width, height)
     this.scale.on('resize', (size: Phaser.Structs.Size) => this.layout(size.width, size.height))
@@ -302,7 +318,7 @@ export class FightScene extends Phaser.Scene {
       upgrades: [],
       selectedBuildingLabel: null,
       canReady: false,
-      hint: 'Hover a unit for stats and aggro. Paths = routes, Fields = keep flow. Scroll zooms. Space skips.',
+      hint: this.exportNote || 'Hover a unit for stats and aggro. Paths = routes, Fields = keep flow. Scroll zooms. Space skips.',
       over: false,
       endReason: null,
       fighting: !this.done,
@@ -314,7 +330,8 @@ export class FightScene extends Phaser.Scene {
             loot: this.fight.loot,
             scars: `Carry ${this.fight.playerEndGold} + stipend ${balance.stipend} + raid ${this.fight.loot} = ${endGold}. ${scarText}`,
           }
-        : null,
+          : null,
+      snapshot: { state: 'saved', detail: 'Snapshot saved' },
     })
   }
 }
