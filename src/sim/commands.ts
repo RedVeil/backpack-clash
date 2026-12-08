@@ -1,0 +1,432 @@
+import type { Facing } from '../balance'
+import type { GameConfig } from '../config/types'
+import { isHeadquartersKind, isMilitaryKind, requireBuilding } from './catalog'
+import { facingIssue, firstOutputIssue, outputCell } from './facing'
+import {
+  cellsFor,
+  footprintIssue,
+  lockAllBuildings,
+  moveBuilding,
+  moveFee,
+  placeBuilding,
+  setFacing,
+} from './placement'
+import { applyFightResult, beginBuildPhase, createRun, type CreateRunOptions } from './run'
+import { isShopKind } from './shop'
+import type { Cell, FightResult, PlacedBuilding, RunState } from './types'
+import { upgradeBuilding, upgradeOptions } from './upgrade'
+
+/**
+ * Stable rejection codes. Messages are explanations; callers branch on `code`.
+ * The contract is docs/architecture/COMMANDS.md.
+ */
+export type RejectionCode =
+  | 'run-complete'
+  | 'wrong-phase'
+  | 'not-shop-kind'
+  | 'insufficient-gold'
+  | 'out-of-bounds'
+  | 'overlap'
+  | 'unknown-building'
+  | 'immovable'
+  | 'not-military'
+  | 'output-blocked'
+  | 'output-out-of-bounds'
+  | 'unknown-upgrade'
+  | 'already-settled'
+
+export type PlaceBuildingCommand = {
+  type: 'placeBuilding'
+  kind: string
+  x: number
+  y: number
+  /** Omitted means 0, the same default as `placeBuilding`. */
+  rot?: 0 | 1 | 2 | 3
+  /** Omitted means east (0). */
+  facing?: Facing
+}
+
+export type MoveBuildingCommand = {
+  type: 'moveBuilding'
+  buildingId: string
+  x: number
+  y: number
+  rot: 0 | 1 | 2 | 3
+}
+
+export type SetOutputDirectionCommand = {
+  type: 'setOutputDirection'
+  buildingId: string
+  facing: Facing
+}
+
+export type UpgradeBuildingCommand = {
+  type: 'upgradeBuilding'
+  buildingId: string
+  into: string
+}
+
+export type StartRunCommand = {
+  type: 'startRun'
+  config?: GameConfig
+  seed?: string
+}
+
+export type GameplayCommand =
+  | PlaceBuildingCommand
+  | MoveBuildingCommand
+  | SetOutputDirectionCommand
+  | UpgradeBuildingCommand
+  | { type: 'commitCity' }
+  | { type: 'beginBattle' }
+  | { type: 'applyBattleResult'; fight: FightResult }
+  | { type: 'beginBuildPhase' }
+  | StartRunCommand
+
+/**
+ * A quote. `goldDelta` is negative when the action spends gold, zero when it is free,
+ * and null when there is nothing to quote. No current action refunds gold.
+ * `buildingId` on a purchase is the id execution would assign. It is not reserved.
+ */
+export type CommandPreview = {
+  legal: boolean
+  code: RejectionCode | null
+  message: string | null
+  goldDelta: number | null
+  buildingId: string | null
+  footprint: readonly Cell[] | null
+  output: Cell | null
+}
+
+export type CommandSuccess = {
+  ok: true
+  run: RunState
+  preview: CommandPreview
+}
+
+export type CommandRejection = {
+  ok: false
+  run: RunState
+  code: RejectionCode
+  message: string
+  preview: CommandPreview
+}
+
+export type CommandResult = CommandSuccess | CommandRejection
+
+type Quote = {
+  goldDelta?: number | null
+  buildingId?: string | null
+  footprint?: readonly Cell[] | null
+  output?: Cell | null
+}
+
+export function evaluateCommand(run: RunState, command: GameplayCommand): CommandPreview {
+  switch (command.type) {
+    case 'placeBuilding':
+      return evaluatePlace(run, command)
+    case 'moveBuilding':
+      return evaluateMove(run, command)
+    case 'setOutputDirection':
+      return evaluateFacing(run, command)
+    case 'upgradeBuilding':
+      return evaluateUpgrade(run, command)
+    case 'commitCity':
+      return evaluateCommit(run)
+    case 'beginBattle':
+      return evaluateBeginBattle(run)
+    case 'applyBattleResult':
+      return evaluateApply(run)
+    case 'beginBuildPhase':
+      return evaluateBeginBuild(run)
+    case 'startRun':
+      return legal({})
+  }
+}
+
+/**
+ * Apply `command` to `run`. A rejection returns the same `run` reference.
+ * A preview does not authorize this call; the checks run again.
+ */
+export function executeCommand(run: RunState, command: GameplayCommand): CommandResult {
+  const preview = evaluateCommand(run, command)
+  if (!preview.legal || preview.code) {
+    return {
+      ok: false,
+      run,
+      code: preview.code ?? 'wrong-phase',
+      message: preview.message ?? 'The command was rejected.',
+      preview,
+    }
+  }
+  return { ok: true, run: applyCommand(run, command), preview }
+}
+
+/** Catalogue price, or null when `kind` is not a shop building in these rules. */
+export function shopPrice(rules: RunState['rules'], kind: string): number | null {
+  if (!isShopKind(kind, rules)) return null
+  return requireBuilding(rules, kind).cost
+}
+
+/** Gold check used by the shop buttons. Placement legality is a separate command. */
+export function canAffordShopPrice(run: RunState, kind: string): boolean {
+  const price = shopPrice(run.rules, kind)
+  return price !== null && run.city.gold >= price
+}
+
+function applyCommand(run: RunState, command: GameplayCommand): RunState {
+  switch (command.type) {
+    case 'placeBuilding':
+      return applyPlace(run, command)
+    case 'moveBuilding':
+      return applyMove(run, command)
+    case 'setOutputDirection':
+      return applyFacing(run, command)
+    case 'upgradeBuilding':
+      return applyUpgrade(run, command)
+    case 'commitCity':
+      return lockedCommit(run)
+    case 'beginBattle':
+      return { ...run, phase: 'battle' }
+    case 'applyBattleResult':
+      return { ...applyFightResult(run, command.fight), phase: 'settled' }
+    case 'beginBuildPhase':
+      return beginBuildPhase(run)
+    case 'startRun':
+      return startRun(command)
+  }
+}
+
+function lockedCommit(run: RunState): RunState {
+  return { ...run, city: lockAllBuildings(run.city), phase: 'committed' }
+}
+
+function startRun(command: StartRunCommand): RunState {
+  const options: CreateRunOptions = {}
+  if (command.config) options.config = command.config
+  if (command.seed) options.seed = command.seed
+  return beginBuildPhase(createRun(options))
+}
+
+function applyPlace(run: RunState, command: PlaceBuildingCommand): RunState {
+  const rot = command.rot ?? 0
+  const facing = command.facing ?? 0
+  if (!isShopKind(command.kind, run.rules)) throw new Error('placeBuilding rejected a shop kind evaluate accepted.')
+  const placed = placeBuilding(run.city, command.kind, command.x, command.y, rot, facing, run.rules)
+  if (!placed.ok) throw new Error(`placeBuilding rejected a command evaluate accepted: ${placed.reason}`)
+  return { ...run, city: placed.city }
+}
+
+function applyMove(run: RunState, command: MoveBuildingCommand): RunState {
+  const moved = moveBuilding(run.city, command.buildingId, command.x, command.y, command.rot, run.rules)
+  if (!moved.ok) throw new Error(`moveBuilding rejected a command evaluate accepted: ${moved.reason}`)
+  return { ...run, city: moved.city }
+}
+
+function applyFacing(run: RunState, command: SetOutputDirectionCommand): RunState {
+  const next = setFacing(run.city, command.buildingId, command.facing)
+  if (!next) throw new Error('setFacing rejected a command evaluate accepted.')
+  return { ...run, city: next }
+}
+
+function applyUpgrade(run: RunState, command: UpgradeBuildingCommand): RunState {
+  const next = upgradeBuilding(run.city, command.buildingId, command.into as PlacedBuilding['kind'], run.rules)
+  if (!next) throw new Error('upgradeBuilding rejected a command evaluate accepted.')
+  return { ...run, city: next }
+}
+
+function evaluatePlace(run: RunState, command: PlaceBuildingCommand): CommandPreview {
+  const closed = buildClosed(run)
+  if (closed) return closed
+  const rot = command.rot ?? 0
+  const facing = command.facing ?? 0
+  if (!isShopKind(command.kind, run.rules)) {
+    return rejection('not-shop-kind', 'Only shop buildings can be bought.', {})
+  }
+  const cost = requireBuilding(run.rules, command.kind).cost
+  const cells = cellsFor(command.kind, command.x, command.y, rot, run.rules)
+  const output = militaryOutput(run, command.kind, cells, facing)
+  const quote: Quote = {
+    goldDelta: -cost,
+    buildingId: `${command.kind}-${run.city.nextId}`,
+    footprint: cells,
+    output,
+  }
+  // The build scene checks the output before it calls placeBuilding.
+  // placeBuilding itself still accepts a blocked door. Match the scene.
+  const door = doorIssue(run, command.kind, cells, facing)
+  if (door) return rejection(door.code, door.message, quote)
+  if (run.city.gold < cost) return rejection('insufficient-gold', 'Not enough gold.', quote)
+  return footprintRejection(run, cells, undefined, quote)
+}
+
+function evaluateMove(run: RunState, command: MoveBuildingCommand): CommandPreview {
+  const closed = buildClosed(run)
+  if (closed) return closed
+  const current = findBuilding(run, command.buildingId)
+  if (!current) return rejection('unknown-building', `No building has id ${command.buildingId}.`, {})
+  const cells = cellsFor(current.kind, command.x, command.y, command.rot, run.rules)
+  const output = militaryOutput(run, current.kind, cells, current.facing)
+  const fee = current.locked ? moveFee(current.kind, run.rules) : 0
+  const quote: Quote = { goldDelta: -fee, buildingId: current.id, footprint: cells, output }
+  // The build scene never starts a move on the keep. moveBuilding itself would.
+  if (isHeadquartersKind(current.kind)) {
+    return rejection('immovable', 'The headquarters cannot be moved.', quote)
+  }
+  const fit = footprintRejection(run, cells, current.id, quote)
+  if (!fit.legal) return fit
+  if (run.city.gold < fee) return rejection('insufficient-gold', 'Not enough gold.', quote)
+  return legal(quote)
+}
+
+function evaluateFacing(run: RunState, command: SetOutputDirectionCommand): CommandPreview {
+  const closed = buildClosed(run)
+  if (closed) return closed
+  const current = findBuilding(run, command.buildingId)
+  if (!current) return rejection('unknown-building', `No building has id ${command.buildingId}.`, {})
+  const cells = current.cells
+  const output = outputCell({ cells, facing: command.facing })
+  const quote: Quote = { goldDelta: 0, buildingId: current.id, footprint: cells, output }
+  if (!isMilitaryKind(run.rules, current.kind)) {
+    return rejection('not-military', 'Only military buildings have an output direction.', quote)
+  }
+  const issue = facingIssue(run.city, current, command.facing, run.rules)
+  if (issue === 'occupied') return rejection('output-blocked', 'The output tile is occupied.', quote)
+  if (issue === 'bounds') return rejection('output-out-of-bounds', 'The output tile is out of bounds.', quote)
+  return legal(quote)
+}
+
+function evaluateUpgrade(run: RunState, command: UpgradeBuildingCommand): CommandPreview {
+  const closed = buildClosed(run)
+  if (closed) return closed
+  const current = findBuilding(run, command.buildingId)
+  if (!current) return rejection('unknown-building', `No building has id ${command.buildingId}.`, {})
+  const option = upgradeOptions(current.kind, run.rules).find((row) => row.into === command.into)
+  const output = militaryOutput(run, current.kind, current.cells, current.facing)
+  if (!option) {
+    return rejection('unknown-upgrade', 'That building cannot specialize into that kind.', {
+      buildingId: current.id,
+      footprint: current.cells,
+      output,
+    })
+  }
+  const quote: Quote = {
+    goldDelta: -option.cost,
+    buildingId: current.id,
+    footprint: current.cells,
+    output,
+  }
+  if (run.city.gold < option.cost) return rejection('insufficient-gold', 'Not enough gold.', quote)
+  return legal(quote)
+}
+
+function evaluateCommit(run: RunState): CommandPreview {
+  if (run.over) return rejection('run-complete', 'The run is over.', {})
+  if (run.phase !== 'build') return wrongPhase(run)
+  const issue = firstOutputIssue(run.city, run.rules)
+  if (!issue) return legal({ goldDelta: 0 })
+  const building = findBuilding(run, issue.buildingId)
+  const output = building ? outputCell(building) : null
+  const quote: Quote = { goldDelta: 0, buildingId: issue.buildingId, output }
+  if (issue.issue === 'occupied') return rejection('output-blocked', 'The output tile is occupied.', quote)
+  return rejection('output-out-of-bounds', 'The output tile is out of bounds.', quote)
+}
+
+function evaluateBeginBattle(run: RunState): CommandPreview {
+  if (run.over) return rejection('run-complete', 'The run is over.', {})
+  if (run.phase !== 'committed') return wrongPhase(run)
+  return legal({ goldDelta: 0 })
+}
+
+function evaluateApply(run: RunState): CommandPreview {
+  if (run.phase === 'settled') return rejection('already-settled', 'The battle result was already applied.', {})
+  if (run.over) return rejection('run-complete', 'The run is over.', {})
+  if (run.phase !== 'battle') return wrongPhase(run)
+  return legal({})
+}
+
+function evaluateBeginBuild(run: RunState): CommandPreview {
+  if (run.phase === 'committed' || run.phase === 'battle') return wrongPhase(run)
+  return legal({ goldDelta: 0 })
+}
+
+function footprintRejection(
+  run: RunState,
+  cells: readonly Cell[],
+  ignoreId: string | undefined,
+  quote: Quote,
+): CommandPreview {
+  const blocked = footprintIssue(run.city.buildings, cells, run.rules, ignoreId)
+  if (blocked === 'bounds') return rejection('out-of-bounds', 'The footprint is out of bounds.', quote)
+  if (blocked === 'overlap') return rejection('overlap', 'The footprint overlaps another building.', quote)
+  return legal(quote)
+}
+
+function doorIssue(
+  run: RunState,
+  kind: string,
+  cells: readonly Cell[],
+  facing: Facing,
+): { code: 'output-blocked' | 'output-out-of-bounds'; message: string } | null {
+  if (!isMilitaryKind(run.rules, kind)) return null
+  const probe: PlacedBuilding = {
+    id: 'preview',
+    kind: kind as PlacedBuilding['kind'],
+    x: cells[0]?.x ?? 0,
+    y: cells[0]?.y ?? 0,
+    w: 1,
+    h: 1,
+    rot: 0,
+    facing,
+    cells: [...cells],
+    scarred: false,
+    locked: false,
+  }
+  const issue = facingIssue(run.city, probe, facing, run.rules)
+  if (issue === 'occupied') return { code: 'output-blocked', message: 'The output tile is occupied.' }
+  if (issue === 'bounds') return { code: 'output-out-of-bounds', message: 'The output tile is out of bounds.' }
+  return null
+}
+
+function militaryOutput(run: RunState, kind: string, cells: readonly Cell[], facing: Facing): Cell | null {
+  if (!isMilitaryKind(run.rules, kind)) return null
+  return outputCell({ cells, facing })
+}
+
+function findBuilding(run: RunState, id: string): PlacedBuilding | null {
+  return run.city.buildings.find((building) => building.id === id) ?? null
+}
+
+function buildClosed(run: RunState): CommandPreview | null {
+  if (run.over) return rejection('run-complete', 'The run is over.', {})
+  if (run.phase !== 'build') return wrongPhase(run)
+  return null
+}
+
+function wrongPhase(run: RunState): CommandPreview {
+  return rejection('wrong-phase', `That action is not available during ${run.phase}.`, {})
+}
+
+function rejection(code: RejectionCode, message: string, quote: Quote): CommandPreview {
+  return {
+    legal: false,
+    code,
+    message,
+    goldDelta: quote.goldDelta ?? null,
+    buildingId: quote.buildingId ?? null,
+    footprint: quote.footprint ?? null,
+    output: quote.output ?? null,
+  }
+}
+
+function legal(quote: Quote): CommandPreview {
+  return {
+    legal: true,
+    code: null,
+    message: null,
+    goldDelta: quote.goldDelta ?? null,
+    buildingId: quote.buildingId ?? null,
+    footprint: quote.footprint ?? null,
+    output: quote.output ?? null,
+  }
+}

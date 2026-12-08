@@ -117,12 +117,13 @@ export function moveFee(kind: BuildingKind, rules?: SimRules): number {
   return Math.ceil(priced * active.moveFeeFraction)
 }
 
-function fits(
+/** Bounds, then the first overlapping building in array order. `ignoreId` is the building being moved. */
+export function footprintIssue(
   buildings: readonly PlacedBuilding[],
   cells: readonly Cell[],
   rules: SimRules,
   ignoreId?: string,
-): PlaceReason | null {
+): 'bounds' | 'overlap' | null {
   if (!inBoundsCells(cells, rules)) return 'bounds'
   for (const other of buildings) {
     if (other.id === ignoreId) continue
@@ -144,7 +145,7 @@ export function placeBuilding(
   const cost = requireBuilding(active, kind).cost
   if (city.gold < cost) return { ok: false, reason: 'gold' }
   const cells = cellsFor(kind, x, y, rot, active)
-  const blocked = fits(city.buildings, cells, active)
+  const blocked = footprintIssue(city.buildings, cells, active)
   if (blocked) return { ok: false, reason: blocked }
   const box = boundsOf(cells)
   const building: PlacedBuilding = {
@@ -183,7 +184,7 @@ export function moveBuilding(
   const current = city.buildings.find((b) => b.id === id)
   if (!current) return { ok: false, reason: 'footprint' }
   const cells = cellsFor(current.kind, x, y, rot, active)
-  const blocked = fits(city.buildings, cells, active, id)
+  const blocked = footprintIssue(city.buildings, cells, active, id)
   if (blocked) return { ok: false, reason: blocked }
   const fee = current.locked ? moveFee(current.kind, active) : 0
   if (city.gold < fee) return { ok: false, reason: 'gold' }

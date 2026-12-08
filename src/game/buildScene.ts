@@ -2,20 +2,12 @@ import Phaser from 'phaser'
 import type { BuildingKind, Facing, ShopKind } from '../balance'
 import { RIVAL_COUNT } from '../content/rivals'
 import { isMilitaryKind, requireBuilding } from '../sim/catalog'
+import { canAffordShopPrice, evaluateCommand, executeCommand, type CommandPreview } from '../sim/commands'
 import { freshRunSeed } from './runSeed'
-import { facingIssue, facingLabel, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
+import { facingLabel, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
 import { resolveSiege } from '../sim/fight'
-import {
-  buildingAt,
-  cellsFor,
-  moveBuilding,
-  moveFee,
-  nextRot,
-  orthogonalNeighbors,
-  placeBuilding,
-  setFacing,
-} from '../sim/placement'
-import { beginBuildPhase, createRun } from '../sim/run'
+import { buildingAt, cellsFor, nextRot, orthogonalNeighbors } from '../sim/placement'
+import { createRun } from '../sim/run'
 import type { Cell, RunState } from '../sim/types'
 import {
   createCommitController,
@@ -26,7 +18,7 @@ import {
   type CommitResult,
 } from '../recording/index'
 import { downloadSnapshotLibrary, gameRecorder, openGameLibrary } from './snapshotLibrary'
-import { upgradeBuilding, upgradeOptions } from '../sim/upgrade'
+import { upgradeOptions } from '../sim/upgrade'
 import { buildingTooltip } from './buildingInfo'
 import {
   BuildingLabels,
@@ -75,11 +67,15 @@ export class BuildScene extends Phaser.Scene {
       this.controller.reset()
       this.failure = ''
       this.runId = crypto.randomUUID()
-      this.run = beginBuildPhase(createRun({ seed: freshRunSeed() }))
+      const started = executeCommand(this.run, { type: 'startRun', seed: freshRunSeed() })
+      if (!started.ok) throw new Error(started.message)
+      this.run = started.run
     } else {
       if (!this.runId) this.runId = crypto.randomUUID()
       this.failure = ''
-      this.run = beginBuildPhase(data.run)
+      const opened = executeCommand(data.run, { type: 'beginBuildPhase' })
+      if (!opened.ok) throw new Error(opened.message)
+      this.run = opened.run
     }
     this.ghost = null
     this.selectedId = null
@@ -145,7 +141,7 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private armBuy(kind: ShopKind) {
-    if (this.run.over || this.committed()) return
+    if (this.run.over || this.run.phase !== 'build' || this.committed()) return
     if (this.ghost?.mode === 'place' && this.ghost.kind === kind) {
       this.ghost = null
     } else {
@@ -158,16 +154,16 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private upgrade(into: BuildingKind) {
-    if (this.run.over || this.committed() || !this.selectedId) return
-    const next = upgradeBuilding(this.run.city, this.selectedId, into, this.run.rules)
-    if (!next) return
-    this.run = { ...this.run, city: next }
+    if (this.run.over || this.run.phase !== 'build' || this.committed() || !this.selectedId) return
+    const next = executeCommand(this.run, { type: 'upgradeBuilding', buildingId: this.selectedId, into })
+    if (!next.ok) return
+    this.run = next.run
     this.alert = ''
     this.refresh()
   }
 
   private cycleFacing() {
-    if (this.run.over || this.committed()) return
+    if (this.run.over || this.run.phase !== 'build' || this.committed()) return
     if (this.ghost?.mode === 'place') {
       this.ghost.facing = nextFacing(this.ghost.facing)
       this.refresh()
@@ -179,32 +175,27 @@ export class BuildScene extends Phaser.Scene {
       return
     }
     const building = this.run.city.buildings.find((entry) => entry.id === this.selectedId)
-    if (!building || !isMilitaryKind(this.run.rules, building.kind)) {
+    if (!building) {
       this.alert = 'Only military buildings use an output facing.'
       this.refresh()
       return
     }
     const facing = nextFacing(building.facing)
-    const issue = facingIssue(this.run.city, { ...building, facing }, facing, this.run.rules)
-    if (issue === 'occupied') {
-      this.alert = `Output ${facingLabel(facing)} is blocked by a building.`
+    const next = executeCommand(this.run, { type: 'setOutputDirection', buildingId: building.id, facing })
+    if (!next.ok) {
+      if (next.code === 'not-military') this.alert = 'Only military buildings use an output facing.'
+      else if (next.code === 'output-blocked') this.alert = `Output ${facingLabel(facing)} is blocked by a building.`
+      else if (next.code === 'output-out-of-bounds') this.alert = `Output ${facingLabel(facing)} is out of bounds.`
       this.refresh()
       return
     }
-    if (issue === 'bounds') {
-      this.alert = `Output ${facingLabel(facing)} is out of bounds.`
-      this.refresh()
-      return
-    }
-    const next = setFacing(this.run.city, building.id, facing)
-    if (!next) return
-    this.run = { ...this.run, city: next }
+    this.run = next.run
     this.alert = `Facing ${facingLabel(facing)}.`
     this.refresh()
   }
 
   private rotate() {
-    if (!this.ghost || this.committed()) return
+    if (!this.ghost || this.run.phase !== 'build' || this.committed()) return
     const next = nextRot(this.ghost.kind, this.ghost.rot, this.run.rules)
     const facing = this.ghostFacing()
     if (facing !== null && next !== this.ghost.rot) {
@@ -241,6 +232,16 @@ export class BuildScene extends Phaser.Scene {
   private ready() {
     if (this.run.over || this.ghost) return
     hideTooltip()
+    const prior = this.run
+    if (this.run.phase === 'build') {
+      const committed = executeCommand(this.run, { type: 'commitCity' })
+      if (!committed.ok) {
+        this.showOutputRejection(committed.preview.buildingId, committed.code)
+        return
+      }
+      this.run = committed.run
+    }
+    if (this.run.phase !== 'committed') return
     const rules = this.run.rules
     const pending = this.controller.commit(() => gameRecorder(rules.config), {
       run: this.run,
@@ -255,19 +256,28 @@ export class BuildScene extends Phaser.Scene {
         }),
     })
     this.refresh()
-    void pending.then((result) => this.afterCommit(result))
+    void pending.then((result) => {
+      if (result.status === 'invalid') this.run = prior
+      this.afterCommit(result)
+    })
+  }
+
+  private showOutputRejection(buildingId: string | null, code: string) {
+    this.failure = ''
+    if (buildingId) this.selectedId = buildingId
+    const building = this.run.city.buildings.find((entry) => entry.id === buildingId)
+    const label = building ? requireBuilding(this.run.rules, building.kind).label : 'Building'
+    this.alert =
+      code === 'output-blocked'
+        ? `${label} output is blocked — nothing will spawn.`
+        : `${label} output is invalid.`
+    this.refresh()
   }
 
   private afterCommit(result: CommitResult) {
     if (result.status === 'ignored') return
     if (result.status === 'invalid') {
-      this.failure = ''
-      this.selectedId = result.issue.buildingId
-      this.alert =
-        result.issue.issue === 'occupied'
-          ? `${requireBuilding(this.run.rules, result.issue.kind).label} output is blocked — nothing will spawn.`
-          : `${requireBuilding(this.run.rules, result.issue.kind).label} output is invalid.`
-      this.refresh()
+      this.showOutputRejection(result.issue.buildingId, result.issue.issue === 'occupied' ? 'output-blocked' : 'output-out-of-bounds')
       return
     }
     this.run = result.run
@@ -280,7 +290,13 @@ export class BuildScene extends Phaser.Scene {
     }
     this.failure = ''
     this.labels.clear()
-    this.scene.start('fight', { run: result.run, enemy: result.enemy, fight: result.fight })
+    const battle = executeCommand(result.run, { type: 'beginBattle' })
+    if (!battle.ok) {
+      this.failure = battle.message
+      this.refresh()
+      return
+    }
+    this.scene.start('fight', { run: battle.run, enemy: result.enemy, fight: result.fight })
   }
 
   private exportSnapshots() {
@@ -316,7 +332,7 @@ export class BuildScene extends Phaser.Scene {
       this.panY = pointer.y
       return
     }
-    if (pointer.button !== 0 || this.run.over || this.committed()) return
+    if (pointer.button !== 0 || this.run.over || this.run.phase !== 'build' || this.committed()) return
     const tile = this.tileAt(pointer)
     if (!this.ghost) {
       if (tile.x >= 0 && tile.x < this.run.rules.geometry.grid && tile.y >= 0 && tile.y < this.run.rules.geometry.grid) {
@@ -335,46 +351,22 @@ export class BuildScene extends Phaser.Scene {
     }
 
     if (this.ghost.mode === 'place') {
-      if (isMilitaryKind(this.run.rules, this.ghost.kind)) {
-        const origin = this.ghostOrigin()
-        const probeCells = cellsFor(this.ghost.kind, origin.x, origin.y, this.ghost.rot, this.run.rules)
-        const probe = {
-          id: 'ghost',
-          kind: this.ghost.kind,
-          x: tile.x,
-          y: tile.y,
-          w: 1,
-          h: 1,
-          rot: this.ghost.rot,
-          facing: this.ghost.facing,
-          cells: probeCells,
-          scarred: false,
-          locked: false,
-        }
-        const issue = facingIssue(this.run.city, probe, this.ghost.facing, this.run.rules)
-        if (issue === 'occupied') {
-          this.alert = 'Output faces a building — pick another facing (F) or spot.'
-          this.refresh()
-          return
-        }
-        if (issue === 'bounds') {
-          this.alert = 'Output is out of bounds — press F to turn facing.'
-          this.refresh()
-          return
-        }
-      }
       const origin = this.ghostOrigin()
-      const result = placeBuilding(
-        this.run.city,
-        this.ghost.kind,
-        origin.x,
-        origin.y,
-        this.ghost.rot,
-        this.ghost.facing,
-        this.run.rules,
-      )
-      if (!result.ok) return
-      this.run = { ...this.run, city: result.city }
+      const result = executeCommand(this.run, {
+        type: 'placeBuilding',
+        kind: this.ghost.kind,
+        x: origin.x,
+        y: origin.y,
+        rot: this.ghost.rot,
+        facing: this.ghost.facing,
+      })
+      if (!result.ok) {
+        if (result.code === 'output-blocked') this.alert = 'Output faces a building — pick another facing (F) or spot.'
+        else if (result.code === 'output-out-of-bounds') this.alert = 'Output is out of bounds — press F to turn facing.'
+        if (result.code === 'output-blocked' || result.code === 'output-out-of-bounds') this.refresh()
+        return
+      }
+      this.run = result.run
       if (this.ghost.kind !== 'wall') this.ghost = null
       this.alert = ''
       this.refresh()
@@ -382,9 +374,15 @@ export class BuildScene extends Phaser.Scene {
     }
 
     const origin = this.ghostOrigin()
-    const result = moveBuilding(this.run.city, this.ghost.id, origin.x, origin.y, this.ghost.rot, this.run.rules)
+    const result = executeCommand(this.run, {
+      type: 'moveBuilding',
+      buildingId: this.ghost.id,
+      x: origin.x,
+      y: origin.y,
+      rot: this.ghost.rot,
+    })
     if (!result.ok) return
-    this.run = { ...this.run, city: result.city }
+    this.run = result.run
     this.ghost = null
     this.refresh()
   }
@@ -436,21 +434,26 @@ export class BuildScene extends Phaser.Scene {
     return cellsFor(this.ghost.kind, origin.x, origin.y, this.ghost.rot, this.run.rules)
   }
 
-  private placeValid(): boolean {
-    if (!this.ghost) return false
+  private ghostPreview(): CommandPreview | null {
+    if (!this.ghost) return null
     const origin = this.ghostOrigin()
     if (this.ghost.mode === 'place') {
-      return placeBuilding(
-        this.run.city,
-        this.ghost.kind,
-        origin.x,
-        origin.y,
-        this.ghost.rot,
-        this.ghost.facing,
-        this.run.rules,
-      ).ok
+      return evaluateCommand(this.run, {
+        type: 'placeBuilding',
+        kind: this.ghost.kind,
+        x: origin.x,
+        y: origin.y,
+        rot: this.ghost.rot,
+        facing: this.ghost.facing,
+      })
     }
-    return moveBuilding(this.run.city, this.ghost.id, origin.x, origin.y, this.ghost.rot, this.run.rules).ok
+    return evaluateCommand(this.run, {
+      type: 'moveBuilding',
+      buildingId: this.ghost.id,
+      x: origin.x,
+      y: origin.y,
+      rot: this.ghost.rot,
+    })
   }
 
   private frameCity() {
@@ -471,7 +474,8 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private refresh() {
-    const valid = this.ghost ? this.placeValid() : false
+    const preview = this.ghostPreview()
+    const valid = preview?.legal ?? false
     const enemyNumber = Math.min(RIVAL_COUNT, this.run.wins + 1)
     let hint = `Enemy ${enemyNumber} of ${RIVAL_COUNT}. Hover a building for stats. F facing · R rotate.`
     if (this.controller.busy) hint = 'Saving snapshot…'
@@ -483,18 +487,33 @@ export class BuildScene extends Phaser.Scene {
           ? `${this.run.rules.winsToEnd} wins. The run is over.`
           : 'Three losses. The run is over.'
     } else if (this.ghost && !valid) {
-      hint = 'That spot does not fit. Esc cancels.'
+      hint =
+        preview?.code === 'output-blocked'
+          ? 'Output faces a building — pick another facing (F) or spot.'
+          : preview?.code === 'output-out-of-bounds'
+            ? 'Output is out of bounds — press F to turn facing.'
+            : 'That spot does not fit. Esc cancels.'
     } else if (this.ghost?.mode === 'move') {
       const movingGhost = this.ghost
       const moving = this.run.city.buildings.find((b) => b.id === movingGhost.id)
-      if (moving?.locked) hint = `Moving costs ${moveFee(moving.kind, this.run.rules)} gold. R rotates. Esc cancels.`
+      const fee = preview && preview.goldDelta !== null && preview.goldDelta < 0 ? -preview.goldDelta : 0
+      if (moving?.locked && fee > 0) hint = `Moving costs ${fee} gold. R rotates. Esc cancels.`
       else hint = 'R rotates. Esc cancels.'
     } else if (this.ghost?.mode === 'place') {
       hint = `Placing ${requireBuilding(this.run.rules, this.ghost.kind).label}. Green cells = buff connections.`
     }
 
     const selected = this.selectedBuilding()
-    const upgrades = selected ? upgradeOptions(selected.kind, this.run.rules) : []
+    const upgrades = selected
+      ? upgradeOptions(selected.kind, this.run.rules).map((option) => ({
+          ...option,
+          affordable: evaluateCommand(this.run, {
+            type: 'upgradeBuilding',
+            buildingId: selected.id,
+            into: option.into,
+          }).legal,
+        }))
+      : []
 
     renderHud({
       mode: 'build',
@@ -504,6 +523,7 @@ export class BuildScene extends Phaser.Scene {
       round: this.run.round,
       tool: this.ghost?.mode === 'place' ? this.ghost.kind : null,
       shop: this.run.shop,
+      unaffordable: this.run.shop.kinds.filter((kind) => !canAffordShopPrice(this.run, kind)),
       upgrades,
       selectedBuildingLabel: selected ? requireBuilding(this.run.rules, selected.kind).label : null,
       canReady: !this.run.over && this.ghost === null && !this.controller.busy,
@@ -536,12 +556,13 @@ export class BuildScene extends Phaser.Scene {
       const linked = linkedNeighborKeys(this.run.rules, this.ghost.kind, neighbors, this.run.city.buildings)
       drawConnectionGhosts(graphics, 0, 0, neighbors, linked)
 
-      graphics.fillStyle(this.placeValid() ? 0xf4f1e8 : 0x803030, 0.2)
+      const legal = this.ghostPreview()?.legal ?? false
+      graphics.fillStyle(legal ? 0xf4f1e8 : 0x803030, 0.2)
       for (const cell of cells) {
         graphics.fillRect(cell.x * TILE, cell.y * TILE, TILE, TILE)
       }
       const color = strokeFor(this.ghost.kind)
-      graphics.lineStyle(2, this.placeValid() ? color : 0xc4554a, 1)
+      graphics.lineStyle(2, legal ? color : 0xc4554a, 1)
       const box = boundsFromCells(cells)
       graphics.strokeRect(box.x * TILE + 1.5, box.y * TILE + 1.5, box.w * TILE - 3, box.h * TILE - 3)
 

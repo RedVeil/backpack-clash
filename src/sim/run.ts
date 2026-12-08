@@ -50,19 +50,26 @@ export function createRun(options?: CreateRunOptions): RunState {
     shop: catalogueShop(rules),
     rules,
     seed,
+    phase: 'build',
   }
 }
 
-/** Lock city buildings for a new build phase. Rules and seed stay on the run. */
+/** Lock city buildings and open the build phase. Rules and seed stay on the run. */
 export function beginBuildPhase(run: RunState): RunState {
   return {
     ...run,
     city: lockAllBuildings(run.city),
     shop: catalogueShop(run.rules),
+    phase: 'build',
   }
 }
 
-export function settleFight(run: RunState, fight: FightResult): RunState {
+/**
+ * Gold, scars, and the win/loss record from one fight.
+ * Does not lock buildings and does not change `phase`.
+ * `settleFight` is this plus `beginBuildPhase`.
+ */
+export function applyFightResult(run: RunState, fight: FightResult): RunState {
   const rules = run.rules
   const destroyed = new Set(fight.playerDestroyedIds)
   const buildings = run.city.buildings.map((building) => {
@@ -76,22 +83,23 @@ export function settleFight(run: RunState, fight: FightResult): RunState {
   let endReason: RunState['endReason'] = null
   if (losses >= rules.lossesToEnd) endReason = 'loss-cap'
   else if (wins >= rules.winsToEnd) endReason = 'win-cap'
-  const city = {
-    ...run.city,
-    buildings,
-    gold: fight.playerEndGold + rules.stipend + fight.loot,
-  }
-  return beginBuildPhase({
-    city,
+  return {
+    ...run,
     wins,
     losses,
     round: run.round + 1,
     over: endReason !== null,
     endReason,
-    shop: run.shop,
-    rules,
-    seed: run.seed,
-  })
+    city: {
+      ...run.city,
+      buildings,
+      gold: fight.playerEndGold + rules.stipend + fight.loot,
+    },
+  }
+}
+
+export function settleFight(run: RunState, fight: FightResult): RunState {
+  return beginBuildPhase(applyFightResult(run, fight))
 }
 
 function rulesFor(config: GameConfig | undefined): SimRules {

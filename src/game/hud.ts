@@ -21,6 +21,8 @@ export type HudHandlers = {
   onRetrySnapshot: () => void
 }
 
+export type HudUpgrade = UpgradeOption & { affordable: boolean }
+
 export type HudModel = {
   mode: 'build' | 'fight'
   gold: number
@@ -29,7 +31,9 @@ export type HudModel = {
   round: number
   tool: Tool | null
   shop: ShopState
-  upgrades: UpgradeOption[]
+  /** Shop kinds the command layer says this gold cannot buy. */
+  unaffordable: readonly string[]
+  upgrades: HudUpgrade[]
   selectedBuildingLabel: string | null
   canReady: boolean
   hint: string
@@ -174,7 +178,8 @@ export function renderHud(model: HudModel, rules: SimRules) {
       const spec = requireBuilding(rules, kind)
       const cost = spec.cost
       buy.textContent = `${spec.label} ${cost}`
-      buy.disabled = model.mode !== 'build' || model.over || model.gold < cost || snapshotLocked(model)
+      buy.disabled =
+        model.mode !== 'build' || model.over || model.unaffordable.includes(kind) || snapshotLocked(model)
       buy.setAttribute('aria-pressed', model.tool === kind ? 'true' : 'false')
     }
   }
@@ -198,7 +203,7 @@ export function renderHud(model: HudModel, rules: SimRules) {
       for (const option of model.upgrades) {
         const btn = upgradeOptions.querySelector(`[data-into="${option.into}"]`)
         if (!(btn instanceof HTMLButtonElement)) continue
-        btn.disabled = model.gold < option.cost || model.over || snapshotLocked(model)
+        btn.disabled = !option.affordable || model.over || snapshotLocked(model)
         btn.addEventListener('click', () => handlers?.onUpgrade(option.into))
       }
     }

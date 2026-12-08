@@ -1,28 +1,12 @@
-import type { BuildingKind } from '../balance'
-import { isMilitaryKind } from '../sim/catalog'
-import { facingIssue, type FacingIssue } from '../sim/facing'
+import { firstOutputIssue, type OutputIssue } from '../sim/facing'
 import { lockAllBuildings } from '../sim/placement'
 import { battleSeed } from '../sim/rng'
-import type { SimRules } from '../sim/rules'
 import type { City, FightResult, RunState } from '../sim/types'
 import type { SnapshotOrigin } from '../snapshot/types'
 import type { BattleAttempt, BattleRecorder, BattleSimContext, OpponentSpec } from './recorder'
 
-export type OutputIssue = {
-  buildingId: string
-  kind: BuildingKind
-  issue: FacingIssue
-}
-
-/** First military building whose output tile is blocked or out of bounds. */
-export function firstOutputIssue(city: City, rules: SimRules): OutputIssue | null {
-  for (const building of city.buildings) {
-    if (!isMilitaryKind(rules, building.kind)) continue
-    const issue = facingIssue(city, building, building.facing, rules)
-    if (issue) return { buildingId: building.id, kind: building.kind, issue }
-  }
-  return null
-}
+export type { OutputIssue }
+export { firstOutputIssue }
 
 export type CommitInput = {
   run: RunState

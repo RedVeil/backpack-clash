@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import type { UnitKind } from '../balance'
 import { engageRangeFor, requireBuilding, requireUnit, scarCutPercent } from '../sim/catalog'
-import { settleFight } from '../sim/run'
+import { executeCommand } from '../sim/commands'
 import { exportFailureMessage } from '../recording/messages'
 import { downloadSnapshotLibrary } from './snapshotLibrary'
 import type { City, FightFrame, FightResult, RunState, UnitMark } from '../sim/types'
@@ -158,8 +158,11 @@ export class FightScene extends Phaser.Scene {
     if (!this.done) return
     hideTooltip()
     this.labels.clear()
-    const next = settleFight(this.run, this.fight)
-    this.scene.start('build', { run: next })
+    const applied = executeCommand(this.run, { type: 'applyBattleResult', fight: this.fight })
+    if (!applied.ok) return
+    const next = executeCommand(applied.run, { type: 'beginBuildPhase' })
+    if (!next.ok) return
+    this.scene.start('build', { run: next.run })
   }
 
   private frameIndex(): number {
@@ -321,6 +324,7 @@ export class FightScene extends Phaser.Scene {
       round: this.run.round,
       tool: null,
       shop: this.run.shop,
+      unaffordable: [],
       upgrades: [],
       selectedBuildingLabel: null,
       canReady: false,
