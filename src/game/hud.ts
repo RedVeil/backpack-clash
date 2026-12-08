@@ -1,4 +1,5 @@
 import { balance, buildingLabel, type ShopKind } from '../balance'
+import { openSnapshotExplorer } from '../explorer/gameEntry'
 import type { FightOutcome, RunEnd, ShopState } from '../sim/types'
 import type { UpgradeOption } from '../sim/upgrade'
 
@@ -65,6 +66,7 @@ export function ensureHud(next: HudHandlers) {
         <button type="button" id="ready">Ready</button>
         <button type="button" id="snapshot-retry" hidden>Retry save</button>
         <button type="button" id="snapshot-export">Export snapshots</button>
+        <button type="button" id="snapshot-explorer">Snapshot Explorer</button>
         <span id="snapshot-status" data-state="idle" aria-live="polite" hidden></span>
         <button type="button" id="paths">Paths</button>
         <button type="button" id="fields">Fields</button>
@@ -100,6 +102,9 @@ export function ensureHud(next: HudHandlers) {
   document.getElementById('continue')?.addEventListener('click', () => handlers?.onContinue())
   document.getElementById('restart')?.addEventListener('click', () => handlers?.onRestart())
   document.getElementById('snapshot-export')?.addEventListener('click', () => handlers?.onExportSnapshots())
+  document.getElementById('snapshot-explorer')?.addEventListener('click', () => {
+    void openSnapshotExplorer()
+  })
   document.getElementById('snapshot-retry')?.addEventListener('click', () => handlers?.onRetrySnapshot())
 
   if (!document.getElementById('tooltip')) {

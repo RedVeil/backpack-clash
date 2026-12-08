@@ -1,6 +1,6 @@
 # Snapshot library
 
-Status: E01.1b records every committed battle from the ready path. The Snapshot Explorer is not in this slice.
+Status: E01.1c adds the Snapshot Explorer on top of E01.1a persistence and E01.1b capture. The explorer reads the library. It does not resimulate battles.
 
 The library records pre-battle cities, separate occurrences of those cities, and battle summaries. It does not store replay frames, and it does not change combat, balance, or the regression reference.
 
@@ -190,3 +190,40 @@ These are single-run figures from the test process, not a browser profile. Query
 Canonical JSON of ordinary numbers is engine-local. Integer fields are stable. A fractional gold or duration can theoretically differ across JS engines; this slice does not round those values.
 
 `src/recording/recorder.test.ts` covers capture before opponent selection, both participants, wins, losses, draws, several rounds in one run, separate runs, a repeated Ready click, failed writes and retries, an interrupted battle that survives reopening the database, building order through export, and a direct `resolveSiege` comparison. The browser check is build, battle, settlement, reload, and export.
+
+## E01.1c Snapshot Explorer
+
+`src/explorer` is a DOM view. It does not import Phaser, `src/sim/fight.ts`, pathfinding, or the live `balance` table. The build and fight scenes stay as they are. The HUD button "Snapshot Explorer" and the `#explorer` hash open it. `?explorer=1` opens it on load.
+
+`mountSnapshotExplorer({ root, library, appVersion })` fills whatever element it is given. A later Balance Lab tab can pass its panel and the same library. The game entry in `src/explorer/gameEntry.ts` is the only piece that knows about the page shell.
+
+### Read path
+
+One refresh calls `exportLibrary` once. That is the existing full read: it still scans and checks each stored city and balance fingerprint. Overview, filters, sorting, pagination, city inspection, and run grouping then use that in-memory catalog. Changing a filter does not export or hash again.
+
+The browser defaults to human origin and newest capture first. Page size is 50 (25 and 100 are also offered). A page renders only its rows.
+
+Unique runs are distinct run ids that have a human or AI occurrence. A scripted opponent does not add a run, including when it shares the player's run id or when its run id is only scripted. The run tab lists human captures only. Scripted cities are opened from the battle they fought.
+
+### City and battle display
+
+Footprints are the captured `cells`. Stored `w` and `h` are shown as recorded and are not used to redraw the tiles. Labels and the military/non-military split come from `validateConfig` on the balance document stored for that fingerprint. A document that fails validation, or a missing document, leaves labels and military output as unavailable. The live catalogue is not substituted.
+
+Schema 1 facing numbers are shown as east, south, west, north (0, 1, 2, 3). That is the meaning of the stored field, not a lookup in the live balance module. A military arrow is drawn only when the stored document gives that kind a spawn id. The output tile uses the captured cells and the same midpoint rule as the prototype. Placement is not imported, because it sizes footprints from the live catalogue.
+
+Battle fields that the record does not have are the word "unavailable". That includes a null seed, a null keep-destruction time, enemy end gold, and per-building destruction time. A stored zero, such as a spawn count or player end gold, stays zero. An empty destroyed-building list is "none".
+
+There is no resimulation, replay, deletion, or cleanup in this slice.
+
+### Measurements
+
+One Vitest run on this revision, Node, memory adapter. Not a browser profile.
+
+| Case | What was timed | Time |
+|---|---|---:|
+| 10,000 occurrence view, 100 city bodies, constructed in memory | Build the catalog | 39.4 ms |
+| Same view | Browse one page | 3.2 ms |
+| 10,000 occurrences of one stored city | Commit all | 675.1 ms |
+| Same store | `exportLibrary` (the explorer's scan) | 45.3 ms |
+
+The shared-body export is cheap because one city is hashed. Distinct cities still pay a hash per body inside `exportLibrary` and `query`. The E01.1a table above is that cost: a query of 10,000 distinct cities was about 250 ms. This slice does not add indexes. Pagination keeps the DOM to one page, which is the part that stays small when the scan does not.
