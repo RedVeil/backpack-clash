@@ -1,6 +1,6 @@
-# Simulation benchmark and regression harness — E00.3a, with E00.3b cache results, E00.3c search results, and E00.3d symmetry results
+# Simulation benchmark and regression harness — E00.3a through E00.3e
 
-Status: the harness still locks battle results in `src/sim/regression/reference.ts`. E00.3b caches flow fields inside one battle. E00.3c speeds each Dijkstra that still runs. E00.3d changes combat resolution so mirrored cities draw; the reference was regenerated for that correction. The historical tables below are the pre-fix runs. The tick rate is unchanged. The correction and the outcome diffs are in [SYMMETRY](SYMMETRY.md).
+Status: the harness still locks battle results in `src/sim/regression/reference.ts`. E00.3b caches flow fields inside one battle. E00.3c speeds each Dijkstra that still runs. E00.3d changes combat resolution so mirrored cities draw; the reference was regenerated for that correction. The historical tables below are the runs from those slices. The tick rate is unchanged. The correction and the outcome diffs are in [SYMMETRY](SYMMETRY.md). E00.3e measures the merged E00.3d code again and does not change it. The final baseline, playtesting throughput, and the rules for reading a later timing change are in [PERFORMANCE](PERFORMANCE.md).
 
 Roles for this slice: design lead scoped it, then prototype development implemented it. Systems design, economy design, and playtest review were skipped. The probe does not change rules, resources, or what a player sees. There is no player-experience hypothesis to judge. Manual gameplay was not run.
 
@@ -304,9 +304,43 @@ The planner groups units by remaining distance and resolves one group at a time.
 The validation pass on this branch did not change the resolver. A rerun on Tuesday, 8 December 2026 at 12:48:13 GMT+5:30 (Asia/Calcutta); 2026-12-08T07:18:13.850Z UTC took 30.02 s inside Vitest. Tick counts and flow-call counts match the table above, including `congestion-gate` and `symmetry-barracks` at 2 smash calls and `late-rival` at 319. Replay-off medians moved by a few milliseconds (`congestion-gate` 501.33 to 509.95, `symmetry-barracks` 17.61 to 17.03, `dense-defense` 160.65 to 160.28). That is the same fight measured again.
 
 ## Remaining gaps
-- One machine and one run. No CPU pinning, no isolation from other VM load.
+- One machine and one run, in each slice above. No CPU pinning, no isolation from other VM load. The same code has already differed by more than the optimization gaps when the runs were on different days. [PERFORMANCE](PERFORMANCE.md) records that spread.
 - No browser timing. Phaser playback cost is not measured.
 - Cross-engine determinism is still unverified (`Math.hypot`, float rounding). The reference was captured on Node 22 / V8 only.
 - Unit samples hold 8 living units per side in full. Every other unit is covered only by a checksum, so a mismatch there shows that something changed, not which unit.
 - The reference file is about 290 kB of generated TypeScript. Its diff is reviewable per scenario but not small.
 - Run-level behavior (`settleFight`, rival selection, caps) is outside this harness. It covers single battles only.
+- Movement resolution has no timer. The E00.3e report names the untimed remainder of the instrumented pass instead of calling that remainder movement.
+
+## E00.3e: final baseline on the merged symmetry fix
+
+Roles: the task scoped a measurement. Prototype development ran the existing harness and wrote the record. No rule, cost, or simulation path changed. There is no player-experience hypothesis. Manual gameplay was not run.
+
+Pinned commit: `ad52626157ff9c3f67c45becf82001f561f64855` (`Merge pull request #24 from RedVeil/e00.3d/combat-symmetry`). Every figure in this section and in [PERFORMANCE](PERFORMANCE.md) is that commit.
+
+Captured: Tuesday, 8 December 2026 at 16:30:34 GMT+5:30 (Asia/Calcutta); 2026-12-08T11:00:34.759Z UTC. The Vitest run took 34.75 s. Method is unchanged: one warm-up discarded per mode, then three measured runs. Replay off and replay on are uninstrumented `resolveSiege`. Flow, targeting, attack slots, and cache checks are a separate `observeSiege` pass with replay off. Range is the minimum and maximum of those three measured runs.
+
+Environment: Node v22.23.5, V8 12.4.254.21-node.57, linux x64, Intel Xeon Processor (4 logical CPUs, KVM, BogoMIPS 4800, no CPU frequency exposed), 16 004 MiB. Load average 0.02 at the start. This is the same Node and the same machine class as E00.3a–E00.3d, and a different session. Tick counts and smash calls match the E00.3d table, including `congestion-gate` and `symmetry-barracks` at 2 smash calls and `late-rival` at 319. The fights are the same fights. The milliseconds are not a new optimization result.
+
+| Scenario | Ticks | Off median ms | Off range | On median ms | On range | Flow ms | Smash calls | Smash hit rate |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| early-small | 634 | 127.19 | 119.12–127.25 | 160.03 | 151.88–199.94 | 94.08 | 531 | 58.5% |
+| mid-rival | 807 | 112.05 | 111.66–113.27 | 161.73 | 161.35–167.81 | 72.65 | 429 | 73.5% |
+| late-rival | 1424 | 397.93 | 390.54–402.66 | 891.07 | 881.89–895.19 | 59.58 | 319 | 88.9% |
+| congestion-gate | 1500 | 554.87 | 553.86–555.02 | 1437.67 | 1435.43–1481.22 | 1.89 | 2 | 99.9% |
+| dense-defense | 1403 | 175.85 | 175.00–188.80 | 225.40 | 223.37–227.76 | 135.70 | 828 | 70.7% |
+| destruction-line | 834 | 86.99 | 85.93–87.00 | 138.49 | 136.10–175.80 | 51.36 | 219 | 87.0% |
+| target-smash | 1072 | 168.01 | 164.37–171.70 | 210.20 | 209.63–220.18 | 146.25 | 799 | 62.8% |
+| target-hunt | 747 | 84.39 | 81.00–87.48 | 110.51 | 106.95–111.05 | 67.00 | 363 | 75.8% |
+| target-rush | 1039 | 200.04 | 198.52–218.24 | 254.50 | 253.29–266.01 | 148.61 | 826 | 60.3% |
+| target-loot | 892 | 126.16 | 126.16–126.71 | 150.37 | 147.14–157.80 | 93.69 | 542 | 69.7% |
+| target-siege | 716 | 186.40 | 159.15–186.66 | 143.47 | 140.46–145.41 | 83.08 | 463 | 67.8% |
+| economy-only | 1500 | 14.11 | 13.96–14.43 | 17.20 | 16.20–17.34 | 1.74 | 2 | 99.9% |
+| quiet-keeps | 0 | 1.20 | 1.15–1.21 | 1.13 | 1.07–1.16 | 1.07 | 2 | 0% |
+| symmetry-barracks | 1500 | 20.78 | 20.64–21.20 | 38.08 | 37.26–40.94 | 1.59 | 2 | 99.9% |
+
+`target-siege` is the sample to distrust. Its three replay-off runs were 159.15–186.66 ms, and its replay-on median was 143.47 ms. A later 71-repeat replay-off series on the same commit, in [PERFORMANCE](PERFORMANCE.md), has median 106.77 ms and range 98.05–182.18 ms. One suite sample sits inside that range, well above the median. The other two sit just above the later maximum. Use the long-run median for that scenario's steady cost. The flow time above is the instrumented pass, which is a different run from the wall-clock columns.
+
+Contact battles are still smash-bound (`dense-defense` smash 126.51 ms, `target-rush` smash 146.18 ms). The mirrored stalemate is not: `congestion-gate` spends 1.89 ms in Dijkstra, 291.22 ms in attack slots, and 227.89 ms in targeting. `late-rival` is slots and targeting as well (153.89 ms and 109.82 ms) with 59.58 ms of Dijkstra. Replay recording is the largest single gap on those two: 1 437.67 ms and 891.07 ms with replay on.
+
+Rush, loot, and siege stay at a handful of builds per battle except where buildings actually fall. `economy-only`, `quiet-keeps`, `symmetry-barracks`, and `congestion-gate` still build each of those fields once per side. `dense-defense` loot is still the alias case: 0 player builds, 10 enemy builds, one fallback sync, 99.6% hits.
