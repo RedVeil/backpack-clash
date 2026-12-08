@@ -25,6 +25,17 @@ commitRound(run): { run: RunState /* locked */, city: CitySnapshotContent }
 
 **Acceptance tests (E01.1):** capture happens before opponent selection; identical cities dedupe content but keep both occurrences; losses and draws are recorded; export→import round-trips; unknown `schemaVersion` is archived, not loaded; capture does not change `resolveSiege` results.
 
+**E01.1a implemented the schema and the library, not the capture wiring.** See [SNAPSHOTS](../architecture/SNAPSHOTS.md). Decisions that differ from the sketch above:
+
+- Browser storage is IndexedDB. Tests and headless runs use the in-memory adapter. JSON is the interchange file. `localStorage` is not used.
+- `contentId` is the SHA-256 of the canonical city. Dedup still compares the canonical bodies. The 32-bit regression fingerprint is a different value and is not a snapshot id.
+- Building array order is kept. The sketch above sorted buildings by id; that sort is not implemented, because fight order depends on the array.
+- The balance document is stored under its SHA-256 fingerprint, deduplicated, and included in the library file. A city keeps the fingerprint it was captured with.
+- Commits write the keys they name. They do not clear and rewrite the database. Two connections share IndexedDB transaction order, or a lock on the in-memory database.
+- A battle references two snapshot occurrence ids. It does not point at an enemy content key or a rival layout index. Scripted rivals are recorded as `origin: 'scripted'` occurrences and cited by those ids.
+- Duration and keep-destruction times are copied from `FightResult` in seconds. That result has no tick index, enemy end gold, or per-building death time. Battle records do not read the benchmark probe.
+- `BuildScene.ready()` is unchanged. Wiring capture, and proving it does not change `resolveSiege`, is E01.1b.
+
 ## 2. Headless simulation for automated playtesting
 Usable today [run]: `createRun` → build functions → `resolveSiege` → `settleFight` loops run in Node without Phaser and are deterministic. Gaps, in dependency order:
 1. **Legal commands.** Move UI-only rules (keep immovable, valid output tile, commit sequence) into `sim` commands that return `{ok, run} | {ok: false, reason}`; UI and AI call the same commands. This does not change human gameplay.
@@ -59,5 +70,7 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 
 ## Open questions for the owner
 - Approve fixing side asymmetry (changes current battle outcomes)?
-- Should scripted rival cities be recorded as `origin: 'scripted'` snapshots (recommended) or only referenced by layout index?
-- E01.1 browser storage: is `localStorage` + JSON export acceptable for now?
+
+## Resolved for E01.1
+- Scripted rival cities are recorded as `origin: 'scripted'` snapshots. Battle records cite those occurrence ids. A layout index is not a participant.
+- E01.1 browser storage is IndexedDB plus JSON import/export. See [SNAPSHOTS](../architecture/SNAPSHOTS.md).

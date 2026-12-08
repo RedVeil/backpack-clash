@@ -1,0 +1,111 @@
+import type { FightEnd, FightOutcome } from '../sim/types'
+import type { SNAPSHOT_SCHEMA_VERSION } from './version'
+
+/** One occupied tile, stored in the order the city had at capture. */
+export type SnapshotCell = {
+  x: number
+  y: number
+}
+
+/**
+ * One building as it existed at capture.
+ * `kind` is the prototype type string, including a specialization that replaced its base.
+ * There is no level or specialization field until a later schema.
+ * `w`, `h`, and `cells` are the captured footprint, not a footprint recomputed later.
+ */
+export type BuildingSnapshot = {
+  id: string
+  kind: string
+  x: number
+  y: number
+  w: number
+  h: number
+  rot: 0 | 1 | 2 | 3
+  facing: 0 | 1 | 2 | 3
+  cells: SnapshotCell[]
+  scarred: boolean
+  locked: boolean
+}
+
+/**
+ * Immutable city body. Identical bodies share one content row.
+ * Round, wins, losses, and gold are part of the body: the same layout on a later round is a new content.
+ * `buildings` keeps the captured array order. That order is part of the fingerprint.
+ */
+export type CitySnapshotContent = {
+  schemaVersion: typeof SNAPSHOT_SCHEMA_VERSION
+  rulesVersion: string
+  /** Lowercase SHA-256 of the canonical balance document stored under this key. */
+  balanceFingerprint: string
+  round: number
+  wins: number
+  losses: number
+  gold: number
+  nextId: number
+  buildings: BuildingSnapshot[]
+}
+
+/** Immutable balance configuration. The fingerprint is the SHA-256 of the canonical config. */
+export type BalanceDocument = {
+  fingerprint: string
+  config: unknown
+}
+
+export type SnapshotOrigin =
+  | { type: 'human' }
+  | { type: 'ai'; agent?: string; profile?: string }
+  | { type: 'scripted'; agent?: string; profile?: string }
+
+/**
+ * One capture of a city body. Identical cities keep separate occurrences.
+ * The library does not mint ids or read the clock; the caller supplies both.
+ */
+export type SnapshotOccurrence = {
+  occurrenceId: string
+  /** SHA-256 fingerprint of the canonical city body. */
+  contentId: string
+  runId: string
+  /** UTC timestamp with a Z suffix. */
+  capturedAt: string
+  origin: SnapshotOrigin
+  appVersion: string
+}
+
+/**
+ * Summary of one fight. Replay frames are never stored.
+ * `duration` and the keep-destruction times are FightResult seconds, not tick indexes.
+ * Tick indexes, enemy end gold, and per-building death times are not on FightResult.
+ */
+export type BattleRecord = {
+  battleId: string
+  playerOccurrenceId: string
+  enemyOccurrenceId: string
+  rulesVersion: string
+  balanceFingerprint: string
+  /** Null until a seed contract exists. An empty string is not a seed. */
+  seed: string | null
+  outcome: FightOutcome
+  endReason: FightEnd
+  duration: number
+  playerKeepDestroyedAt: number | null
+  enemyKeepDestroyedAt: number | null
+  playerSpawned: number
+  enemySpawned: number
+  playerDestroyedIds: string[]
+  enemyDestroyedIds: string[]
+  loot: number
+  /** Player gold after in-fight economy, before stipend and loot. Enemy end gold is not available. */
+  playerEndGold: number
+}
+
+export type ArchiveReason = 'unsupported-schema' | 'unsupported-format'
+
+/** A record this library refuses to read as a current city or current file. */
+export type ArchivedRecord = {
+  archiveId: string
+  reason: ArchiveReason
+  /** City schema when the payload is one unsupported city record. Null for a whole file. */
+  schemaVersion: number | null
+  storedAt: string
+  payload: unknown
+}
