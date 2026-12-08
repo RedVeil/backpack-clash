@@ -123,6 +123,22 @@ button:disabled {
   flex: 1 1 280px;
 }
 
+#snapshot-status {
+  font-size: 13px;
+}
+
+#snapshot-status[data-state='saving'] {
+  color: #c8c2b2;
+}
+
+#snapshot-status[data-state='saved'] {
+  color: #9db87a;
+}
+
+#snapshot-status[data-state='failed'] {
+  color: #e07a5f;
+}
+
 .fight-labels span {
   position: absolute;
   left: 16px;

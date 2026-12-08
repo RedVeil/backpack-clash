@@ -34,7 +34,7 @@ commitRound(run): { run: RunState /* locked */, city: CitySnapshotContent }
 - Commits write the keys they name. They do not clear and rewrite the database. Two connections share IndexedDB transaction order, or a lock on the in-memory database.
 - A battle references two snapshot occurrence ids. It does not point at an enemy content key or a rival layout index. Scripted rivals are recorded as `origin: 'scripted'` occurrences and cited by those ids.
 - Duration and keep-destruction times are copied from `FightResult` in seconds. That result has no tick index, enemy end gold, or per-building death time. Battle records do not read the benchmark probe.
-- `BuildScene.ready()` is unchanged. Wiring capture, and proving it does not change `resolveSiege`, is E01.1b.
+- E01.1b wires `BuildScene.ready()` through `src/recording`. The player snapshot is written before the scripted rival is chosen. `resolveSiege` is unchanged. See [SNAPSHOTS](../architecture/SNAPSHOTS.md).
 
 ## 2. Headless simulation for automated playtesting
 Usable today [run]: `createRun` → build functions → `resolveSiege` → `settleFight` loops run in Node without Phaser and are deterministic. Gaps, in dependency order:
