@@ -1,5 +1,5 @@
 # Migration plan — from v0.1 prototype to GDD
-Status: recommendations from E00.2 audit ([BASELINE](../architecture/BASELINE.md), [SYSTEM_MAP](../architecture/SYSTEM_MAP.md)). E00.3a implemented the regression harness and benchmark in items 4–6 below. E00.3b caches flow fields inside a battle; it does not change the Dijkstra algorithm or the symmetry defect. Items marked **owner decision** change gameplay or scope and need approval. Agreed GDD rules are not reinterpreted here.
+Status: recommendations from E00.2 audit ([BASELINE](../architecture/BASELINE.md), [SYSTEM_MAP](../architecture/SYSTEM_MAP.md)). E00.3a implemented the regression harness and benchmark in items 4–6 below. E00.3b caches flow fields inside a battle. E00.3c speeds each Dijkstra that still runs, using neighbor indices and a step-cost table on the same topology revision. Neither changes distances, tie-breaks, or the symmetry defect. Items marked **owner decision** change gameplay or scope and need approval. Agreed GDD rules are not reinterpreted here.
 
 ## Principles
 - Keep the game playable after every PR. Add new paths beside old ones and switch call sites behind compatible defaults, e.g. `resolveSiege(p, e, opts, rules = balance)`.

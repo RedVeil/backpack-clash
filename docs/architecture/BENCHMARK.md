@@ -1,6 +1,6 @@
-# Simulation benchmark and regression harness — E00.3a, with E00.3b cache results
+# Simulation benchmark and regression harness — E00.3a, with E00.3b cache results and E00.3c search results
 
-Status: the harness is unchanged in what it locks. E00.3b caches flow fields inside one battle. No gameplay rule changed. Mirrored cities still fail to draw. That is a known defect. Dijkstra and the tick rate are unchanged.
+Status: the harness is unchanged in what it locks. E00.3b caches flow fields inside one battle. E00.3c speeds each Dijkstra that still runs. No gameplay rule changed. Mirrored cities still fail to draw. That is a known defect. The tick rate is unchanged.
 
 Roles for this slice: design lead scoped it, then prototype development implemented it. Systems design, economy design, and playtest review were skipped. The probe does not change rules, resources, or what a player sees. There is no player-experience hypothesis to judge. Manual gameplay was not run.
 
@@ -192,7 +192,68 @@ Economy-only computations fell from 12 008 to 8, which is 99.93% fewer. Every ba
 - **Cache checks are small.** The slowest check total is 10.93 ms (`late-rival`, 1 500 ticks). `economy-only` spends 9.56 ms checking and 2.29 ms in Dijkstra, inside a 12.48 ms battle.
 - **`quiet-keeps` still pays for the opening fields.** There is no second tick to cache.
 
-Not done, on purpose: lazy per-order fields, a new pathfinding algorithm, multithreading, tick-rate changes, and any combat-symmetry fix.
+Not done, on purpose: lazy per-order fields, a new pathfinding algorithm, multithreading, tick-rate changes, and any combat-symmetry fix. E00.3c measured those ideas again. The result is in the next section. The heap replacement named here did not pay.
+
+## E00.3c: faster Dijkstra, same fields
+
+Roles: the task scoped the slice. Prototype development implemented it. Systems design, economy design, and playtest review were skipped. Rules, resources, and what a player sees are unchanged. There is no player-experience hypothesis. Manual gameplay was not run. The behavior gate is the E00.3a reference, which was not regenerated. The speed gate is the benchmark below.
+
+### What changed inside one search
+The cache rules from E00.3b are unchanged. A rebuild still runs Dijkstra. Two things inside that search changed.
+
+- Neighbor indices for the battlefield width and height are built once per size and shared. Order is east, west, south, north, the same order as the old direction list. The next-step and around passes read that table. The around pass still ignores the contact mask.
+- The cost of entering each cell is cached per field and side on the topology revision. -1 means impassable. The contact mask is not in the table. A terrain or cost change still has to bump that revision.
+
+The queue is still an array of objects. A typed-array heap was measured and reverted. See the experiments.
+
+Flow computation counts are unchanged. The comparison below is time.
+
+### Measured run
+Same machine and method as a fresh before-run of the E00.3b code, then this branch. Replay-off median is the runtime. Speedup is that median divided by the after median. Flow milliseconds are the instrumented mean. Smash is the contact-heavy part of that flow time.
+
+Before: Tuesday, 8 December 2026 at 09:59:49 GMT+5:30 (Asia/Calcutta); 2026-12-08T04:29:49.087Z UTC. The whole `npm run bench` took 66.27 s.
+After: Tuesday, 8 December 2026 at 10:15:17 GMT+5:30 (Asia/Calcutta); 2026-12-08T04:45:17.339Z UTC. The whole `npm run bench` took 34.27 s.
+Environment for both: Node v22.23.5, V8 12.4.254.21-node.57, linux x64, Intel Xeon Processor (4 logical CPUs), 16 004 MiB. Cloud VM, single-threaded, other load not controlled.
+
+| Scenario | Before median ms | After median ms | Speedup | Before flow ms | After flow ms | Before smash ms | After smash ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| early-small | 349.10 | 229.06 | 1.52× | 387.90 | 144.80 | 371.35 | 136.90 |
+| mid-rival | 319.75 | 115.95 | 2.76× | 220.57 | 78.74 | 210.91 | 74.92 |
+| late-rival | 290.79 | 212.66 | 1.37× | 16.22 | 7.53 | 4.02 | 1.98 |
+| congestion-gate (known defect) | 1045.76 | 474.38 | 2.20× | 741.98 | 386.92 | 707.93 | 365.40 |
+| dense-defense | 464.18 | 285.20 | 1.63× | 426.74 | 212.98 | 404.25 | 199.39 |
+| destruction-line | 240.95 | 184.70 | 1.30× | 182.66 | 74.03 | 166.72 | 66.53 |
+| target-smash | 385.72 | 145.65 | 2.65× | 357.56 | 118.27 | 351.56 | 115.77 |
+| target-hunt | 229.33 | 90.66 | 2.53× | 202.89 | 64.93 | 194.89 | 62.37 |
+| target-rush | 544.11 | 245.03 | 2.22× | 538.98 | 134.98 | 527.53 | 132.32 |
+| target-loot | 287.73 | 132.15 | 2.18× | 214.17 | 84.42 | 208.83 | 82.03 |
+| target-siege | 315.52 | 139.13 | 2.27× | 244.80 | 100.04 | 240.01 | 97.62 |
+| economy-only | 16.64 | 14.62 | 1.14× | 4.03 | 1.92 | 0.91 | 0.48 |
+| quiet-keeps | 2.76 | 1.65 | 1.67× | 2.85 | 1.14 | 0.97 | 0.39 |
+| symmetry-barracks (known defect) | 367.71 | 130.51 | 2.82× | 237.10 | 92.65 | 232.47 | 90.35 |
+
+`quiet-keeps` stays under 3 ms. The 1.11 ms gap is a battle that ends before the first tick. `economy-only` stays cache-check bound (13.30 ms of a 14.62 ms median). Computation counts match the E00.3b table, including congestion-gate 1300/22/22/22 and the uneven smash sides.
+
+### Where the time went before the edit
+One instrumented pass, before any of these edits. `congestion-gate` spent 791 ms in Dijkstra: search 467 ms, next-step 278 ms, around 36 ms, clear 1.6 ms, seed 4.5 ms. The search pushed 2 462 469 queue nodes and popped the same number. None were stale. Every reached cell was inserted once.
+
+The next-step pass does not use the queue. After neighbor indices, that pass on the same battle was 39 ms and the around pass was 18 ms. That split was taken while a typed heap was still installed. The next-step pass does not read the queue, so the drop is the neighbor table.
+
+### Experiments that were not kept
+- **Typed-array heap.** Back to back on `congestion-gate`, with neighbor indices and the cost cache in both. Five replay-off runs, then one instrumented smash timing. Object heap: wall median 455.83 ms (439–621), smash 235.43 ms. Typed heap: wall median 570.14 ms (472–657), smash 245.43 ms. The wall ranges overlap, and the smash gap is one pass. The typed heap was removed. V8 is already cheap at short-lived queue nodes, and this search does not decrease-key.
+- **Lazy fields.** Not implemented. On the before profile, rush, loot, and siege were 70 ms of 791 ms in `congestion-gate`. After the search speedup those three are 21 ms (6.07 + 8.40 + 7.05) of a 474 ms battle. Sample ticks hash all four fields. Rush reads its own distance to decide the smash fallback. Hunt switches to siege when enemies are gone. Skipping a field only on the uninstrumented path would make probed and unprobed battles different. The dependency is larger than the time.
+- **Per-edge traversal cost, instead of the cache.** Back to back on `congestion-gate` after the neighbors were in and the typed heap was gone. Cost cache: wall median 462.36 ms (449–510), smash median 256.02 ms across 244.82, 262.00, 256.02. Per-edge cost: wall median 616.28 ms (587–649), smash median 378.41 ms across 374.78, 378.41, 393.80. The ranges do not overlap. The cache stays. It is rebuilt only when the topology revision changes, so contact-mask rebuilds reuse it.
+
+### Recommendation
+Further pathfinding work on this 68×30 map is past the cheap wins. Instrumented smash time on `congestion-gate` is still 365 ms, against a 474 ms replay-off median. Those are different runs, and the subsystem timer is not a slice of the wall time. A second queue shape did not move the search. Hierarchical search was out of scope and would put the tie-break at risk.
+
+What is worth doing next is not another pathfinder:
+
+- Attack slots are 178 ms in `congestion-gate` and 108 ms in `late-rival`.
+- Targeting is 90 ms in `congestion-gate` and 70 ms in `late-rival`. It was not the bottleneck before this change. It is large enough now to profile before editing it, especially in stable battles, where Dijkstra is 7.53 ms.
+- Replay recording dominates `late-rival` when it is on: median 578 ms against 213 ms with replay off. That is outside this task.
+
+On a larger map the same full-grid Dijkstra will grow again. Neighbor indices and the cost table are sized from width and height, so that map does not need a new search structure first. Re-profile before adding one.
 
 ## Remaining gaps
 - One machine and one run. No CPU pinning, no isolation from other VM load.
