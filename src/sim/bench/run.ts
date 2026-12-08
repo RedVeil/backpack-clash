@@ -1,5 +1,5 @@
 import { cpus, totalmem } from 'node:os'
-import { balance } from '../../balance'
+import { shippedRules } from '../rules'
 import { observeSiege, resolveSiege } from '../fight'
 import {
   FLOW_KINDS,
@@ -91,7 +91,7 @@ export function executionEnvironment(now = new Date()): ExecutionEnvironment {
 }
 
 function ticksOf(duration: number): number {
-  return Math.round(duration / balance.fight.tick)
+  return Math.round(duration / shippedRules().tick)
 }
 
 function timeResolve(scenario: BenchScenario, replay: boolean): Measured {

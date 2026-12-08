@@ -7,6 +7,7 @@ export { BattleRecorder } from './recorder'
 export type {
   AttemptPhase,
   BattleAttempt,
+  BattleSimContext,
   OpponentSpec,
   PlayerCommit,
   RecordRequest,

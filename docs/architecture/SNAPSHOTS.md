@@ -50,7 +50,7 @@ A positive `schemaVersion` other than 1 is archived. It is not read as a current
 
 `origin.type` is `human`, `ai`, or `scripted`. `agent` and `profile` are optional on `ai` and `scripted`. Profiles are not an enum. The caller supplies the id and the timestamp. The library does not mint either.
 
-`BattleRecord` stores `playerOccurrenceId` and `enemyOccurrenceId`, plus `rulesVersion`, `balanceFingerprint`, and `seed` (`null` until E01.2). Both ids must already exist, they must differ, and both cities must use that same rules version and balance fingerprint. This library does not record a fight under a different rules version.
+`BattleRecord` stores `playerOccurrenceId` and `enemyOccurrenceId`, plus `rulesVersion`, `balanceFingerprint`, and `seed`. A new battle stores the canonical `mulberry32-1:<uint32>` seed captured when the attempt began. A historical record may still have `seed: null`. Both ids must already exist, they must differ, and both cities must use that same rules version and balance fingerprint. This library does not record a fight under a different rules version. The generator is documented in [INJECTION](INJECTION.md).
 
 The summary copied from `FightResult` is:
 
@@ -146,7 +146,7 @@ Sequence for one ready action:
 4. `scriptedRivalForWins` selects the opponent only after that write resolves.
 5. The opponent is written as `origin: { type: 'scripted', agent: 'rivalForWins', profile }` where `profile` is the win count that selected the layout. The battle cites that occurrence id. The layout index is not a participant.
 6. The caller resolves the fight. Storage is not inside the simulation.
-7. `battleRecordFromFight({ seed: null, fight })` and `commitBattle` store the summary.
+7. `battleRecordFromFight` and `commitBattle` store the summary. The seed is the attempt's seed. A retry does not replace it or the frozen balance document.
 8. Playback and `settleFight` run only after the battle write resolves.
 
 A scripted rival is not a player run. Its content round is the round of this encounter. Its wins and losses stay 0, so the player's career is not copied onto the layout. The same layout encountered on another round is another content row. Gold, `nextId`, building order, cells, facing, scars, and locks are copied from the city that enters the fight.

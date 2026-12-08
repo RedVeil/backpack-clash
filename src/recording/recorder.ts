@@ -7,6 +7,7 @@ import {
   fingerprintBalance,
 } from '../snapshot/index'
 import type { CitySnapshotContent, SnapshotOccurrence, SnapshotOrigin } from '../snapshot/types'
+import { formatSeed, parseSeedState } from '../sim/rng'
 import type { City, FightResult } from '../sim/types'
 import type { Clock } from './clock'
 
@@ -50,14 +51,26 @@ export type BattleAttempt = {
   enemyOccurrence: SnapshotOccurrence | null
   enemyCapturedAt: string | null
   fight: FightResult | null
+  /** Seed captured when the attempt began. A retry does not replace it. */
+  seed: string
   phase: AttemptPhase
+}
+
+/** The frozen configuration and seed the simulation must use for this attempt. */
+export type BattleSimContext = {
+  config: unknown
+  seed: string
+  round: number
+  wins: number
 }
 
 export type RecordRequest = {
   attempt: BattleAttempt | null
   player: PlayerCommit
-  selectOpponent: () => OpponentSpec
-  resolve: (player: City, enemy: City) => FightResult
+  /** Used only when `attempt` is null. A retry keeps the attempt's seed. */
+  seed: string
+  selectOpponent: (battle: BattleSimContext) => OpponentSpec
+  resolve: (player: City, enemy: City, battle: BattleSimContext) => FightResult
 }
 
 export type RecordResult =
@@ -86,14 +99,15 @@ export class BattleRecorder {
   async record(input: RecordRequest): Promise<RecordResult> {
     let attempt = input.attempt
     try {
-      if (!attempt) attempt = this.begin(input.player)
+      if (!attempt) attempt = this.begin(input.player, input.seed)
       return await this.advance(attempt, input)
     } catch (error) {
       return { ok: false, attempt, error }
     }
   }
 
-  private begin(player: PlayerCommit): BattleAttempt {
+  private begin(player: PlayerCommit, seed: string): BattleAttempt {
+    const canonicalSeed = formatSeed(parseSeedState(seed))
     const balanceConfig = frozenCopy(this.options.balanceConfig)
     const balanceFingerprint = fingerprintBalance(balanceConfig)
     const city = structuredClone(player.city)
@@ -129,6 +143,7 @@ export class BattleRecorder {
       enemyOccurrence: null,
       enemyCapturedAt: null,
       fight: null,
+      seed: canonicalSeed,
       phase: 'player',
     }
   }
@@ -143,7 +158,7 @@ export class BattleRecorder {
     }
     if (attempt.phase === 'opponent') {
       if (!attempt.enemyCity || !attempt.enemyContent || !attempt.enemyOccurrence) {
-        this.attachEnemy(attempt, input.selectOpponent())
+        this.attachEnemy(attempt, input.selectOpponent(battleContext(attempt)))
       }
       if (!attempt.enemyContent || !attempt.enemyOccurrence) {
         throw new Error('The opponent snapshot was not prepared.')
@@ -156,7 +171,7 @@ export class BattleRecorder {
         throw new Error('The opponent snapshot was not prepared.')
       }
       if (!attempt.fight) {
-        attempt.fight = input.resolve(attempt.playerCity, attempt.enemyCity)
+        attempt.fight = input.resolve(attempt.playerCity, attempt.enemyCity, battleContext(attempt))
       }
       await this.library.commitBattle(
         battleRecordFromFight({
@@ -165,7 +180,7 @@ export class BattleRecorder {
           enemyOccurrenceId: attempt.enemyOccurrence.occurrenceId,
           rulesVersion: attempt.rulesVersion,
           balanceFingerprint: attempt.balanceFingerprint,
-          seed: null,
+          seed: attempt.seed,
           fight: attempt.fight,
         }),
       )
@@ -213,6 +228,15 @@ function deepFreeze(value: unknown): unknown {
     for (const key of Object.keys(value)) deepFreeze((value as Record<string, unknown>)[key])
   }
   return Object.freeze(value)
+}
+
+function battleContext(attempt: BattleAttempt): BattleSimContext {
+  return {
+    config: attempt.balanceConfig,
+    seed: attempt.seed,
+    round: attempt.playerContent.round,
+    wins: attempt.playerContent.wins,
+  }
 }
 
 function doneResult(attempt: BattleAttempt): RecordResult {

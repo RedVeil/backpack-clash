@@ -1,4 +1,4 @@
-import { balance } from '../balance'
+import type { GameConfig } from '../config/types'
 import { openIndexedDbLibrary, serializeLibraryFile } from '../persistence/index'
 import type { SnapshotLibrary } from '../persistence/types'
 import { APP_VERSION, BattleRecorder, systemClock } from '../recording/index'
@@ -17,12 +17,12 @@ export function openGameLibrary(): Promise<SnapshotLibrary> {
   return opening
 }
 
-export async function gameRecorder(): Promise<BattleRecorder> {
+export async function gameRecorder(config: GameConfig): Promise<BattleRecorder> {
   const library = await openGameLibrary()
   return new BattleRecorder(library, systemClock(), {
     appVersion: APP_VERSION,
     rulesVersion: RULES_VERSION,
-    balanceConfig: balance,
+    balanceConfig: config,
   })
 }
 

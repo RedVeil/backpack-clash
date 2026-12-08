@@ -1,8 +1,8 @@
 # Configuration schema — E01.2a
 
-Status: schema, validation, and document utilities. The simulation still reads the global `balance` object. No balance number was changed. Evidence tags: **[read]** code inspection. The shipped table passes `validateConfig` **[run]**.
+Status: schema, validation, and document utilities. E01.2b threads a validated document through the simulation and records a seed. The architecture and the remaining global reads are in [INJECTION](INJECTION.md). No balance number was changed. Evidence tags: **[read]** code inspection. The shipped table passes `validateConfig` **[run]**.
 
-E01.2b injects a config object into `sim/`. Seeded randomness is a separate slice. Balance Lab UI is E10.
+Balance Lab UI is E10.
 
 ## Audit
 
@@ -89,7 +89,7 @@ These are how the current simulation interprets the object. Schema 1 checks the 
 - An upgrade swaps `kind` and does not resize the placed footprint. Schema 1 requires the specialization's `w` and `h` to match its base, `upgradeOf` and `upgrades[base]` to name each other, and a single step. A specialization cannot itself be a base.
 - Omitted `spawnCount` means 1. `spawnCount` and `upkeep` belong on a military building. Building `damage` belongs on a tower.
 - Scarred eco gold and scarred tower damage are `Math.floor(full * scarYield)`. Scarred military buildings add `scarYield` spawn charge per paid pulse and spawn when the charge reaches 1.
-- Lane width is `grid + neutralTiles + grid`. It is derived in `world.ts`, not stored.
+- Lane width is `grid + neutralTiles + grid`. `laneGeometry` derives it for the config in use. It is not stored. The `world.ts` exports `NEUTRAL`, `LANE_W`, `LANE_H`, and `ENEMY_CITY_ORIGIN` stay the shipped lane.
 - `createRun` places `keep-1` and starts `nextId` at 2. Settlement gold is `playerEndGold + stipend + loot`.
 
 ### Hardcoded parameters outside `balance.ts`
@@ -106,10 +106,10 @@ Not schema 1 fields. Adding them would change the balance fingerprint. E01.2b le
 | `sim/fight.ts` | tile center `+ 0.5` | Unit position inside a tile |
 | `game/fightScene.ts` | playback `1.25` | Replay speed. Not a simulation input |
 | `game/draw.ts` | `TILE = 16` | Presentation |
-| `game/buildingInfo.ts` | tooltip "−25% output" | Copy, not `1 - scarYield`. It matches 0.75 only while that number stays |
+| `sim/catalog.ts` `scarCutPercent` | `round((1 - scarYield) * 100)` | Tooltip text. The shipped 0.75 is a 25% cut |
 | `game/buildingInfo.ts` `linkFamily` | eco / army / defense / support | Placement highlight. No simulation effect |
 
-`withBarracksBatch` in `siege.test.ts` writes `balance.buildings.barracks.spawnCount` and restores it. The global object stays mutable for that test. `loadCurrentConfig` clones; it does not freeze `balance`.
+The barracks batch test clones a config and passes `rules` into `resolveSiege`. It does not write `balance`. `loadCurrentConfig` clones; it does not freeze `balance`. The global object is still mutable. The simulation does not swap it.
 
 ### Existing invalidity
 
@@ -214,28 +214,28 @@ Two sealed documents do not share objects. Editing a clone does not change the s
 
 Boundary cases for the pathfinder: the largest break cost the shipped lane can store, the next integer, the same pair on a 128×128 city with 64 neutral columns, a zero cost, a fractional cost, a negative cost, and a cost past the Int32 maximum. Tick cases: a pair that rounds to 1, a pair that rounds to 0, exactly 100,000 ticks, 100,001 ticks, a duration and tick that are each modest but schedule 1,000,000 iterations, and a ratio that is not finite. After those drafts, the shipped break costs, tick, duration, canonical JSON, and `fingerprintBalance` are still the original values.
 
-## Proposed sequence for E01.2b
+## E01.2b
 
-Do this in `sim/` without changing results for the default table. The regression reference and `fingerprintBalance(balance)` stay put. Do not delete `breakCost` or `unitSize` in that slice.
+Done. The sequence below is the plan this slice followed. The result, including seeds, is [INJECTION](INJECTION.md). The regression reference and `fingerprintBalance(balance)` stayed put. `breakCost` and `unitSize` were not deleted.
+
+The original plan left seeds for a later slice. This slice added `mulberry32-1` because the task required a versioned generator and a stored battle seed. Combat does not draw from it.
 
 1. Validate when a document is loaded, not on every tick.
-2. Add an optional config argument that defaults to the live `balance` object. Do not capture a frozen copy at import time. `withBarracksBatch` mutates the global and restores it; a cached copy would hide that mutation or freeze the test.
+2. Add an optional config argument that reads the live `balance` object when the caller omits it. Do not capture a frozen copy at import time. The barracks batch test now passes its own rules, so it no longer needs to mutate the global.
 3. Move one module at a time, and keep a characterization check that default fights do not change:
    - `economy.ts`, `placement.ts`, `upgrade.ts` (reads only).
    - `world.ts`. `NEUTRAL`, `LANE_W`, `LANE_H`, and `ENEMY_CITY_ORIGIN` are computed at import. Recompute them from the passed config inside the functions, and keep the exported constants equal to the default table so existing imports still compile. Two grids in one process cannot share those constants. That has to be true before a lab runs two configs at once.
    - `run.ts`, then `content/rivals.ts`. Leave the fight-gold literals `40` and `0.5`, and the zero-cost move basis `20`, as code constants.
    - `fight.ts` last. `MAP_W`, `MAP_H`, and `MELEE_RANGE` close over the import the same way the lane constants do. Pass the config into `resolveSiege` without changing its result type.
    - `game/` last. Labels, costs, and the scar tooltip still import `balance` directly. The tooltip should read `scarYield` instead of a fixed "−25%" string, still showing the current 0.75 as a 25% cut.
-4. Turn `isEcoKind(kind)` and the other predicates into `(config, kind)`, and keep the one-argument functions as delegates to `balance` until the call sites move.
+4. Turn `isEcoKind(kind)` and the other predicates into `(rules, kind)` in `sim/catalog.ts`. The one-argument functions remain on `balance.ts` for the shipped catalogue. Simulation and UI call sites use the catalog.
 5. `commitSnapshot` must receive the config body that was hashed, not the envelope. The snapshot module already stores that body and refuses a different body under the same fingerprint.
 6. A new field, a renamed `keep`, or removal of an unused key is a schema bump. Schema 2 stays rejected until a migrator exists.
 
-Seeds are not part of that sequence. `BattleRecord.seed` stays `null` until the seed slice defines the PRNG and writes the seed that was used.
-
 ## Risks and gaps
 
-- Derived constants in `world.ts` and `fight.ts` are the injection hazard. A default parameter on `resolveSiege` alone does not fix them.
-- HUD, tooltips, and `linkFamily` still read the global. An injected fight can disagree with the labels on screen until `game/` moves.
-- The rival gold floor and the zero-cost move basis are real economy parameters that are not in the document. Moving them is a fingerprint change and needs an explicit decision.
+- The rival gold floor, the rival gold fraction, and the zero-cost move basis are real economy parameters that are not in the document. Moving them is a fingerprint change and needs an explicit decision.
 - Schema 1 cannot express food, synergies, levels, or a headquarters id other than `keep`. Those wait for the system that uses them, and for a schema bump.
-- This slice does not run a battle. `npm test` and `npm run build` do not show that a second config changes a fight, because no fight reads it yet.
+- Rival layouts are authored for the 30-column city. A different grid does not get a new layout.
+- `ShopKind` is the shipped union. Adding a shop id is a catalogue change, not a numeric edit.
+- Optional rules arguments on economy, placement, and the other helpers still fall back to `shippedRules()`. The fight loop and both scenes pass rules explicitly. The list is in [INJECTION](INJECTION.md).

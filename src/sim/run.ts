@@ -1,14 +1,28 @@
-import { balance } from '../balance'
+import { ConfigValidationError } from '../config/errors'
+import type { GameConfig } from '../config/types'
+import { validateConfig } from '../config/validate'
 import { cellsFor, boundsOf, lockAllBuildings } from './placement'
+import { requireBuilding } from './catalog'
 import { catalogueShop } from './shop'
+import { DEFAULT_RUN_SEED, formatSeed, parseSeedState } from './rng'
+import { prepareRules, shippedRules, type SimRules } from './rules'
 import type { FightResult, RunState } from './types'
 
-export function createRun(): RunState {
-  const cells = cellsFor('keep', balance.keepOrigin.x, balance.keepOrigin.y, 0)
+export type CreateRunOptions = {
+  /** Validated by this function. Omitted means the live shipped table, read now. */
+  config?: GameConfig
+  /** Canonical `mulberry32-1:<uint32>` seed. Omitted means `DEFAULT_RUN_SEED`. */
+  seed?: string
+}
+
+export function createRun(options?: CreateRunOptions): RunState {
+  const rules = rulesFor(options?.config)
+  const seed = formatSeed(parseSeedState(options?.seed ?? DEFAULT_RUN_SEED))
+  const cells = cellsFor('keep', rules.keepOriginX, rules.keepOriginY, 0, rules)
   const box = boundsOf(cells)
   return {
     city: {
-      gold: balance.startGold,
+      gold: rules.startGold,
       nextId: 2,
       buildings: [
         {
@@ -31,23 +45,26 @@ export function createRun(): RunState {
     round: 1,
     over: false,
     endReason: null,
-    shop: catalogueShop(),
+    shop: catalogueShop(rules),
+    rules,
+    seed,
   }
 }
 
-/** Lock city buildings for a new build phase. */
+/** Lock city buildings for a new build phase. Rules and seed stay on the run. */
 export function beginBuildPhase(run: RunState): RunState {
   return {
     ...run,
     city: lockAllBuildings(run.city),
-    shop: catalogueShop(),
+    shop: catalogueShop(run.rules),
   }
 }
 
 export function settleFight(run: RunState, fight: FightResult): RunState {
+  const rules = run.rules
   const destroyed = new Set(fight.playerDestroyedIds)
   const buildings = run.city.buildings.map((building) => {
-    if (!balance.buildings[building.kind].scars) return building
+    if (!requireBuilding(rules, building.kind).scars) return building
     if (destroyed.has(building.id)) return { ...building, scarred: true }
     if (building.scarred) return { ...building, scarred: false }
     return building
@@ -55,12 +72,12 @@ export function settleFight(run: RunState, fight: FightResult): RunState {
   const wins = run.wins + (fight.outcome === 'win' ? 1 : 0)
   const losses = run.losses + (fight.outcome === 'loss' ? 1 : 0)
   let endReason: RunState['endReason'] = null
-  if (losses >= balance.lossesToEnd) endReason = 'loss-cap'
-  else if (wins >= balance.winsToEnd) endReason = 'win-cap'
+  if (losses >= rules.lossesToEnd) endReason = 'loss-cap'
+  else if (wins >= rules.winsToEnd) endReason = 'win-cap'
   const city = {
     ...run.city,
     buildings,
-    gold: fight.playerEndGold + balance.stipend + fight.loot,
+    gold: fight.playerEndGold + rules.stipend + fight.loot,
   }
   return beginBuildPhase({
     city,
@@ -70,5 +87,14 @@ export function settleFight(run: RunState, fight: FightResult): RunState {
     over: endReason !== null,
     endReason,
     shop: run.shop,
+    rules,
+    seed: run.seed,
   })
+}
+
+function rulesFor(config: GameConfig | undefined): SimRules {
+  if (!config) return shippedRules()
+  const issues = validateConfig(config)
+  if (issues.length > 0) throw new ConfigValidationError(issues)
+  return prepareRules(config)
 }

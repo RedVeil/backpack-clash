@@ -1,5 +1,7 @@
-import { balance, buildingLabel, type ShopKind } from '../balance'
+import type { ShopKind } from '../balance'
 import { openSnapshotExplorer } from '../explorer/gameEntry'
+import { requireBuilding } from '../sim/catalog'
+import type { SimRules } from '../sim/rules'
 import type { FightOutcome, RunEnd, ShopState } from '../sim/types'
 import type { UpgradeOption } from '../sim/upgrade'
 
@@ -140,7 +142,7 @@ export function placeFightLabels(yourTop: number, theirTop: number) {
   if (their instanceof HTMLElement) their.style.top = `${theirTop}px`
 }
 
-export function renderHud(model: HudModel) {
+export function renderHud(model: HudModel, rules: SimRules) {
   const gold = document.getElementById('gold')
   const record = document.getElementById('record')
   const hint = document.getElementById('hint')
@@ -169,8 +171,9 @@ export function renderHud(model: HudModel) {
     for (const kind of kinds) {
       const buy = document.getElementById(`buy-${kind}`)
       if (!(buy instanceof HTMLButtonElement)) continue
-      const cost = balance.buildings[kind].cost
-      buy.textContent = `${buildingLabel(kind)} ${cost}`
+      const spec = requireBuilding(rules, kind)
+      const cost = spec.cost
+      buy.textContent = `${spec.label} ${cost}`
       buy.disabled = model.mode !== 'build' || model.over || model.gold < cost || snapshotLocked(model)
       buy.setAttribute('aria-pressed', model.tool === kind ? 'true' : 'false')
     }

@@ -1,4 +1,5 @@
 import { balance } from '../../balance'
+import { shippedRules } from '../rules'
 import type { FightEnd, FightFrame, FightOutcome, FightResult, GridFrame } from '../types'
 import { fnv32, hashText, type BuildingDeath, type FightObservation, type TickSample } from '../observe'
 import type { BenchScenario, KnownDefect, ScenarioCategory } from '../bench/scenarios'
@@ -56,11 +57,11 @@ export function balanceFingerprint(): string {
 
 function tickIndex(at: number | null): number | null {
   if (at === null) return null
-  return Math.round(at / balance.fight.tick)
+  return Math.round(at / shippedRules().tick)
 }
 
 function sameDuration(ticks: number, duration: number): boolean {
-  return duration === ticks * balance.fight.tick
+  return duration === ticks * shippedRules().tick
 }
 
 export function replayDigest(frames: readonly FightFrame[]): { frames: number; digest: string } {

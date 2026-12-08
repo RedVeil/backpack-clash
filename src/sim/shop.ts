@@ -1,10 +1,13 @@
-import { SHOP_KINDS, type ShopKind } from '../balance'
+import type { ShopKind } from '../balance'
+import { shopKindIds } from './catalog'
+import type { SimRules } from './rules'
+import { shippedRules } from './rules'
 import type { ShopState } from './types'
 
-export function catalogueShop(): ShopState {
-  return { kinds: [...SHOP_KINDS] }
+export function catalogueShop(rules?: SimRules): ShopState {
+  return { kinds: shopKindIds(rules ?? shippedRules()) as ShopKind[] }
 }
 
-export function isShopKind(kind: string): kind is ShopKind {
-  return (SHOP_KINDS as readonly string[]).includes(kind)
+export function isShopKind(kind: string, rules?: SimRules): kind is ShopKind {
+  return shopKindIds(rules ?? shippedRules()).includes(kind)
 }
