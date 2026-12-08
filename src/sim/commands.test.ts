@@ -231,16 +231,17 @@ describe('shared gameplay commands', () => {
       'wrong-phase',
     )
 
+    const battleId = run.commitment?.id ?? ''
     run = must(executeCommand(run, { type: 'beginBattle' }))
     expect(executeCommand(run, { type: 'beginBattle' }).run).toBe(run)
     expect(executeCommand(run, { type: 'beginBuildPhase' }).preview.code).toBe('wrong-phase')
     const result = fight('win', 20)
-    const settled = must(executeCommand(run, { type: 'applyBattleResult', fight: result }))
+    const settled = must(executeCommand(run, { type: 'applyBattleResult', fight: result, battleId }))
     expect(settled.phase).toBe('settled')
     expect(settled.round).toBe(2)
     expect(settled.wins).toBe(1)
     expect(settled.city.gold).toBe(20 + run.rules.stipend + 5)
-    const again = executeCommand(settled, { type: 'applyBattleResult', fight: result })
+    const again = executeCommand(settled, { type: 'applyBattleResult', fight: result, battleId })
     expect(again.preview.code).toBe('already-settled')
     expect(again.run).toBe(settled)
     expect(settled.wins).toBe(1)
@@ -256,8 +257,9 @@ describe('shared gameplay commands', () => {
     let run = createRun({ seed: formatSeed(9) })
     for (let loss = 0; loss < 3; loss += 1) {
       run = must(executeCommand(run, { type: 'commitCity' }))
+      const battleId = run.commitment?.id ?? ''
       run = must(executeCommand(run, { type: 'beginBattle' }))
-      run = must(executeCommand(run, { type: 'applyBattleResult', fight: fight('loss', 0) }))
+      run = must(executeCommand(run, { type: 'applyBattleResult', fight: fight('loss', 0), battleId }))
       run = must(executeCommand(run, { type: 'beginBuildPhase' }))
     }
     expect(run.over).toBe(true)
@@ -338,6 +340,15 @@ describe('shared gameplay commands', () => {
     const repeated = executeCommand(committed, { type: 'commitCity' })
     expect(repeated.preview.code).toBe('wrong-phase')
     expect(repeated.run).toBe(committed)
+    const swapped = { ...committed, round: committed.round + 9 }
+    const offRound = await controller.commit(async () => recorder, {
+      run: swapped,
+      runId: 'headless-run',
+      origin: { type: 'human' },
+      selectOpponent: (encounter) => scriptedRivalForWins(encounter, committed.rules),
+      resolve: () => fight('draw', 4),
+    })
+    expect(offRound.status).toBe('refused')
     const retry = await controller.commit(async () => recorder, {
       run: committed,
       runId: 'headless-run',
@@ -355,6 +366,153 @@ describe('shared gameplay commands', () => {
     if (retry.status !== 'recorded') return
     expect(retry.attempt.playerCity.buildings.every((building) => building.locked)).toBe(true)
     expect(retry.fight.outcome).toBe('draw')
+    expect(failed.status === 'failed' && failed.run).toBe(committed)
+    if (failed.status !== 'failed' || !failed.attempt || retry.status !== 'recorded') return
+    expect(failed.run.seed).toBe(committed.seed)
+    expect(failed.run.round).toBe(committed.round)
+    expect(failed.run.rules).toBe(committed.rules)
+    expect(failed.run.city).toBe(committed.city)
+    expect(retry.attempt.battleId).toBe(failed.attempt.battleId)
+    expect(retry.attempt.seed).toBe(failed.attempt.seed)
+    const duplicate = await controller.commit(async () => recorder, {
+      run: retry.run,
+      runId: 'headless-run',
+      origin: { type: 'human' },
+      selectOpponent: (encounter) => scriptedRivalForWins(encounter, committed.rules),
+      resolve: () => fight('draw', 4),
+    })
+    expect(duplicate.status).toBe('duplicate')
+    expect(database.battles.size).toBe(1)
+  })
+
+  it('rejects malformed parameters from untyped callers and keeps the run', () => {
+    const run = createRun({ seed: formatSeed(14) })
+    const gold = run.city.gold
+    const nextId = run.city.nextId
+    const cases: Array<{ command: GameplayCommand; code: RejectionCode }> = [
+      { command: { type: 'placeBuilding', kind: 'wall', x: 1.5, y: 0, rot: 0, facing: 0 }, code: 'invalid-coordinate' },
+      { command: { type: 'placeBuilding', kind: 'wall', x: Number.NaN, y: 0 }, code: 'invalid-coordinate' },
+      { command: { type: 'moveBuilding', buildingId: 'keep-1', x: 0, y: Number.POSITIVE_INFINITY, rot: 0 }, code: 'invalid-coordinate' },
+      { command: { type: 'placeBuilding', kind: 'wall', x: 0, y: 0, rot: 4 as 0 }, code: 'invalid-rotation' },
+      { command: { type: 'moveBuilding', buildingId: 'keep-1', x: 0, y: 0, rot: 1.5 as 0 }, code: 'invalid-rotation' },
+      { command: { type: 'placeBuilding', kind: 'barracks', x: 0, y: 0, facing: 9 as 0 }, code: 'invalid-facing' },
+      { command: { type: 'setOutputDirection', buildingId: 'keep-1', facing: -1 as 0 }, code: 'invalid-facing' },
+      { command: { type: 'startRun', config: { grid: 'wide' } as never, seed: formatSeed(1) }, code: 'invalid-config' },
+      { command: { type: 'startRun', seed: 'not-a-seed' }, code: 'invalid-seed' },
+      { command: { type: 'startRun', seed: formatSeed(1), runKey: '' }, code: 'invalid-run-key' },
+    ]
+    for (const entry of cases) {
+      const untyped = entry.command as GameplayCommand
+      const preview = evaluateCommand(run, untyped)
+      const executed = executeCommand(run, untyped)
+      expect(preview.code).toBe(entry.code)
+      expect(preview.legal).toBe(false)
+      expect(executed.ok).toBe(false)
+      if (executed.ok) continue
+      expect(executed.code).toBe(preview.code)
+      expect(executed.preview).toEqual(preview)
+      expect(executed.run).toBe(run)
+    }
+    expect(run.city.gold).toBe(gold)
+    expect(run.city.nextId).toBe(nextId)
+    const numeric = { type: 'placeBuilding', kind: 'wall', x: '0', y: 0, rot: 0, facing: 0 } as unknown as GameplayCommand
+    expect(executeCommand(run, numeric).ok).toBe(false)
+    expect(evaluateCommand(run, numeric).code).toBe('invalid-coordinate')
+    expect(run.city.nextId).toBe(nextId)
+  })
+
+  it('rejects an invalid start document in the preview and does not throw', () => {
+    const run = createRun()
+    const command: GameplayCommand = { type: 'startRun', config: { buildings: {} } as never, seed: 'mulberry32-1:3' }
+    const preview = evaluateCommand(run, command)
+    expect(preview.legal).toBe(false)
+    expect(preview.code).toBe('invalid-config')
+    expect(() => executeCommand(run, command)).not.toThrow()
+    const executed = executeCommand(run, command)
+    expect(executed.ok).toBe(false)
+    if (executed.ok) return
+    expect(executed.code).toBe(preview.code)
+    expect(executed.run).toBe(run)
+    const accepted = evaluateCommand(run, { type: 'startRun', seed: 'mulberry32-1:01' })
+    expect(accepted.legal).toBe(true)
+    const started = must(executeCommand(run, { type: 'startRun', seed: 'mulberry32-1:01', runKey: 'alpha' }))
+    expect(started.seed).toBe('mulberry32-1:1')
+    expect(started.runKey).toBe('alpha')
+  })
+
+  it('refuses recording outside a committed battle and ignores a second success', async () => {
+    const database = createMemoryDatabase()
+    const library = openMemoryLibrary(database)
+    const recorder = new BattleRecorder(library, clock(), {
+      appVersion: APP_VERSION,
+      rulesVersion: RULES_VERSION,
+      balanceConfig: balance,
+    })
+    const controller = createCommitController()
+    const open = async () => recorder
+    const input = {
+      runId: 'phase-run',
+      origin: { type: 'human' as const },
+      selectOpponent: (encounter: { round: number; wins: number }) => scriptedRivalForWins(encounter, createRun().rules),
+      resolve: () => fight('draw', 1),
+    }
+    const building = createRun({ seed: formatSeed(15) })
+    expect((await controller.commit(open, { ...input, run: building })).status).toBe('refused')
+    const committed = must(executeCommand(building, { type: 'commitCity' }))
+    const firstId = committed.commitment?.id ?? ''
+    const recorded = await controller.commit(open, { ...input, run: committed })
+    expect(recorded.status).toBe('recorded')
+    if (recorded.status !== 'recorded') return
+    expect(recorded.run.commitment?.recordId).toBe(recorded.attempt.battleId)
+    expect(recorded.run.phase).toBe('committed')
+    const again = await controller.commit(open, { ...input, run: recorded.run })
+    expect(again.status).toBe('duplicate')
+    expect(database.battles.size).toBe(1)
+    const fighting = must(executeCommand(recorded.run, { type: 'beginBattle', recordId: recorded.attempt.battleId }))
+    expect((await controller.commit(open, { ...input, run: fighting })).status).toBe('refused')
+    const settled = must(executeCommand(fighting, { type: 'applyBattleResult', fight: fight('loss', 0), battleId: firstId }))
+    expect((await controller.commit(open, { ...input, run: settled })).status).toBe('refused')
+    const finished = { ...building, over: true }
+    expect((await controller.commit(open, { ...input, run: finished })).status).toBe('refused')
+    const bare = executeCommand(recorded.run, { type: 'beginBattle' })
+    expect(bare.ok).toBe(false)
+    if (bare.ok) return
+    expect(bare.code).toBe('stale-battle')
+    expect(bare.run).toBe(recorded.run)
+  })
+
+  it('rejects a stale battle result and a second continue', async () => {
+    let run = createRun({ seed: formatSeed(16), runKey: 'left' })
+    run = must(executeCommand(run, { type: 'commitCity' }))
+    const firstId = run.commitment?.id ?? ''
+    run = must(executeCommand(run, { type: 'beginBattle' }))
+    const firstFight = fight('win', 10)
+    run = must(executeCommand(run, { type: 'applyBattleResult', fight: firstFight, battleId: firstId }))
+    run = must(executeCommand(run, { type: 'beginBuildPhase' }))
+    run = must(executeCommand(run, { type: 'commitCity' }))
+    const secondId = run.commitment?.id ?? ''
+    expect(secondId).not.toBe(firstId)
+    run = must(executeCommand(run, { type: 'beginBattle' }))
+    const stale = executeCommand(run, { type: 'applyBattleResult', fight: firstFight, battleId: firstId })
+    expect(stale.ok).toBe(false)
+    if (stale.ok) return
+    expect(stale.code).toBe('stale-battle')
+    expect(stale.run).toBe(run)
+    expect(run.wins).toBe(1)
+    expect(run.round).toBe(2)
+    const other = must(executeCommand(createRun({ seed: formatSeed(16), runKey: 'right' }), { type: 'commitCity' }))
+    const foreign = executeCommand(run, { type: 'applyBattleResult', fight: fight('win', 99), battleId: other.commitment?.id ?? '' })
+    expect(foreign.ok).toBe(false)
+    if (!foreign.ok) expect(foreign.run).toBe(run)
+    expect(run.city.gold).toBe(stale.run.city.gold)
+    const settled = must(executeCommand(run, { type: 'applyBattleResult', fight: fight('loss', 3), battleId: secondId }))
+    const repeated = executeCommand(settled, { type: 'applyBattleResult', fight: fight('loss', 3), battleId: secondId })
+    expect(repeated.ok).toBe(false)
+    if (repeated.ok) return
+    expect(repeated.code).toBe('already-settled')
+    expect(repeated.run).toBe(settled)
+    expect(settled.losses).toBe(1)
+    expect(settled.wins).toBe(1)
   })
 })
 

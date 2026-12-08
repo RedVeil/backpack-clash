@@ -47,7 +47,8 @@ executeCommand(run, command) => { ok: true, run, preview } | { ok: false, run, c
 - A rejection returns the same `run` reference. Gold, `nextId`, and the buildings array stay as they were.
 - A success returns a new run. `rules` and `seed` are the same references. The city is a new object only when the action edits it.
 - `evaluateCommand` does not place a building, spend gold, or copy the run. A legal preview does not authorize a later `executeCommand`; execution checks the run it is given.
-- `startRun` is the exception on cost: evaluate does not validate the document. Execute calls `createRun`, which validates once and throws `ConfigValidationError` on an illegal document. That matches `createRun`. It is not a hover path.
+- `startRun` uses the same `validateConfig` and seed parse as `createRun`. An illegal document or seed is `invalid-config` or `invalid-seed` on both the preview and the execution. Execution does not throw after a legal preview. Placement previews do not validate the configuration document.
+- Parameter shape is checked before phase and gold. A fractional, `NaN`, infinite, or non-integer coordinate is `invalid-coordinate`. A rotation or facing outside `0..3` is `invalid-rotation` or `invalid-facing`. TypeScript types are not the only check.
 
 `goldDelta` is negative when the action spends gold, `0` when it is free, and `null` when there is no quote. `buildingId` on a purchase is the id execution would assign (`${kind}-${nextId}`). It is not reserved. `footprint` and `output` are the proposed cells and the military door, including on many illegal quotes.
 
@@ -59,24 +60,25 @@ executeCommand(run, command) => { ok: true, run, preview } | { ok: false, run, c
 | `moveBuilding` | `buildingId`, `x`, `y`, `rot` | Same building, new footprint. Facing is unchanged. Fee is `moveFee` after lock and 0 before it |
 | `setOutputDirection` | `buildingId`, `facing` | Facing changes. Gold does not, including after lock |
 | `upgradeBuilding` | `buildingId`, `into` | Kind swaps. Footprint and id stay. Gold decreases by the catalogue cost |
-| `commitCity` | — | Every building locked, phase `committed`. No gold change |
-| `beginBattle` | — | Phase `battle`. The city is unchanged. Combat is not run |
-| `applyBattleResult` | `fight` | Scars, gold, wins, losses, round, and `over`, via `applyFightResult`. Phase `settled` |
-| `beginBuildPhase` | — | Phase `build`, buildings locked, shop refreshed |
-| `startRun` | optional `config`, optional `seed` | A new run. The previous run object is left as it was |
+| `commitCity` | — | Every building locked, phase `committed`, and a `commitment` id for this run key, seed, and round. No gold change |
+| `beginBattle` | optional `recordId` | Phase `battle`. The city is unchanged. Combat is not run. `recordId` must match the commitment, including `null` when nothing was recorded |
+| `applyBattleResult` | `fight`, `battleId` | Scars, gold, wins, losses, round, and `over`, via `applyFightResult`. Phase `settled`. `battleId` must be this commitment |
+| `beginBuildPhase` | — | Phase `build`, buildings locked, shop refreshed, commitment cleared |
+| `startRun` | optional `config`, optional `seed`, optional `runKey` | A new run. The previous run object is left as it was |
 
 Omitted `rot` and `facing` match `placeBuilding`'s defaults. A square building can store `rot` 1; the footprint does not change. A non-square building uses `rot % 2` for the footprint and stores the value it was given. The scene only produces 0 and 1, through `nextRot`.
 
 Check order, first match wins:
 
+- Coordinates, rotation, and facing are checked before the phase. `startRun` checks the document, seed, and run key and does not look at the current phase.
 - Build edits (`place`, `move`, `setOutputDirection`, `upgrade`): `run-complete` if `over`, then `wrong-phase` unless phase is `build`, then the action's own checks.
 - Place, after that gate: shop kind, military door, gold, bounds, overlap. Overlap follows building-array order, the same order as `footprintIssue`.
 - Move: the building exists, headquarters, bounds, overlap, gold.
 - Output direction: the building exists, military kind, occupied door, out-of-bounds door.
 - Upgrade: the building exists, the specialization is offered, gold.
 - Commit: `run-complete`, `wrong-phase` unless `build`, then the first military door in building-array order.
-- Begin battle: `run-complete`, then phase must be `committed`.
-- Apply result: `already-settled` if phase is `settled`, then `run-complete`, then phase must be `battle`.
+- Begin battle: `run-complete`, then phase must be `committed` with a commitment, then `recordId` must equal `commitment.recordId`.
+- Apply result: `already-settled` if phase is `settled`, then `run-complete`, then phase must be `battle`, then `battleId` must be this commitment and the round and seed must still match, then the fight payload must have an outcome and finite gold, loot, and duration.
 - Begin build: `wrong-phase` during `committed` or `battle`. Legal during `build` (locks again) and `settled`. Also legal when `over`, which is how the ended run reaches the build screen.
 - Start run: always legal.
 
@@ -97,12 +99,32 @@ Check order, first match wins:
 | `output-out-of-bounds` | The output tile is outside the grid, or the footprint has no output cell |
 | `unknown-upgrade` | That building has no specialization into `into` |
 | `already-settled` | `applyBattleResult` already ran for this battle |
+| `invalid-coordinate` | `x` or `y` is not a safe integer. `NaN` and infinities are included |
+| `invalid-rotation` | `rot` was supplied and is not 0, 1, 2, or 3. An omitted place rotation means 0 |
+| `invalid-facing` | `facing` was supplied and is not 0, 1, 2, or 3. An omitted place facing means east |
+| `invalid-config` | `startRun` was given a document `validateConfig` rejects |
+| `invalid-seed` | `startRun` was given a seed `parseSeedState` rejects |
+| `invalid-run-key` | `startRun` was given an empty run key or one with a control character |
+| `stale-battle` | The battle id or recording id is not the commitment on this run |
+| `invalid-battle` | The fight payload is not a result with finite gold, loot, and duration |
 
 Messages are for humans and agents. Branch on `code`.
 
 ## Phases
 
 `RunState.phase` is `build`, `committed`, `battle`, or `settled`. `over` stays a separate flag. A finished run sits in `build` with `over` true; build commands return `run-complete`.
+
+`commitCity` stores `commitment`. Its id is `JSON.stringify([runKey, seed, round])`. Two runs that share a seed stay distinct when their run keys differ. The scene passes its run id as `runKey`.
+
+The commit controller is the persistence boundary. It is not a command. It records only a run in phase `committed` with a commitment and no `recordId`. A build, battle, settled, or finished run is refused. A second success for the same commitment id is `duplicate` and does not write another battle. A failed save keeps the attempt. A retry must pass the same city, rules, seed, and round; a different run is `stale-battle` and the attempt stays. On success the controller returns the same city with `commitment.recordId` set to the snapshot battle id. `beginBattle` then requires that id. Headless play that never records leaves `recordId` null and passes no id.
+
+Continue calls `pressContinue`, which writes the settled run and then the next build run onto the session before the fight scene starts the build scene. A second Continue sees that stored run.
+
+### Player commands and lifecycle operations
+
+Player commands are `placeBuilding`, `moveBuilding`, `setOutputDirection`, `upgradeBuilding`, `commitCity`, and `startRun`. An AI uses these, plus `evaluateCommand`, to change a city.
+
+Lifecycle operations are `beginBattle`, `applyBattleResult`, and `beginBuildPhase`. The fight scene and the headless sample call them after a battle exists. They still reject the wrong phase and a stale id. They do not re-check the configuration document. Recording stays in the commit controller.
 
 Ready in the scene:
 
@@ -145,6 +167,6 @@ A new action is a new member of `GameplayCommand` plus a branch in `evaluateComm
 
 ## Tests and performance
 
-`src/sim/commands.test.ts` covers every command, the rejection codes, gold and id identity after a rejection, locked and unlocked moves, rotation, doors, phases, a second settlement, two sealed configurations, two identical headless sequences, and a failed snapshot retried through the existing controller.
+`src/sim/commands.test.ts` covers every command, the rejection codes, gold and id identity after a rejection, malformed coordinates, rotation, facing, documents, and seeds, locked and unlocked moves, doors, phases, a second settlement, a stale battle id, two sealed configurations, two identical headless sequences, recording refused outside `committed`, a duplicate successful recording, and a failed snapshot retried through the existing controller. `src/game/fightContinue.test.ts` presses Continue twice.
 
 The fight loop was not edited. `npm run bench` was not run. Placement preview no longer copies a legal city on hover; it does not hash, serialize, or validate configuration.

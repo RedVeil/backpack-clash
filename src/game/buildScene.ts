@@ -67,7 +67,7 @@ export class BuildScene extends Phaser.Scene {
       this.controller.reset()
       this.failure = ''
       this.runId = crypto.randomUUID()
-      const started = executeCommand(this.run, { type: 'startRun', seed: freshRunSeed() })
+      const started = executeCommand(this.run, { type: 'startRun', seed: freshRunSeed(), runKey: this.runId })
       if (!started.ok) throw new Error(started.message)
       this.run = started.run
     } else {
@@ -275,7 +275,13 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private afterCommit(result: CommitResult) {
-    if (result.status === 'ignored') return
+    if (result.status === 'ignored' || result.status === 'duplicate') return
+    if (result.status === 'refused') {
+      this.failure = result.code === 'run-complete' ? 'The run is over.' : 'That battle cannot be recorded.'
+      this.alert = ''
+      this.refresh()
+      return
+    }
     if (result.status === 'invalid') {
       this.showOutputRejection(result.issue.buildingId, result.issue.issue === 'occupied' ? 'output-blocked' : 'output-out-of-bounds')
       return
@@ -290,7 +296,7 @@ export class BuildScene extends Phaser.Scene {
     }
     this.failure = ''
     this.labels.clear()
-    const battle = executeCommand(result.run, { type: 'beginBattle' })
+    const battle = executeCommand(result.run, { type: 'beginBattle', recordId: result.attempt.battleId })
     if (!battle.ok) {
       this.failure = battle.message
       this.refresh()

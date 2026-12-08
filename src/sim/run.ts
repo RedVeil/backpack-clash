@@ -15,11 +15,15 @@ export type CreateRunOptions = {
   config?: GameConfig
   /** Canonical `mulberry32-1:<uint32>` seed. Omitted means `DEFAULT_RUN_SEED`. */
   seed?: string
+  /** Distinguishes two runs that share a seed. Omitted means the canonical seed. */
+  runKey?: string
 }
 
 export function createRun(options?: CreateRunOptions): RunState {
   const rules = rulesFor(options?.config)
   const seed = formatSeed(parseSeedState(options?.seed ?? DEFAULT_RUN_SEED))
+  const runKey = options?.runKey ?? seed
+  if (!isRunKey(runKey)) throw new Error('Run key must be a non-empty string without control characters.')
   const cells = cellsFor('keep', rules.keepOriginX, rules.keepOriginY, 0, rules)
   const box = boundsOf(cells)
   return {
@@ -50,7 +54,9 @@ export function createRun(options?: CreateRunOptions): RunState {
     shop: catalogueShop(rules),
     rules,
     seed,
+    runKey,
     phase: 'build',
+    commitment: null,
   }
 }
 
@@ -61,7 +67,12 @@ export function beginBuildPhase(run: RunState): RunState {
     city: lockAllBuildings(run.city),
     shop: catalogueShop(run.rules),
     phase: 'build',
+    commitment: null,
   }
+}
+
+function isRunKey(value: string): boolean {
+  return value.length > 0 && value.length <= 200 && !/[\u0000-\u001f]/.test(value)
 }
 
 /**

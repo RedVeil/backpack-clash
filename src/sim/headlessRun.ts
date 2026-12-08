@@ -45,6 +45,8 @@ export function playHeadlessSample(options?: CreateRunOptions): HeadlessSample {
   run = take(run, { type: 'moveBuilding', buildingId: wallId, x: 2, y: 0, rot: 0 })
 
   run = take(run, { type: 'commitCity' })
+  const battleId = run.commitment?.id
+  if (!battleId) throw new Error('commitCity did not name the battle.')
   const enemy = createRun({ config: run.rules.config, seed: run.seed }).city
   const fight = resolveSiege(run.city, enemy, {
     replay: false,
@@ -53,7 +55,7 @@ export function playHeadlessSample(options?: CreateRunOptions): HeadlessSample {
     seed: battleSeed(run.seed, run.round),
   })
   run = take(run, { type: 'beginBattle' })
-  run = take(run, { type: 'applyBattleResult', fight })
+  run = take(run, { type: 'applyBattleResult', fight, battleId })
   run = take(run, { type: 'beginBuildPhase' })
   return { run, fight, wallId, barracksId, farmId, rejected }
 }

@@ -1,4 +1,5 @@
 import type { Facing } from '../balance'
+import { validateConfig } from '../config/validate'
 import type { GameConfig } from '../config/types'
 import { isHeadquartersKind, isMilitaryKind, requireBuilding } from './catalog'
 import { facingIssue, firstOutputIssue, outputCell } from './facing'
@@ -11,6 +12,7 @@ import {
   placeBuilding,
   setFacing,
 } from './placement'
+import { parseSeedState } from './rng'
 import { applyFightResult, beginBuildPhase, createRun, type CreateRunOptions } from './run'
 import { isShopKind } from './shop'
 import type { Cell, FightResult, PlacedBuilding, RunState } from './types'
@@ -34,6 +36,14 @@ export type RejectionCode =
   | 'output-out-of-bounds'
   | 'unknown-upgrade'
   | 'already-settled'
+  | 'invalid-coordinate'
+  | 'invalid-rotation'
+  | 'invalid-facing'
+  | 'invalid-config'
+  | 'invalid-seed'
+  | 'invalid-run-key'
+  | 'stale-battle'
+  | 'invalid-battle'
 
 export type PlaceBuildingCommand = {
   type: 'placeBuilding'
@@ -70,6 +80,8 @@ export type StartRunCommand = {
   type: 'startRun'
   config?: GameConfig
   seed?: string
+  /** Distinguishes this run from another run that uses the same seed. */
+  runKey?: string
 }
 
 export type GameplayCommand =
@@ -78,8 +90,8 @@ export type GameplayCommand =
   | SetOutputDirectionCommand
   | UpgradeBuildingCommand
   | { type: 'commitCity' }
-  | { type: 'beginBattle' }
-  | { type: 'applyBattleResult'; fight: FightResult }
+  | { type: 'beginBattle'; recordId?: string | null }
+  | { type: 'applyBattleResult'; fight: FightResult; battleId: string }
   | { type: 'beginBuildPhase' }
   | StartRunCommand
 
@@ -122,6 +134,8 @@ type Quote = {
 }
 
 export function evaluateCommand(run: RunState, command: GameplayCommand): CommandPreview {
+  const shape = parameterIssue(command)
+  if (shape) return shape
   switch (command.type) {
     case 'placeBuilding':
       return evaluatePlace(run, command)
@@ -134,14 +148,19 @@ export function evaluateCommand(run: RunState, command: GameplayCommand): Comman
     case 'commitCity':
       return evaluateCommit(run)
     case 'beginBattle':
-      return evaluateBeginBattle(run)
+      return evaluateBeginBattle(run, command.recordId ?? null)
     case 'applyBattleResult':
-      return evaluateApply(run)
+      return evaluateApply(run, command)
     case 'beginBuildPhase':
       return evaluateBeginBuild(run)
     case 'startRun':
-      return legal({})
+      return evaluateStart(command)
   }
+}
+
+/** Identity of the battle `commitCity` opens. Recording and settlement both name it. */
+export function battleCommitmentId(runKey: string, seed: string, round: number): string {
+  return JSON.stringify([runKey, seed, round])
 }
 
 /**
@@ -159,7 +178,14 @@ export function executeCommand(run: RunState, command: GameplayCommand): Command
       preview,
     }
   }
-  return { ok: true, run: applyCommand(run, command), preview }
+  try {
+    return { ok: true, run: applyCommand(run, command), preview }
+  } catch (error) {
+    if (command.type !== 'startRun') throw error
+    const failed = evaluateStart(command)
+    if (failed.legal || !failed.code || !failed.message) throw error
+    return { ok: false, run, code: failed.code, message: failed.message, preview: failed }
+  }
 }
 
 /** Catalogue price, or null when `kind` is not a shop building in these rules. */
@@ -198,13 +224,24 @@ function applyCommand(run: RunState, command: GameplayCommand): RunState {
 }
 
 function lockedCommit(run: RunState): RunState {
-  return { ...run, city: lockAllBuildings(run.city), phase: 'committed' }
+  return {
+    ...run,
+    city: lockAllBuildings(run.city),
+    phase: 'committed',
+    commitment: {
+      id: battleCommitmentId(run.runKey, run.seed, run.round),
+      round: run.round,
+      seed: run.seed,
+      recordId: null,
+    },
+  }
 }
 
 function startRun(command: StartRunCommand): RunState {
   const options: CreateRunOptions = {}
   if (command.config) options.config = command.config
   if (command.seed) options.seed = command.seed
+  if (command.runKey) options.runKey = command.runKey
   return beginBuildPhase(createRun(options))
 }
 
@@ -332,16 +369,40 @@ function evaluateCommit(run: RunState): CommandPreview {
   return rejection('output-out-of-bounds', 'The output tile is out of bounds.', quote)
 }
 
-function evaluateBeginBattle(run: RunState): CommandPreview {
+function evaluateBeginBattle(run: RunState, recordId: string | null): CommandPreview {
   if (run.over) return rejection('run-complete', 'The run is over.', {})
-  if (run.phase !== 'committed') return wrongPhase(run)
+  if (run.phase !== 'committed' || !run.commitment) return wrongPhase(run)
+  if (recordId !== run.commitment.recordId) {
+    return rejection('stale-battle', 'That recording is not the committed battle.', {})
+  }
   return legal({ goldDelta: 0 })
 }
 
-function evaluateApply(run: RunState): CommandPreview {
+function evaluateApply(run: RunState, command: { fight: FightResult; battleId: string }): CommandPreview {
   if (run.phase === 'settled') return rejection('already-settled', 'The battle result was already applied.', {})
   if (run.over) return rejection('run-complete', 'The run is over.', {})
   if (run.phase !== 'battle') return wrongPhase(run)
+  if (!run.commitment || command.battleId !== run.commitment.id || run.commitment.round !== run.round || run.commitment.seed !== run.seed) {
+    return rejection('stale-battle', 'That battle result is not the current battle.', {})
+  }
+  if (!isFightResult(command.fight)) {
+    return rejection('invalid-battle', 'The battle result is not a fight.', {})
+  }
+  return legal({})
+}
+
+function evaluateStart(command: StartRunCommand): CommandPreview {
+  if (command.config !== undefined) {
+    const issues = validateConfig(command.config)
+    const first = issues[0]
+    if (first) return rejection('invalid-config', first.message, {})
+  }
+  if (command.seed !== undefined && !isSeed(command.seed)) {
+    return rejection('invalid-seed', 'Seed must look like mulberry32-1:<uint32>.', {})
+  }
+  if (command.runKey !== undefined && !isRunKey(command.runKey)) {
+    return rejection('invalid-run-key', 'Run key must be a non-empty string without control characters.', {})
+  }
   return legal({})
 }
 
@@ -395,6 +456,64 @@ function militaryOutput(run: RunState, kind: string, cells: readonly Cell[], fac
 
 function findBuilding(run: RunState, id: string): PlacedBuilding | null {
   return run.city.buildings.find((building) => building.id === id) ?? null
+}
+
+function parameterIssue(command: GameplayCommand): CommandPreview | null {
+  if (command.type === 'placeBuilding' || command.type === 'moveBuilding') {
+    if (!isCellCoordinate(command.x) || !isCellCoordinate(command.y)) {
+      return rejection('invalid-coordinate', 'Coordinates must be integers.', {})
+    }
+  }
+  if (command.type === 'moveBuilding' || (command.type === 'placeBuilding' && command.rot !== undefined)) {
+    if (!isRotation(command.rot)) return rejection('invalid-rotation', 'Rotation must be 0, 1, 2, or 3.', {})
+  }
+  if (command.type === 'setOutputDirection' || (command.type === 'placeBuilding' && command.facing !== undefined)) {
+    if (!isFacingValue(command.facing)) return rejection('invalid-facing', 'Facing must be 0, 1, 2, or 3.', {})
+  }
+  if (command.type === 'applyBattleResult' && typeof command.battleId !== 'string') {
+    return rejection('stale-battle', 'That battle result is not the current battle.', {})
+  }
+  if (command.type === 'beginBattle' && command.recordId !== undefined && command.recordId !== null && typeof command.recordId !== 'string') {
+    return rejection('stale-battle', 'That recording is not the committed battle.', {})
+  }
+  return null
+}
+
+function isCellCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value)
+}
+
+function isRotation(value: unknown): value is 0 | 1 | 2 | 3 {
+  return value === 0 || value === 1 || value === 2 || value === 3
+}
+
+function isFacingValue(value: unknown): value is Facing {
+  return value === 0 || value === 1 || value === 2 || value === 3
+}
+
+function isRunKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 200 && !/[\u0000-\u001f]/.test(value)
+}
+
+function isSeed(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  try {
+    parseSeedState(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isFightResult(value: unknown): value is FightResult {
+  if (!value || typeof value !== 'object') return false
+  const fight = value as FightResult
+  return (
+    (fight.outcome === 'win' || fight.outcome === 'loss' || fight.outcome === 'draw') &&
+    Number.isFinite(fight.playerEndGold) &&
+    Number.isFinite(fight.loot) &&
+    Number.isFinite(fight.duration)
+  )
 }
 
 function buildClosed(run: RunState): CommandPreview | null {
