@@ -1,6 +1,6 @@
 # Combat symmetry — E00.3d
 
-Status: corrected on this branch. The two benchmark defects now draw, and the frames of those battles stay mirrored. `RULES_VERSION` is `prototype-0.2`. Snapshots already stored as `prototype-0.1` are not rewritten.
+Status: corrected on this branch. The two benchmark defects now draw, and the frames of those battles stay mirrored. A later pass on the same branch added the order diagnostics, the 100-pair side swap, and the movement audit. No further combat rule changed, and `RULES_VERSION` stays `prototype-0.2`. Snapshots already stored as `prototype-0.1` are not rewritten.
 
 Roles: design lead scoped the contract, systems design recorded the rule delta below, prototype development implemented it. Economy design was skipped because gold amounts, prices, and upkeep did not change. Playtest review is the scenario evidence in this file, not a separate reviewer.
 
@@ -43,7 +43,7 @@ Directional scans that pick the first neighbor (leaving a building, choosing a s
 These are behavior changes, not a new combat system.
 
 - A unit with a strictly shorter path still moves and strikes before a unit with a longer path. Only ties became simultaneous.
-- Two units of equal progress that want one empty tile both wait. The old rule gave it to the earlier array entry, which was the player on a mirror.
+- Two units of equal progress that want one empty tile both wait, including two units of the same side. The old rule gave it to the earlier array entry. A packed gate therefore holds its ground. An open field does not: the longest marching pause there is the three ticks a guard needs to pay for one step.
 - Two units of equal progress that want each other's tiles exchange them. Head-on rams therefore pass and can siege both keeps. They previously stuck, or the player side shoved through. Guards do not use this once they are in melee range.
 - Enemy path ties prefer west where they used to prefer east. Player path ties keep the old preference.
 - North and south doors on an even width spawn one tile differently on the enemy side. East and west doors do not.
@@ -85,15 +85,41 @@ The reference file was regenerated after this review. Checksums moved in every b
 - An asymmetric barracks-versus-barracks-farm-tower swap. The winner flips, the duration matches, and every frame is the mirror.
 - Three repeats of the barracks mirror with replay off.
 
+## Validation added before merge
+
+`RULES_VERSION` stays `prototype-0.2`. This pass did not change who wins a benchmark fight, so the behavior reference was not regenerated.
+
+`src/sim/symmetry.diagnostics.test.ts` runs one mirrored fight per mechanism, with the movement audit on:
+
+- Towers on both sides. In a 40 s fight, the two sides lose unit hp on the same ticks.
+- Two archery buildings, so an archer has more than one enemy at similar distances.
+- Two barracks and one tower, so the tower has more than one target.
+- A barracks and a tower whose intervals meet at t = 6 s. The frame at that tick stays mirrored, and both sides have spawned.
+- Two workshops, so rams contest attack slots. They do not stack.
+- One workshop. A ram crosses the midline, which is the head-on tile exchange, and a second run of the gate's first 15 s matches the first run frame for frame.
+- Line of sight. `mirroredSightMismatch` checks the sampled rays on an empty mirror and on a diagonal wall cluster. An archery fight with a wall on the lane also stays mirrored.
+
+`src/sim/symmetry.swap.test.ts` resolves every benchmark scenario in both participant orders. It also builds 100 asymmetric pairs from a fixed LCG seed (`0x3d560b`, stride 9973). Each pair has military buildings, and across the set the buildings include barracks, archery, stables, raider camps, workshops, towers, walls, farms, markets, and temples, with output facings 0 through 3. Every fight is audited. Every tenth pair, and any outcome mismatch, is compared frame by frame. The first pair repeated without replay.
+
+Result of that run: 14 benchmark swaps matched, and all 100 pairs matched, including the frame checks. No outcome, duration, keep time, spawn count, destroyed-id list, or side-relative gold disagreed. No tick failed the movement audit.
+
+## Equal-progress stalls
+
+Measured on this machine with replay, after the symmetry correction and before any further resolver change:
+
+- Open mirrored barracks, first 20 s. The longest a marching guard stood on one tile was 3 ticks (0.15 s), at (8.50, 15.50). A guard gains 0.45 tile of budget per tick, so the third tick is the first that can pay for a step. That pause is the step budget, not a rejected claim.
+- `congestion-gate`, full 75 s. A marching guard's tile at (30.50, 14.50) stays occupied for 1165 frames. The path's next tile is (31, 14), and that tile is occupied by another friendly guard. The contact line, a tile or two ahead, is already in melee and losing hp on both sides together. The column waits because the forward tile is full.
+
+Giving that contested tile to one same-side claimant was tried and reverted. It did not clear the gate (the forward tile was already occupied), and it moved keep times in `mid-rival`, `late-rival`, `destruction-line`, and `target-siege`. Opposite-side claims on one empty tile still all fail. That is the rule that stops either side being shoved through a shared gap. It is packed congestion, not a resolver that drops a free step.
+
 ## Remaining asymmetries
 
-These did not break the suite. They are not claimed to be impossible.
+These did not fail the new suite. They are not claimed to be impossible.
 
-- Equal-distance target picks (`nearestFoe`, tower `nearestEnemyUnit`) still keep the first or last unit in array order. Inside one side, that order is spawn order. Mirrored buildings spawn in the same order, and the tower mirror and the side-swap both stayed aligned. A layout whose equal-distance targets are not in mirrored array order was not constructed.
-- Line of sight uses the existing Bresenham walk. On a mirrored occupancy the visited cells are the mirror of each other, because the step decisions use absolute deltas. That was not given its own isolated test.
-- Building pulses still run player buildings first. Spawn tiles are on opposite sides, so a mirrored fight does not block one door and not the other. A unit standing on the enemy door while the mirrored unit is not on the player door would make one spawn fail. The suite's mirrored frames did not hit that.
-- `Math.hypot` ties are exact only when the coordinates are exact mirrors. A non-mirrored float coincidence can still prefer array order.
-- Cross-engine float behavior is still unverified. The reference is Node 22 / V8.
+- Equal-distance target picks (`nearestFoe` and tower `nearestEnemyUnit`) keep the last unit in array order. `dist > bestDist` does not keep the previous unit when the distance is equal, and the tower check uses `<=`. Within one side that order is spawn order, which follows that city's building order, so a side swap does not reorder a city's own units. The two-archery fight, the two-barracks tower fight, and the 100 swaps stayed aligned. A layout that put equal-distance targets out of that spawn order was not found by the generator.
+- Building pulses still run every player building before any enemy building. A unit spawns inside its own city. Player towers engage only at world x ≤ 32, and enemy towers only at world x ≥ 36, so a unit is outside the other side's tower reach on the tick it leaves the door. The shared-tick mirror at t = 6 s stayed aligned. A longer tower reach would make this order visible.
+- A unit blocking one door and not its mirror would drop one spawn. The mirrored frames and the swaps did not hit that.
+- `Math.hypot` ties are exact when the coordinates are exact mirrors. Cross-engine float behavior is still unverified. The reference is Node 22 / V8.
 
 ## Performance
 

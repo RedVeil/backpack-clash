@@ -270,6 +270,11 @@ function isLootTarget(kind: BuildingKind): boolean {
 export type ResolveOptions = {
   duration?: number
   replay?: boolean
+  /**
+   * Check movement invariants after spawns and after movement.
+   * Off unless a test asks. Bench and replay leave it unset.
+   */
+  audit?: boolean
 }
 
 type RunOptions = ResolveOptions & {
@@ -392,6 +397,27 @@ function occupant(grid: Grid, x: number, y: number): SimBuilding | null {
   return grid.buildings[mark - 1]!
 }
 
+const MOVE_BUDGET_TOLERANCE = 1e-9
+
+/** Living units stand on distinct free tiles, and a step never spends more budget than it had. */
+function assertMovementInvariants(grid: Grid, tick: number, phase: string) {
+  const seen = new Set<string>()
+  for (const unit of grid.units) {
+    if (!(unit.hp > 0)) continue
+    if (unit.moveAcc < -MOVE_BUDGET_TOLERANCE) {
+      throw new Error(`tick ${tick} ${phase}: ${unit.kind} move budget ${unit.moveAcc}`)
+    }
+    const { x, y } = tileOf(unit)
+    if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue
+    if (occupant(grid, x, y)) {
+      throw new Error(`tick ${tick} ${phase}: ${unit.kind} on a building at ${x},${y}`)
+    }
+    const key = `${x},${y}`
+    if (seen.has(key)) throw new Error(`tick ${tick} ${phase}: two living units on ${key}`)
+    seen.add(key)
+  }
+}
+
 function unitAt(grid: Grid, x: number, y: number): Unit | null {
   if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return null
   const mark = grid.unitOcc[mapIndex(x, y)]!
@@ -504,6 +530,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
   const tick = balance.fight.tick
   const duration = options.duration ?? balance.fight.duration
   const replay = options.replay ?? false
+  const audit = options.audit ?? false
   const probe = options.probe ?? null
   const started = probe ? performance.now() : 0
   const maxTicks = Math.max(0, Math.round(duration / tick))
@@ -576,6 +603,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
     }
     grid.units = grid.units.filter((unit) => unit.hp > 0)
     paintUnits(grid)
+    if (audit) assertMovementInvariants(grid, ticks, 'spawn')
 
     let dirty = false
     rebuildFields(grid, true, probe)
@@ -594,6 +622,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
     // changed the later melee check. Same-distance units now plan together.
     if (resolveUnits(grid, slots, probe)) dirty = true
     paintUnits(grid)
+    if (audit) assertMovementInvariants(grid, ticks, 'move')
     const died = killBuildings(grid, t, keepAt, probe, ticks)
     if (died) dirty = true
     if (probe && dirty && !directed) directed = digestGrid(grid)
@@ -1146,6 +1175,31 @@ function expendShot(unit: Unit): boolean {
   if (unit.cooldown > 0) return false
   unit.cooldown += unit.interval
   return true
+}
+
+/**
+ * Every ray on a mirrored battlefield blocks exactly when its mirror blocks.
+ * Used by the symmetry diagnostics. Returns the first disagreeing ray.
+ */
+export function mirroredSightMismatch(player: City, enemy: City): string | null {
+  const grid = makeGrid([...makeSimBuildings(player, 0), ...makeSimBuildings(enemy, 1)])
+  paint(grid)
+  const rays: [number, number, number, number][] = []
+  for (let ay = 0; ay < MAP_H; ay++) {
+    for (let ax = 0; ax < MAP_W; ax += 2) {
+      for (let by = 0; by < MAP_H; by += 2) {
+        for (let bx = ax; bx < MAP_W; bx += 2) rays.push([ax, ay, bx, by])
+      }
+    }
+  }
+  for (const [ax, ay, bx, by] of rays) {
+    const left = hasLineOfSight(grid, ax, ay, bx, by)
+    const right = hasLineOfSight(grid, MAP_W - 1 - ax, ay, MAP_W - 1 - bx, by)
+    if (left !== right) {
+      return `${ax},${ay}->${bx},${by} is ${left ? 'clear' : 'blocked'} and the mirror is ${right ? 'clear' : 'blocked'}`
+    }
+  }
+  return null
 }
 
 /** True if no building tiles sit between the two cells (endpoints may touch buildings). */

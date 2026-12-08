@@ -301,6 +301,8 @@ On a mirrored stalemate the cost has moved. `congestion-gate` spends 1.49 ms in 
 
 The planner groups units by remaining distance and resolves one group at a time. It does not rebuild a flow field and it does not repaint the whole occupancy map between groups. Those two choices are what keep the E00.3b and E00.3c gains.
 
+The validation pass on this branch did not change the resolver. A rerun on Tuesday, 8 December 2026 at 12:48:13 GMT+5:30 (Asia/Calcutta); 2026-12-08T07:18:13.850Z UTC took 30.02 s inside Vitest. Tick counts and flow-call counts match the table above, including `congestion-gate` and `symmetry-barracks` at 2 smash calls and `late-rival` at 319. Replay-off medians moved by a few milliseconds (`congestion-gate` 501.33 to 509.95, `symmetry-barracks` 17.61 to 17.03, `dense-defense` 160.65 to 160.28). That is the same fight measured again.
+
 ## Remaining gaps
 - One machine and one run. No CPU pinning, no isolation from other VM load.
 - No browser timing. Phaser playback cost is not measured.
