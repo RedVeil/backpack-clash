@@ -236,6 +236,6 @@ The original plan left seeds for a later slice. This slice added `mulberry32-1` 
 
 - The rival gold floor, the rival gold fraction, and the zero-cost move basis are real economy parameters that are not in the document. Moving them is a fingerprint change and needs an explicit decision.
 - Schema 1 cannot express food, synergies, levels, or a headquarters id other than `keep`. Those wait for the system that uses them, and for a schema bump.
-- Rival layouts are authored for the 30-column city. A different grid does not get a new layout.
+- Rival layouts that match the authored 30-column sizes use the historical builder, including one covered barracks door on tiers 5–9. Other grids and footprints place only legal buildings. See [INJECTION](INJECTION.md).
 - `ShopKind` is the shipped union. Adding a shop id is a catalogue change, not a numeric edit.
 - Optional rules arguments on economy, placement, and the other helpers still fall back to `shippedRules()`. The fight loop and both scenes pass rules explicitly. The list is in [INJECTION](INJECTION.md).

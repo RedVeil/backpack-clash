@@ -1,4 +1,5 @@
 import { balance } from '../balance'
+import { loadConfig } from '../config'
 import { isPlainObject } from '../snapshot/canonical'
 import type { GameConfig } from '../config/types'
 
@@ -27,9 +28,8 @@ export type LaneGeometry = {
 }
 
 /**
- * One battle or run's rules. `config` is the caller's object, not a clone.
- * A fight must not write to it. Scalars are copied so the tick loop does not
- * walk the document and does not validate it again.
+ * One battle or run's rules. `config` is a frozen copy owned by this object.
+ * Scalars are copied from that copy so the tick loop does not walk the document.
  */
 export type SimRules = {
   readonly config: GameConfig
@@ -69,12 +69,16 @@ export function laneGeometry(config: GameConfig): LaneGeometry {
   }
 }
 
-/** Copy the scalars once. Does not validate and does not clone `config`. */
+/**
+ * Validate once, deep-copy, and freeze. The caller's object is not retained.
+ * Do not call this from the tick loop. A run and a public battle entry call it once.
+ */
 export function prepareRules(config: GameConfig): SimRules {
-  const fight = config.fight
-  return {
-    config,
-    geometry: laneGeometry(config),
+  const owned = loadConfig(config).config
+  const fight = owned.fight
+  return Object.freeze({
+    config: owned,
+    geometry: Object.freeze(laneGeometry(owned)),
     tick: fight.tick,
     duration: fight.duration,
     meleeRange: fight.meleeRange,
@@ -82,20 +86,20 @@ export function prepareRules(config: GameConfig): SimRules {
     rangedEngageRange: fight.rangedEngageRange,
     smashBreakCost: fight.smashBreakCost,
     avoidBreakCost: fight.avoidBreakCost,
-    scarYield: config.scarYield,
+    scarYield: owned.scarYield,
     unitSize: fight.unitSize,
-    startGold: config.startGold,
-    stipend: config.stipend,
-    winsToEnd: config.winsToEnd,
-    lossesToEnd: config.lossesToEnd,
-    moveFeeFraction: config.shop.moveFeeFraction,
-    keepOriginX: config.keepOrigin.x,
-    keepOriginY: config.keepOrigin.y,
-  }
+    startGold: owned.startGold,
+    stipend: owned.stipend,
+    winsToEnd: owned.winsToEnd,
+    lossesToEnd: owned.lossesToEnd,
+    moveFeeFraction: owned.shop.moveFeeFraction,
+    keepOriginX: owned.keepOrigin.x,
+    keepOriginY: owned.keepOrigin.y,
+  })
 }
 
 /**
- * The live shipped table, read at this call. Not cached.
+ * The live shipped table, copied and frozen at this call. Not cached.
  * Public entry points use this when the caller omits rules.
  * Simulation internals take the `SimRules` those entry points pass in.
  */

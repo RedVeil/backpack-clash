@@ -1,15 +1,17 @@
-import { ConfigValidationError } from '../config/errors'
+import { balance } from '../balance'
 import type { GameConfig } from '../config/types'
-import { validateConfig } from '../config/validate'
 import { cellsFor, boundsOf, lockAllBuildings } from './placement'
 import { requireBuilding } from './catalog'
 import { catalogueShop } from './shop'
 import { DEFAULT_RUN_SEED, formatSeed, parseSeedState } from './rng'
-import { prepareRules, shippedRules, type SimRules } from './rules'
+import { prepareRules, type SimRules } from './rules'
 import type { FightResult, RunState } from './types'
 
 export type CreateRunOptions = {
-  /** Validated by this function. Omitted means the live shipped table, read now. */
+  /**
+   * Validated and copied by this function. Omitted means the live shipped table, read now.
+   * Later edits to the object passed here do not change the run.
+   */
   config?: GameConfig
   /** Canonical `mulberry32-1:<uint32>` seed. Omitted means `DEFAULT_RUN_SEED`. */
   seed?: string
@@ -93,8 +95,5 @@ export function settleFight(run: RunState, fight: FightResult): RunState {
 }
 
 function rulesFor(config: GameConfig | undefined): SimRules {
-  if (!config) return shippedRules()
-  const issues = validateConfig(config)
-  if (issues.length > 0) throw new ConfigValidationError(issues)
-  return prepareRules(config)
+  return prepareRules(config ?? balance)
 }

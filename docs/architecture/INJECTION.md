@@ -6,13 +6,15 @@ Parent: [CONFIG](CONFIG.md). Snapshot seed field: [SNAPSHOTS](SNAPSHOTS.md).
 
 ## What a battle receives
 
-`prepareRules(config)` copies the scalars a tick needs and keeps `config` by reference. It does not validate and it does not clone the document. `createRun({ config })` is the validation boundary for an injected document: one `validateConfig`, then `prepareRules`. Omitting `config` uses `shippedRules()`, which reads the live `balance` object at that call. A fight does not call it again.
+`prepareRules(config)` calls `loadConfig` once. That validates, deep-copies, and freezes the document. The returned `SimRules` and its `LaneGeometry` are frozen too. The caller's object is not retained. Scalars are copied from the frozen document, so a later edit of the source cannot change either the scalars or the nested building and unit definitions. `createRun` uses that same call, including when no config is passed: the live shipped table is copied at that moment. A second `createRun` after an edit of the source sees the edit. The tick loop does not validate, hash, or clone.
+
+`resolveSiege` and `observeSiege` take `options.rules`. When it is omitted they call `shippedRules()` once and pass that object into `runSiege`. `runSiege` has no default and does not read `balance`. The same is true of the tick helpers: economy, placement, facing, upgrades, the shop list, rival layout, and the flow-field step costs all receive the rules the battle already holds.
 
 `resolveSiege` and `observeSiege` take `options.rules`. When it is omitted they call `shippedRules()` once and pass that object into `runSiege`. `runSiege` has no default and does not read `balance`. The same is true of the tick helpers: economy, placement, facing, upgrades, the shop list, rival layout, and the flow-field step costs all receive the rules the battle already holds.
 
 `options.seed` is accepted and not read. Combat does not draw random numbers. Two seeds on the same cities and the same rules produce the same `FightResult`. The seed is stored so a later mechanic can consume it without changing records that already exist.
 
-A battle must not write the document. `SimRules.config` is the caller's object. Tests cover a fight that leaves the canonical JSON of that object unchanged.
+A battle must not write the document. The owned copy is frozen, so a write throws. Tests edit the source after `prepareRules` and `createRun` and check that placement, economy, combat, progression, and the snapshot fingerprint stay on the owned copy.
 
 ## Geometry
 
@@ -38,7 +40,7 @@ The commit controller derives `battleSeed(run.seed, run.round)` when an attempt 
 
 ## Game
 
-`BuildScene` and `FightScene` read `run.rules` for placement, facing, upgrades, labels, the scar percentage, the HUD, the camera, and the lane drawing. A new human run gets `freshRunSeed()`. Ready resolves with `prepareRules` on the attempt's frozen config and passes `battle.seed`. The fight ignores the seed. The snapshot row is that same config.
+`BuildScene` and `FightScene` read `run.rules` for placement, facing, upgrades, labels, the scar percentage, the HUD, the camera, and the lane drawing. A new human run gets `freshRunSeed()`. Ready builds the rival and resolves the fight with that same `run.rules` object, and the recorder stores `run.rules.config`. The fight ignores `battle.seed`. A retry keeps the attempt's copy of that document.
 
 `asGameConfig` checks that a stored body has plain `buildings`, `fight`, and `units` objects. It is not a second validation. The document was validated when the run was created.
 
@@ -59,7 +61,7 @@ These are real rules and they are not schema 1 fields. Putting them in the docum
 | `breakCost` | equal to `smashBreakCost`, unread | Kept so the fingerprint stays stable |
 | `unitSize` | unread by combat | Same |
 
-Rival layout coordinates are still the authored 30-column spots. A config with another grid uses those coordinates plus that config's costs and bounds. This slice does not generate a layout for a new grid. A layout that does not fit is skipped by the existing budget and overlap checks; it is not repositioned.
+Rival coordinates are the authored 30-column spots. When the grid, keep origin, gold, stipend, and the keep, barracks, tower, farm, and wall sizes and costs match that layout, `rivalForWins` uses the historical builder and the cities stay exact. That includes tiers 5–9, where `rival-barracks-4` has its east door covered by the next barracks. Moving that building would change the shipped fights. Any other grid or footprint uses a legal builder: the authored tile when it fits, otherwise the first row-major tile with the same rotation and facing, otherwise the building is omitted. Walls skip a blocked slot instead of jumping to a new search. Every placed building is in bounds, does not overlap, is affordable in order, and a military door is free. This is not an AI city builder.
 
 `ShopKind` is still the shipped union. `catalogueShop` reads `base === true` from the rules, then casts the ids to `ShopKind[]`. A document that adds a shop id the union does not name is outside this slice.
 
@@ -80,7 +82,7 @@ Incomplete only in the sense that a caller who forgets the optional argument on 
 
 ## Tests
 
-`src/sim/injection.test.ts` covers the generator, an explicit shipped rules object against the default path, configuration A then B then A, a 24-column grid with a 2-column gap, flow-cost isolation, placement, scars, upgrades, progression, rival gold, an invalid document, an unmodified config after a fight, snapshot fingerprint and seed on a retry that uses a second recorder, a historical null seed, and the absence of `Math.random` under `src/`.
+`src/sim/injection.test.ts` covers the generator, an explicit shipped rules object against the default path, configuration A then B then A, a 24-column grid with a 2-column gap, flow-cost isolation, placement, scars, upgrades, progression, rival gold, an invalid document, an unmodified config after a fight, a source edited after `prepareRules` and `createRun`, snapshot fingerprint and seed on a retry that uses a second recorder, a source edited while a save is waiting and again on the retry, a historical null seed, and the absence of `Math.random` under `src/`. `src/content/rivals.test.ts` checks every scripted tier against the shipped cities and against other grids and footprints.
 
 `npm test` includes the existing regression reference and the symmetry suite. Those were not retargeted.
 
@@ -92,7 +94,9 @@ Before: Tuesday, 8 December 2026 at 16:31:37 GMT+5:30 (Asia/Calcutta); `2026-12-
 
 Tick counts match. Smash, rush, loot, and siege call counts and hit counts match. Cache invalidation counts match (cold, topology, contact-mask, loot-targets, loot fallbacks, empty-mask restores). A path change would have moved those counts.
 
-Replay-off means moved in both directions. The large swings are on the already noisy long fights (`late-rival` 444.59 → 378.47, `congestion-gate` 622.77 → 497.50, `target-rush` 183.39 → 216.10). That is machine noise, not a measured cost for the extra rules object. The default path allocates one `SimRules` per battle and does not validate, hash, or clone the document inside the tick loop.
+A third capture, `BENCH_OUT=/tmp/bench-owned.md npm run bench`, was taken after `prepareRules` started sealing a copy. Tuesday, 8 December 2026 at 18:06:49 GMT+5:30 (Asia/Calcutta); `2026-12-08T12:36:49.063Z`. Same Node, CPU, and memory. Tick counts, flow call and hit counts, and cache invalidation counts still match the first two reports.
+
+Replay-off means stay noisy. The owned-copy means sit in the same band (`late-rival` 421.08, `congestion-gate` 609.34, `target-rush` 221.90). The default path now validates and deep-copies once per `resolveSiege` or `observeSiege` when the caller omits `rules`. That copy is not repeated inside the tick loop. A run created with `createRun` pays it once, and the build scene reuses that object.
 
 | Scenario | Ticks | Off mean before | Off mean after | Smash calls |
 |---|---:|---:|---:|---:|

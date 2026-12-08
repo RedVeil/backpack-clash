@@ -49,7 +49,7 @@ main.ts ──► game/ (Phaser + DOM) ──► sim/ (pure TS) ──► balanc
 Unit orders: `smash` (keep, break through), `rush` (keep, avoid buildings, falls back to smash), `hunt` (units first, then any building), `loot` (eco/loot buildings, skirt others), `siege` (any building).
 
 ## Configuration
-- E01.2b passes a `SimRules` value through the fight and the current UI. `shippedRules()` reads the live `balance` object when a public call omits rules. There is no active-config singleton. See [CONFIG](CONFIG.md) and [INJECTION](INJECTION.md).
+- E01.2b passes a `SimRules` value through the fight and the current UI. `prepareRules` and `createRun` validate once and keep a frozen copy. `shippedRules()` reads the live `balance` object when a public call omits rules. There is no active-config singleton. See [CONFIG](CONFIG.md) and [INJECTION](INJECTION.md).
 - E01.2a adds `src/config`: schema 1 validation, frozen copies, and the snapshot balance fingerprint.
 - Content (kinds, labels) and tuning (numbers) are still mixed in `balance.ts` **[read]**.
 - Unused/deprecated keys: `fight.breakCost` (deprecated alias of `smashBreakCost`), `fight.unitSize` only re-exported as unused `UNIT_SPACING` **[read]**.

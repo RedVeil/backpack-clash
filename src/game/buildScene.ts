@@ -1,7 +1,6 @@
 import Phaser from 'phaser'
 import type { BuildingKind, Facing, ShopKind } from '../balance'
 import { RIVAL_COUNT } from '../content/rivals'
-import { asGameConfig, prepareRules } from '../sim/rules'
 import { isMilitaryKind, requireBuilding } from '../sim/catalog'
 import { freshRunSeed } from './runSeed'
 import { facingIssue, facingLabel, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
@@ -242,15 +241,16 @@ export class BuildScene extends Phaser.Scene {
   private ready() {
     if (this.run.over || this.ghost) return
     hideTooltip()
-    const pending = this.controller.commit(() => gameRecorder(this.run.rules.config), {
+    const rules = this.run.rules
+    const pending = this.controller.commit(() => gameRecorder(rules.config), {
       run: this.run,
       runId: this.runId,
       origin: { type: 'human' },
-      selectOpponent: (encounter, battle) => scriptedRivalForWins(encounter, prepareRules(asGameConfig(battle.config))),
+      selectOpponent: (encounter) => scriptedRivalForWins(encounter, rules),
       resolve: (player, enemy, battle) =>
         resolveSiege(player, enemy, {
           replay: true,
-          rules: prepareRules(asGameConfig(battle.config)),
+          rules,
           seed: battle.seed,
         }),
     })

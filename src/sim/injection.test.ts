@@ -11,6 +11,7 @@ import { BattleRecorder } from '../recording/recorder'
 import { scriptedRivalForWins } from '../recording/scriptedRival'
 import { battleRecordFromFight, fingerprintBalance } from '../snapshot/index'
 import { RULES_VERSION } from '../snapshot/version'
+import { requireBuilding } from './catalog'
 import { ecoPulseGold } from './economy'
 import { mapGeometry } from './flowSearch'
 import { observeSiege, resolveSiege } from './fight'
@@ -204,8 +205,10 @@ describe('configuration injection', () => {
     enemyRun.city.buildings.push(makeBuilding('wall', 'wall-1', 20, 10))
     const soft = draft()
     soft.fight.smashBreakCost = 4
+    soft.fight.breakCost = 4
     const hard = draft()
     hard.fight.smashBreakCost = 12
+    hard.fight.breakCost = 12
     const rulesA = prepareRules(soft)
     const rulesB = prepareRules(hard)
     const first = smashChecksum(rulesA, player, enemyRun.city)
@@ -284,6 +287,83 @@ describe('configuration injection', () => {
     expect(run.city.gold).toBe(shippedRules().startGold)
     expect(run.seed).toBe(DEFAULT_RUN_SEED)
     expect(run.rules.geometry.laneW).toBe(68)
+  })
+
+  it('owns a frozen configuration after the source is edited', () => {
+    const body = draft()
+    const prepared = prepareRules(body)
+    const run = createRun({ config: body, seed: formatSeed(4) })
+    expect(run.rules.config).not.toBe(body)
+    expect(prepared.config).not.toBe(body)
+    expect(Object.isFrozen(run.rules)).toBe(true)
+    expect(Object.isFrozen(run.rules.geometry)).toBe(true)
+    expect(Object.isFrozen(run.rules.config.units.guard)).toBe(true)
+    expect(() => {
+      ;(run.rules as { stipend: number }).stipend = 1
+    }).toThrow(TypeError)
+    expect(() => {
+      ;(run.rules.geometry as { grid: number }).grid = 1
+    }).toThrow(TypeError)
+    expect(run.rules.stipend).toBe(run.rules.config.stipend)
+    expect(run.rules.smashBreakCost).toBe(run.rules.config.fight.smashBreakCost)
+    expect(requireBuilding(run.rules, 'barracks').hp).toBe(run.rules.config.buildings.barracks?.hp)
+
+    const placed = placeBuilding(run.city, 'farm', 0, 20, 0, 0, run.rules)
+    expect(placed.ok).toBe(true)
+    if (!placed.ok) return
+    const farm = placed.city.buildings.find((building) => building.kind === 'farm')
+    expect(farm).toBeTruthy()
+    if (!farm) return
+    const pulse = ecoPulseGold(farm, run.rules)
+    const player = barracksCity(run.rules)
+    const enemy = barracksCity(run.rules)
+    const fight = resolveSiege(player, enemy, { duration: 8, replay: true, rules: run.rules, seed: formatSeed(4) })
+    const settled = settleFight({ ...run, city: placed.city }, winResult(placed.city.gold, 5, [farm.id]))
+    const fingerprint = fingerprintBalance(run.rules.config)
+
+    body.stipend = 99
+    body.scarYield = 0.1
+    body.winsToEnd = 1
+    body.units.guard.hp = 1
+    body.buildings.farm.cost = 1
+    body.buildings.farm.goldPulse = 1
+
+    expect(prepared.stipend).toBe(12)
+    expect(prepared.config.units.guard?.hp).toBe(run.rules.config.units.guard?.hp)
+    expect(requireBuilding(run.rules, 'farm').cost).toBe(18)
+    expect(requireBuilding(run.rules, 'farm').goldPulse).toBe(6)
+    expect(ecoPulseGold(farm, run.rules)).toBe(pulse)
+    const placedAgain = placeBuilding(run.city, 'farm', 0, 20, 0, 0, run.rules)
+    expect(placedAgain).toEqual(placed)
+    const fightAgain = resolveSiege(player, enemy, { duration: 8, replay: true, rules: run.rules, seed: formatSeed(4) })
+    expect(replayDigest(fightAgain.frames)).toEqual(replayDigest(fight.frames))
+    const settledAgain = settleFight({ ...run, city: placed.city }, winResult(placed.city.gold, 5, [farm.id]))
+    expect(settledAgain.city.gold).toBe(settled.city.gold)
+    expect(settledAgain.endReason).toBe(settled.endReason)
+    expect(fingerprintBalance(run.rules.config)).toBe(fingerprint)
+
+    const fresh = createRun({ config: body })
+    expect(fresh.rules.stipend).toBe(99)
+    expect(fresh.rules.config.units.guard?.hp).toBe(1)
+    expect(requireBuilding(fresh.rules, 'farm').cost).toBe(1)
+    expect(fresh.city.gold).toBe(body.startGold)
+    expect(fresh.rules).not.toBe(run.rules)
+  })
+
+  it('copies the shipped table when a run omits a configuration', () => {
+    const run = createRun()
+    const stipend = run.rules.stipend
+    expect(run.rules.config).not.toBe(balance)
+    expect(Object.isFrozen(run.rules.config)).toBe(true)
+    const table = balance as { stipend: number }
+    table.stipend = 4
+    try {
+      expect(run.rules.stipend).toBe(stipend)
+      expect(run.rules.config.stipend).toBe(stipend)
+      expect(createRun().rules.stipend).toBe(4)
+    } finally {
+      table.stipend = stipend
+    }
   })
 
   it('does not write the configuration while a battle runs', () => {
@@ -392,6 +472,129 @@ describe('snapshot configuration and seed', () => {
     expect(storedConfig.stipend).toBe(7)
     expect(storedConfig.units.guard?.hp).toBe(11)
     expect(fingerprintBalance(later)).not.toBe(seenFingerprint)
+  })
+
+  it('ignores configuration edits during a waiting save and during the retry', async () => {
+    const body = draft()
+    body.units.guard.hp = 30
+    const run = createRun({ config: body, seed: formatSeed(6) })
+    const fingerprint = fingerprintBalance(run.rules.config)
+    const player = barracksCity(run.rules)
+    const enemy = barracksCity(run.rules)
+    const before = resolveSiege(player, enemy, { duration: 6, replay: true, rules: run.rules, seed: formatSeed(6) })
+    const database = createMemoryDatabase()
+    const fault: PersistFault = { failNext: false }
+    const library = openMemoryLibrary(database, { persistFault: fault })
+    let release: (() => void) | null = null
+    const writeSnapshot = library.commitSnapshot.bind(library)
+    let held = false
+    library.commitSnapshot = async (content, occurrence, config) => {
+      if (!held) {
+        held = true
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+      }
+      return writeSnapshot(content, occurrence, config)
+    }
+    const recorder = new BattleRecorder(library, clock(), {
+      appVersion: APP_VERSION,
+      rulesVersion: RULES_VERSION,
+      balanceConfig: run.rules.config,
+    })
+    let seenFingerprint = ''
+    const pending = recorder.record({
+      attempt: null,
+      player: {
+        city: player,
+        round: run.round,
+        wins: run.wins,
+        losses: run.losses,
+        origin: { type: 'human' },
+        runId: 'run-hold',
+      },
+      seed: battleSeed(run.seed, run.round),
+      selectOpponent: (battle) => {
+        seenFingerprint = fingerprintBalance(battle.config)
+        fault.failNext = true
+        return scriptedRivalForWins({ round: battle.round, wins: battle.wins }, run.rules)
+      },
+      resolve: () => {
+        throw new Error('The opponent write failed before the fight.')
+      },
+    })
+    if (!release) throw new Error('The snapshot write did not wait.')
+    const resume = release as () => void
+    body.units.guard.hp = 1
+    body.stipend = 1
+    expect(() => {
+      ;(run.rules.config as { stipend: number }).stipend = 2
+    }).toThrow(TypeError)
+    const during = resolveSiege(player, enemy, { duration: 6, replay: true, rules: run.rules, seed: formatSeed(6) })
+    expect(replayDigest(during.frames)).toEqual(replayDigest(before.frames))
+    resume()
+    const failed = await pending
+    expect(failed.ok).toBe(false)
+    if (failed.ok || !failed.attempt) return
+    expect(seenFingerprint).toBe(fingerprint)
+    expect(failed.attempt.balanceFingerprint).toBe(fingerprint)
+    expect(failed.attempt.playerContent.balanceFingerprint).toBe(fingerprint)
+
+    body.units.guard.hp = 99
+    body.stipend = 70
+    const replacement = draft()
+    replacement.stipend = 50
+    replacement.units.guard.hp = 4
+    const retryRecorder = new BattleRecorder(library, clock(), {
+      appVersion: APP_VERSION,
+      rulesVersion: RULES_VERSION,
+      balanceConfig: replacement,
+    })
+    let retryFingerprint = ''
+    const done = await retryRecorder.record({
+      attempt: failed.attempt,
+      player: {
+        city: createRun().city,
+        round: 1,
+        wins: 0,
+        losses: 0,
+        origin: { type: 'human' },
+        runId: 'other-run',
+      },
+      seed: battleSeed(formatSeed(99), 1),
+      selectOpponent: () => {
+        throw new Error('The opponent was already selected.')
+      },
+      resolve: (left, right, battle) => {
+        retryFingerprint = fingerprintBalance(battle.config)
+        const fought = resolveSiege(left, right, { duration: 6, replay: true, rules: run.rules, seed: battle.seed })
+        const fromRecord = resolveSiege(left, right, {
+          duration: 6,
+          replay: true,
+          rules: prepareRules(asGameConfig(battle.config)),
+          seed: battle.seed,
+        })
+        expect(replayDigest(fought.frames)).toEqual(replayDigest(fromRecord.frames))
+        const fromEdited = resolveSiege(left, right, {
+          duration: 6,
+          replay: true,
+          rules: prepareRules(body),
+          seed: battle.seed,
+        })
+        expect(replayDigest(fromEdited.frames).digest).not.toBe(replayDigest(fought.frames).digest)
+        return fought
+      },
+    })
+    expect(done.ok).toBe(true)
+    if (!done.ok) return
+    expect(retryFingerprint).toBe(fingerprint)
+    expect(done.attempt.balanceFingerprint).toBe(fingerprint)
+    const stored = await library.getBalance(fingerprint)
+    const storedConfig = asGameConfig(stored?.config)
+    expect(storedConfig.units.guard?.hp).toBe(30)
+    expect(storedConfig.stipend).toBe(12)
+    expect(createRun({ config: body }).rules.config.units.guard?.hp).toBe(99)
+    expect(settleFight(run, winResult(10, 0)).city.gold).toBe(10 + run.rules.stipend)
   })
 
   it('accepts a historical null seed and a versioned seed, and rejects an empty one', () => {
