@@ -50,8 +50,9 @@ Unit orders: `smash` (keep, break through), `rush` (keep, avoid buildings, falls
 
 ## Configuration
 - One mutable module singleton; every module imports it. Tests mutate it in place (`withBarracksBatch`) **[read]**.
-- No schema, validation, version id or hash. Content (kinds, labels) and tuning (numbers) are mixed **[read]**.
-- Unused/deprecated keys: `fight.breakCost` (deprecated), `fight.unitSize` only re-exported as unused `UNIT_SPACING` **[read]**.
+- E01.2a adds `src/config`: schema 1 validation, frozen copies, and the snapshot balance fingerprint. The global `balance` object and the simulation call sites are unchanged. See [CONFIG](CONFIG.md).
+- Content (kinds, labels) and tuning (numbers) are still mixed in `balance.ts` **[read]**.
+- Unused/deprecated keys: `fight.breakCost` (deprecated alias of `smashBreakCost`), `fight.unitSize` only re-exported as unused `UNIT_SPACING` **[read]**.
 
 ## Rules that live only in the UI [read]
 These bypass any future AI that calls `sim/` directly:
