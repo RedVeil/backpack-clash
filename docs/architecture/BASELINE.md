@@ -68,7 +68,7 @@ Classification: **Reuse** = fits as is; **Extend** = keep and add; **Replace** =
 
 ## 4. Defects and divergences (verified)
 1. **Side asymmetry** in unit combat (§2). Biases every AI/tournament metric. E00.3d later corrected it; this row is the pre-fix audit. The correction is in [SYMMETRY](SYMMETRY.md).
-2. **Rules only in UI** (keep immovable, valid output, commit sequence): AI calling `sim/` could bypass them [read].
+2. **Rules only in UI** (keep immovable, valid output, commit sequence): AI calling `sim/` could bypass them [read]. E01.3 put those checks on the shared command layer ([COMMANDS](COMMANDS.md)). The raw placement functions still omit them.
 3. **Performance**: ≈2 ms per tick, dominated by recomputing 8 flow fields each tick [run, pre-E00.3b]. That is ≈1 800 fights per core-hour [assume, extrapolated]. E00.3b caches unchanged fields. E00.3c speeds the Dijkstra runs that remain. The measured effect of both is in [BENCHMARK](BENCHMARK.md). This row is the pre-cache audit.
 4. **Global mutable config**: two configs cannot run in one process; tests mutate shared state [read].
 5. Keep death time is float `ticks × tick` (e.g. `60.400000000000006`) [run]; store tick indices in records.

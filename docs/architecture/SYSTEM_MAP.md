@@ -56,11 +56,13 @@ Unit orders: `smash` (keep, break through), `rush` (keep, avoid buildings, falls
 - `mulberry32-1` seeds a run and each battle. Combat does not draw from the seed. New records store it. Historical records keep `null`.
 
 ## Rules that live only in the UI [read]
-These bypass any future AI that calls `sim/` directly:
+E01.3 moved the keep, military-output, and commit checks into `src/sim/commands.ts`. The build scene calls that layer. The list below is the E00.2 audit. The current contract is [COMMANDS](COMMANDS.md).
+
+These bypass any future AI that calls the raw `sim/` functions instead of `executeCommand`:
 - Keep cannot be selected/moved (`BuildScene.onDown`); `moveBuilding` itself accepts the keep.
 - Military output must be free/in bounds to place or Ready (`facingIssue` checks in `BuildScene`); `placeBuilding` does not check.
 - Commit sequence (lock → pick rival → resolve) is inside `BuildScene.ready()`.
-- "Buff connection" highlight (`linkFamily`) has no simulation effect.
+- "Buff connection" highlight (`linkFamily`) has no simulation effect. The highlight is still presentation only.
 
 ## Tests (28 at E00.2, all in `src/sim/*.test.ts`)
 Covered: placement purchase/overlap, rotation spawn preservation, shop catalogue, scar yield, settlement arithmetic, spawn/upkeep/batch/blocked output, unit engagement, wall pathing, intent traces, mirroring, rival existence. Not covered at E00.2: determinism, side symmetry, draw/timeout settlement, run caps, move fees, UI rules above, rival layout validity (overlaps), runtime budget. No UI or browser tests.

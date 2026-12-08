@@ -1,10 +1,11 @@
 import { FACE_DELTA, type BuildingKind, type Facing } from '../balance'
+import { isMilitaryKind } from './catalog'
 import type { Cell, City, PlacedBuilding } from './types'
 import { buildingAt, footprint, inBoundsCells } from './placement'
 import type { SimRules } from './rules'
 
 /** Pick the outward cell in `facing` from the building's front-most edge. */
-export function outputCell(building: Pick<PlacedBuilding, 'cells' | 'facing'>): Cell | null {
+export function outputCell(building: { cells: readonly Cell[]; facing: Facing }): Cell | null {
   const { dx, dy } = FACE_DELTA[building.facing]
   const candidates: Cell[] = []
   const owned = new Set(building.cells.map((cell) => `${cell.x},${cell.y}`))
@@ -52,6 +53,22 @@ export function facingIssue(
   if (!probe) return 'bounds'
   if (!inBoundsCells([probe], rules)) return 'bounds'
   if (buildingAt(city.buildings, probe.x, probe.y)) return 'occupied'
+  return null
+}
+
+export type OutputIssue = {
+  buildingId: string
+  kind: BuildingKind
+  issue: FacingIssue
+}
+
+/** First military building whose output tile is blocked or out of bounds. */
+export function firstOutputIssue(city: City, rules: SimRules): OutputIssue | null {
+  for (const building of city.buildings) {
+    if (!isMilitaryKind(rules, building.kind)) continue
+    const issue = facingIssue(city, building, building.facing, rules)
+    if (issue) return { buildingId: building.id, kind: building.kind, issue }
+  }
   return null
 }
 

@@ -6,6 +6,8 @@ import { createMemoryDatabase, openIndexedDbLibrary, openMemoryLibrary, serializ
 import type { PersistFault, SnapshotLibrary } from '../persistence/types'
 import { resolveSiege } from '../sim/fight'
 import { lockAllBuildings, makeBuilding } from '../sim/placement'
+import { executeCommand } from '../sim/commands'
+import { battleCommitmentId } from '../sim/commands'
 import { createRun } from '../sim/run'
 import type { City, FightOutcome, FightResult, RunState } from '../sim/types'
 import { SnapshotStorageError } from '../snapshot/errors'
@@ -71,12 +73,30 @@ function blockedRun(): RunState {
   const barracks = makeBuilding('barracks', 'barracks-1', 0, 0, 0, { facing: 2 })
   return {
     ...run,
+    phase: 'committed',
+    commitment: {
+      id: battleCommitmentId(run.runKey, run.seed, run.round),
+      round: run.round,
+      seed: run.seed,
+      recordId: null,
+    },
     city: {
       ...run.city,
       nextId: 3,
       buildings: [...run.city.buildings, barracks],
     },
   }
+}
+
+let recordingTicket = 0
+
+function ensureCommitted(run: RunState): RunState {
+  if (run.phase === 'committed' && run.commitment) return run
+  recordingTicket += 1
+  const keyed = { ...run, runKey: `${run.runKey}#${recordingTicket}` }
+  const result = executeCommand(keyed, { type: 'commitCity' })
+  if (!result.ok) throw new Error(`${result.code}: ${result.message}`)
+  return result.run
 }
 
 function harness(library: SnapshotLibrary, fault?: PersistFault) {
@@ -108,7 +128,7 @@ async function commit(
   } = {},
 ): Promise<CommitResult> {
   return controller.commit(async () => recorder, {
-    run,
+    run: ensureCommitted(run),
     runId: input.runId ?? 'run-1',
     origin: input.origin ?? { type: 'human' },
     selectOpponent: input.selectOpponent ?? ((encounter) => scriptedRivalForWins(encounter)),
@@ -533,6 +553,8 @@ describe('battle recording', () => {
     } as IDBFactory
     const controller = createCommitController()
     const clock = testClock()
+    const opened = executeCommand(createRun(), { type: 'commitCity' })
+    if (!opened.ok) throw new Error(opened.message)
     const failed = await controller.commit(
       () =>
         openIndexedDbLibrary({ factory, name }).then(
@@ -544,7 +566,7 @@ describe('battle recording', () => {
             }),
         ),
       {
-        run: createRun(),
+        run: opened.run,
         runId: 'run-open',
         origin: { type: 'human' },
         selectOpponent: (encounter) => scriptedRivalForWins(encounter),

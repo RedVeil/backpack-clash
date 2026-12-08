@@ -32,6 +32,26 @@ export type ShopState = {
 
 export type RunEnd = 'win-cap' | 'loss-cap'
 
+/**
+ * Where a run is in the round.
+ * `build` accepts city edits. `committed` is locked for recording.
+ * `battle` is waiting for one settlement. `settled` has applied that result
+ * and is waiting for the next build phase. `over` is separate: a finished
+ * run can sit in `build` with edits refused.
+ */
+export type GameplayPhase = 'build' | 'committed' | 'battle' | 'settled'
+
+/**
+ * One committed round. `id` is determined by the run key, seed, and round.
+ * `recordId` is the snapshot battle id, and it stays null until that recording succeeds.
+ */
+export type BattleCommitment = {
+  id: string
+  round: number
+  seed: string
+  recordId: string | null
+}
+
 export type RunState = {
   city: City
   wins: number
@@ -44,6 +64,11 @@ export type RunState = {
   rules: SimRules
   /** Canonical RNG seed. Battle seeds are derived from it. Combat does not draw it yet. */
   seed: string
+  /** Distinguishes runs that share a seed. The scene passes its run id. */
+  runKey: string
+  phase: GameplayPhase
+  /** Set by `commitCity`. Cleared when the next build phase opens. */
+  commitment: BattleCommitment | null
 }
 
 export type UnitMark = {
