@@ -1,7 +1,10 @@
 import Phaser from 'phaser'
+import { installGameExplorer } from './explorer/gameEntry'
 import { BuildScene } from './game/buildScene'
 import { FightScene } from './game/fightScene'
 import './style.css'
+
+installGameExplorer()
 
 new Phaser.Game({
   type: Phaser.AUTO,
