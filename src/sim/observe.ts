@@ -13,12 +13,31 @@ export const PATH_SAMPLE_TICKS: readonly number[] = [0, 80, 400]
 /** Living units stored in full on each sample. The checksum still covers every unit. */
 export const MARKS_PER_SIDE = 8
 
+/**
+ * Why a stored field could not be reused.
+ * `cold` is the first build. `topology` is occupancy, goals, or traversal cost.
+ * `contact-mask` is smash-only and means the blocked tiles changed.
+ * `loot-targets` means loot stopped using its own goals and followed smash.
+ */
+export type InvalidationReason = 'cold' | 'topology' | 'contact-mask' | 'loot-targets'
+
+export const INVALIDATION_REASONS: readonly InvalidationReason[] = [
+  'cold',
+  'topology',
+  'contact-mask',
+  'loot-targets',
+]
+
 export type FlowTiming = {
+  /** Dijkstra builds. A cache hit is not a call. */
   calls: number
   ms: number
+  hits: number
+  misses: number
 }
 
 export type FlowKindTiming = FlowTiming & {
+  invalidations: Record<InvalidationReason, number>
   sides: [FlowTiming, FlowTiming]
 }
 
@@ -33,6 +52,16 @@ export type FightMeter = {
   /** Tick-loop assignAttackSlots only. Replay snapshots are not included. */
   attackSlotsMs: number
   attackSlotsCalls: number
+  /** Revision checks, contact-mask fills, and mask compares. Excludes Dijkstra. */
+  cacheCheckMs: number
+  invalidations: Record<InvalidationReason, number>
+  /** Times loot was pointed at the current smash field instead of running Dijkstra. */
+  lootFallbackSyncs: number
+  lootFallbackSides: [number, number]
+  /** Contact mask returned to empty and the unblocked smash field was restored. */
+  emptyMaskRestores: number
+  /** Occupancy generations for this battle, including the opening paint. */
+  topologyRevision: number
 }
 
 export type BuildingDeath = {
@@ -94,12 +123,16 @@ export type Probe = {
   observation: FightObservation
 }
 
+function emptyReasons(): Record<InvalidationReason, number> {
+  return { cold: 0, topology: 0, 'contact-mask': 0, 'loot-targets': 0 }
+}
+
 function emptyTiming(): FlowTiming {
-  return { calls: 0, ms: 0 }
+  return { calls: 0, ms: 0, hits: 0, misses: 0 }
 }
 
 function emptyKindTiming(): FlowKindTiming {
-  return { calls: 0, ms: 0, sides: [emptyTiming(), emptyTiming()] }
+  return { calls: 0, ms: 0, hits: 0, misses: 0, invalidations: emptyReasons(), sides: [emptyTiming(), emptyTiming()] }
 }
 
 export function emptyMeter(): FightMeter {
@@ -116,6 +149,12 @@ export function emptyMeter(): FightMeter {
     targetingCalls: 0,
     attackSlotsMs: 0,
     attackSlotsCalls: 0,
+    cacheCheckMs: 0,
+    invalidations: emptyReasons(),
+    lootFallbackSyncs: 0,
+    lootFallbackSides: [0, 0],
+    emptyMaskRestores: 0,
+    topologyRevision: 0,
   }
 }
 
@@ -130,13 +169,37 @@ export function createProbe(): Probe {
   }
 }
 
-export function noteFlow(meter: FightMeter, kind: FlowKind, side: 0 | 1, ms: number) {
+export function noteFlow(
+  meter: FightMeter,
+  kind: FlowKind,
+  side: 0 | 1,
+  ms: number,
+  reason: InvalidationReason,
+) {
   const row = meter.flow[kind]
   row.calls += 1
   row.ms += ms
+  row.misses += 1
+  row.invalidations[reason] += 1
   const sideRow = row.sides[side]
   sideRow.calls += 1
   sideRow.ms += ms
+  sideRow.misses += 1
+  meter.invalidations[reason] += 1
+}
+
+export function noteFlowHit(meter: FightMeter, kind: FlowKind, side: 0 | 1) {
+  const row = meter.flow[kind]
+  row.hits += 1
+  row.sides[side].hits += 1
+}
+
+/** Loot followed smash without a Dijkstra build. */
+export function noteLootFallback(meter: FightMeter, side: 0 | 1, reason: InvalidationReason) {
+  meter.lootFallbackSyncs += 1
+  meter.lootFallbackSides[side] += 1
+  meter.flow.loot.invalidations[reason] += 1
+  meter.invalidations[reason] += 1
 }
 
 /** FNV-1a over the 32-bit two's-complement bits of `value`. */

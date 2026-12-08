@@ -69,7 +69,7 @@ Classification: **Reuse** = fits as is; **Extend** = keep and add; **Replace** =
 ## 4. Defects and divergences (verified)
 1. **Side asymmetry** in unit combat (§2). Biases every AI/tournament metric. Fix changes battle outcomes, so it needs owner approval.
 2. **Rules only in UI** (keep immovable, valid output, commit sequence): AI calling `sim/` could bypass them [read].
-3. **Performance**: ≈2 ms per tick, dominated by recomputing 8 flow fields each tick [run]. That is ≈1 800 fights per core-hour [assume, extrapolated].
+3. **Performance**: ≈2 ms per tick, dominated by recomputing 8 flow fields each tick [run, pre-E00.3b]. That is ≈1 800 fights per core-hour [assume, extrapolated]. E00.3b caches unchanged fields; the measured effect is in [BENCHMARK](BENCHMARK.md). This row is the pre-cache audit.
 4. **Global mutable config**: two configs cannot run in one process; tests mutate shared state [read].
 5. Keep death time is float `ticks × tick` (e.g. `60.400000000000006`) [run]; store tick indices in records.
 6. Cross-engine determinism is unverified: `Math.hypot` is not guaranteed identically rounded across JS engines [assume].
