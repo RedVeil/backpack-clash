@@ -41,9 +41,9 @@ main.ts ──► game/ (Phaser + DOM) ──► sim/ (pure TS) ──► balanc
 
 ## Fight simulation (per 0.05 s tick) [read]
 1. Buildings in array order (player first, then enemy): cooldowns; towers hit nearest enemy unit in range (no LOS, limited to `towerNeutralReach` 2 tiles past own border); eco buildings add gold; military pays upkeep from fight gold and spawns at the facing output tile (batch remainder queued; blocked tile = no spend).
-2. Remove dead units; rebuild all flow fields (smash/rush/loot/siege × 2 sides = 8 Dijkstra passes over 2 040 cells, with contact blocking).
+2. Remove dead units. Reuse per-battle flow fields (E00.3b). Rush, siege, and loot-with-goals rebuild only when a topology revision changes. That revision increments when building occupancy is repainted, which is the opening and each tick that destroys one or more buildings. Smash also rebuilds when its contact mask changes. The mask is filled from the smash field already stored, then compared to the mask that built it. An empty mask reuses the unblocked field. A side with no loot goals aliases smash instead of keeping its own arrays. There is no shared cache between battles.
 3. Assign building-attack perimeter slots; units sorted by flow distance act sequentially: engage foe (Euclidean aggro, Bresenham LOS blocked by any building) else step/strike via flow field.
-4. Kill buildings; if any died, rebuild 8 fields again. Record frame if `replay`.
+4. Kill buildings. If any died, repaint occupancy once and rebuild fields whose inputs changed, without contact blocking. Loot with no remaining goals aliases that smash field instead of copying it. Record frame if `replay`.
 5. End: any keep dead (`keeps`), nothing left that can act (`armies-gone`), or tick cap (`timeout`). `judge`: earlier keep death loses; same tick or no keep death = `draw`.
 
 Unit orders: `smash` (keep, break through), `rush` (keep, avoid buildings, falls back to smash), `hunt` (units first, then any building), `loot` (eco/loot buildings, skirt others), `siege` (any building).
@@ -64,3 +64,5 @@ These bypass any future AI that calls `sim/` directly:
 Covered: placement purchase/overlap, rotation spawn preservation, shop catalogue, scar yield, settlement arithmetic, spawn/upkeep/batch/blocked output, unit engagement, wall pathing, intent traces, mirroring, rival existence. Not covered at E00.2: determinism, side symmetry, draw/timeout settlement, run caps, move fees, UI rules above, rival layout validity (overlaps), runtime budget. No UI or browser tests.
 
 E00.3a adds opt-in observation inside `resolveSiege` (`observeSiege`). Clocks run only when a probe is passed. The public `resolveSiege` result is unchanged. New modules: `sim/observe.ts` (meter and digests), `sim/bench/` (scenarios and the benchmark runner), `sim/regression/` (reference record). `npm test` compares battles to `src/sim/regression/reference.ts`. `npm run bench` writes timings to `bench-report.md` and is skipped by `npm test`. See [BENCHMARK](BENCHMARK.md).
+
+E00.3b keeps that reference and skips Dijkstra when the inputs above are unchanged. The meter now counts computations, cache hits, invalidation reasons (`cold`, `topology`, `contact-mask`, `loot-targets`), and time spent checking revisions and contact masks. `src/sim/flowCache.test.ts` covers those cases. The cache lives on the fight grid. A future terrain or traversal-cost edit should bump the same topology revision rather than hashing the map.

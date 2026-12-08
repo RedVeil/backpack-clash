@@ -49,9 +49,12 @@ import {
   fnv32,
   hashText,
   noteFlow,
+  noteFlowHit,
+  noteLootFallback,
   type FightObservation,
   type FlowDigest,
   type FlowKind,
+  type InvalidationReason,
   type Probe,
   type TickSample,
   type UnitMarkSample,
@@ -107,6 +110,50 @@ type FlowSet = {
   aroundY: [Int16Array, Int16Array]
 }
 
+type StaticSlot = {
+  /** Topology revision this field was built for. -1 until the first build. */
+  rev: number
+}
+
+type SmashSlot = StaticSlot & {
+  /** True when the stored field was built with at least one blocked tile. */
+  contactBlocked: boolean
+  /** Mask used for the stored field. Zeros when the field is unblocked. */
+  mask: Uint8Array
+  /** Topology revision of the saved unblocked field. -1 when the live field is that field. */
+  cleanRev: number
+  cleanDist: Int32Array
+  cleanNextX: Int16Array
+  cleanNextY: Int16Array
+  cleanAroundX: Int16Array
+  cleanAroundY: Int16Array
+}
+
+type LootSlot = StaticSlot & {
+  /** True when this side's loot arrays alias smash, because no loot goals remain. */
+  fallback: boolean
+  ownedDist: Int32Array
+  ownedNextX: Int16Array
+  ownedNextY: Int16Array
+  ownedAroundX: Int16Array
+  ownedAroundY: Int16Array
+}
+
+/**
+ * Per-battle field cache. Not shared across fights.
+ * `topologyRev` advances when occupancy is repainted. Goal sets and traversal
+ * costs are derived from that occupancy, so they do not need their own hash.
+ * A future terrain or cost edit should bump the same revision.
+ */
+type FlowCache = {
+  topologyRev: number
+  maskScratch: [Uint8Array, Uint8Array]
+  smash: [SmashSlot, SmashSlot]
+  rush: [StaticSlot, StaticSlot]
+  siege: [StaticSlot, StaticSlot]
+  loot: [LootSlot, LootSlot]
+}
+
 type Grid = {
   buildings: SimBuilding[]
   occ: Uint16Array
@@ -117,6 +164,7 @@ type Grid = {
   rush: FlowSet
   loot: FlowSet
   siege: FlowSet
+  cache: FlowCache
 }
 
 const INF = 1_000_000_000
@@ -128,6 +176,59 @@ function makeFlowSet(cells: number): FlowSet {
     dist: [new Int32Array(cells), new Int32Array(cells)],
     aroundX: [new Int16Array(cells).fill(-1), new Int16Array(cells).fill(-1)],
     aroundY: [new Int16Array(cells).fill(-1), new Int16Array(cells).fill(-1)],
+  }
+}
+
+function makeSmashSlot(cells: number): SmashSlot {
+  return {
+    rev: -1,
+    contactBlocked: false,
+    mask: new Uint8Array(cells),
+    cleanRev: -1,
+    cleanDist: new Int32Array(cells),
+    cleanNextX: new Int16Array(cells),
+    cleanNextY: new Int16Array(cells),
+    cleanAroundX: new Int16Array(cells),
+    cleanAroundY: new Int16Array(cells),
+  }
+}
+
+function makeLootSlot(loot: FlowSet, side: 0 | 1): LootSlot {
+  return {
+    rev: -1,
+    fallback: false,
+    ownedDist: loot.dist[side],
+    ownedNextX: loot.nextX[side],
+    ownedNextY: loot.nextY[side],
+    ownedAroundX: loot.aroundX[side],
+    ownedAroundY: loot.aroundY[side],
+  }
+}
+
+function makeFlowCache(cells: number, loot: FlowSet): FlowCache {
+  return {
+    topologyRev: 0,
+    maskScratch: [new Uint8Array(cells), new Uint8Array(cells)],
+    smash: [makeSmashSlot(cells), makeSmashSlot(cells)],
+    rush: [{ rev: -1 }, { rev: -1 }],
+    siege: [{ rev: -1 }, { rev: -1 }],
+    loot: [makeLootSlot(loot, 0), makeLootSlot(loot, 1)],
+  }
+}
+
+function makeGrid(buildings: SimBuilding[]): Grid {
+  const cells = MAP_W * MAP_H
+  const loot = makeFlowSet(cells)
+  return {
+    buildings,
+    occ: new Uint16Array(cells),
+    unitOcc: new Uint16Array(cells),
+    units: [],
+    smash: makeFlowSet(cells),
+    rush: makeFlowSet(cells),
+    loot,
+    siege: makeFlowSet(cells),
+    cache: makeFlowCache(cells, loot),
   }
 }
 
@@ -230,6 +331,8 @@ function paint(grid: Grid) {
       grid.occ[mapIndex(cell.x, cell.y)] = index + 1
     }
   })
+  // Occupancy is the topology input: goals and step costs are read from it.
+  grid.cache.topologyRev += 1
 }
 
 function paintUnits(grid: Grid) {
@@ -364,17 +467,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
   const probe = options.probe ?? null
   const started = probe ? performance.now() : 0
   const maxTicks = Math.max(0, Math.round(duration / tick))
-  const cells = MAP_W * MAP_H
-  const grid: Grid = {
-    buildings: [...makeSimBuildings(player, 0), ...makeSimBuildings(enemy, 1)],
-    occ: new Uint16Array(cells),
-    unitOcc: new Uint16Array(cells),
-    units: [],
-    smash: makeFlowSet(cells),
-    rush: makeFlowSet(cells),
-    loot: makeFlowSet(cells),
-    siege: makeFlowSet(cells),
-  }
+  const grid = makeGrid([...makeSimBuildings(player, 0), ...makeSimBuildings(enemy, 1)])
   const gold: [number, number] = [player.gold, enemy.gold]
   let playerSpawned = 0
   let enemySpawned = 0
@@ -491,6 +584,7 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
     probe.observation.endGold = [gold[0], gold[1]]
     probe.observation.meter.ticks = ticks
     probe.observation.meter.totalMs = performance.now() - started
+    probe.observation.meter.topologyRevision = grid.cache.topologyRev
   }
 
   return {
@@ -536,7 +630,6 @@ export function computeKeepFlowFields(
   playerHp: readonly number[],
   enemyHp: readonly number[],
 ): KeepFlowView {
-  const cells = MAP_W * MAP_H
   const buildings = [...makeSimBuildings(player, 0), ...makeSimBuildings(enemy, 1)]
   for (let i = 0; i < player.buildings.length; i++) {
     const building = buildings[i]!
@@ -551,16 +644,7 @@ export function computeKeepFlowFields(
     building.hp = hp
     building.alive = hp > 0
   }
-  const grid: Grid = {
-    buildings,
-    occ: new Uint16Array(cells),
-    unitOcc: new Uint16Array(cells),
-    units: [],
-    smash: makeFlowSet(cells),
-    rush: makeFlowSet(cells),
-    loot: makeFlowSet(cells),
-    siege: makeFlowSet(cells),
-  }
+  const grid = makeGrid(buildings)
   paint(grid)
   computeFlow(grid, 0, 'smash')
   computeFlow(grid, 1, 'smash')
@@ -568,16 +652,193 @@ export function computeKeepFlowFields(
 }
 
 function rebuildFields(grid: Grid, withContactBlock = false, probe: Probe | null = null) {
-  const block0 = withContactBlock ? contactTiles(grid, 0) : undefined
-  const block1 = withContactBlock ? contactTiles(grid, 1) : undefined
-  computeFlow(grid, 0, 'smash', block0, probe)
-  computeFlow(grid, 1, 'smash', block1, probe)
-  computeFlow(grid, 0, 'rush', undefined, probe)
-  computeFlow(grid, 1, 'rush', undefined, probe)
-  computeFlow(grid, 0, 'loot', undefined, probe)
-  computeFlow(grid, 1, 'loot', undefined, probe)
-  computeFlow(grid, 0, 'siege', undefined, probe)
-  computeFlow(grid, 1, 'siege', undefined, probe)
+  // Smash first. Loot fallback reads the smash field this call just installed.
+  ensureSmash(grid, 0, withContactBlock, probe)
+  ensureSmash(grid, 1, withContactBlock, probe)
+  ensureStatic(grid, 0, 'rush', probe)
+  ensureStatic(grid, 1, 'rush', probe)
+  ensureLoot(grid, 0, probe)
+  ensureLoot(grid, 1, probe)
+  ensureStatic(grid, 0, 'siege', probe)
+  ensureStatic(grid, 1, 'siege', probe)
+}
+
+function chargeCacheCheck(probe: Probe | null, started: number) {
+  if (!probe) return
+  probe.observation.meter.cacheCheckMs += performance.now() - started
+}
+
+function masksEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function maskHasBlock(mask: Uint8Array): boolean {
+  for (let i = 0; i < mask.length; i++) if (mask[i] !== 0) return true
+  return false
+}
+
+function snapshotCleanSmash(grid: Grid, side: 0 | 1) {
+  const slot = grid.cache.smash[side]
+  const smash = grid.smash
+  slot.cleanDist.set(smash.dist[side])
+  slot.cleanNextX.set(smash.nextX[side])
+  slot.cleanNextY.set(smash.nextY[side])
+  slot.cleanAroundX.set(smash.aroundX[side])
+  slot.cleanAroundY.set(smash.aroundY[side])
+  slot.cleanRev = grid.cache.topologyRev
+}
+
+function restoreCleanSmash(grid: Grid, side: 0 | 1) {
+  const slot = grid.cache.smash[side]
+  const smash = grid.smash
+  smash.dist[side].set(slot.cleanDist)
+  smash.nextX[side].set(slot.cleanNextX)
+  smash.nextY[side].set(slot.cleanNextY)
+  smash.aroundX[side].set(slot.cleanAroundX)
+  smash.aroundY[side].set(slot.cleanAroundY)
+  slot.rev = slot.cleanRev
+  slot.contactBlocked = false
+  slot.mask.fill(0)
+}
+
+function rememberSmash(slot: SmashSlot, rev: number, blocked: boolean, scratch: Uint8Array | null) {
+  slot.rev = rev
+  slot.contactBlocked = blocked
+  if (blocked && scratch) slot.mask.set(scratch)
+  else slot.mask.fill(0)
+  if (!blocked) slot.cleanRev = -1
+}
+
+/**
+ * Contact-blocked and unblocked smash are different fields. An empty mask matches
+ * the unblocked field, so it can be restored. A non-empty mask cannot.
+ * The mask is read from the smash field already stored, which is the previous rebuild.
+ */
+function ensureSmash(grid: Grid, side: 0 | 1, withContactBlock: boolean, probe: Probe | null) {
+  const started = probe ? performance.now() : 0
+  const slot = grid.cache.smash[side]
+  const rev = grid.cache.topologyRev
+  if (!withContactBlock) {
+    if (slot.rev === rev && !slot.contactBlocked) {
+      chargeCacheCheck(probe, started)
+      if (probe) noteFlowHit(probe.observation.meter, 'smash', side)
+      return
+    }
+    if (slot.cleanRev === rev) {
+      restoreCleanSmash(grid, side)
+      chargeCacheCheck(probe, started)
+      if (probe) noteFlowHit(probe.observation.meter, 'smash', side)
+      return
+    }
+    chargeCacheCheck(probe, started)
+    const reason: InvalidationReason = slot.rev < 0 ? 'cold' : 'topology'
+    computeFlow(grid, side, 'smash', undefined, probe, reason)
+    rememberSmash(slot, rev, false, null)
+    return
+  }
+
+  const scratch = fillContactMask(grid, side)
+  const blocked = maskHasBlock(scratch)
+  if (slot.rev === rev && masksEqual(slot.mask, scratch)) {
+    chargeCacheCheck(probe, started)
+    if (probe) noteFlowHit(probe.observation.meter, 'smash', side)
+    return
+  }
+  if (!blocked && slot.cleanRev === rev) {
+    restoreCleanSmash(grid, side)
+    chargeCacheCheck(probe, started)
+    if (probe) {
+      noteFlowHit(probe.observation.meter, 'smash', side)
+      probe.observation.meter.emptyMaskRestores += 1
+    }
+    return
+  }
+  if (blocked && slot.rev === rev && !slot.contactBlocked) snapshotCleanSmash(grid, side)
+  chargeCacheCheck(probe, started)
+  const reason: InvalidationReason = slot.rev < 0 ? 'cold' : slot.rev !== rev ? 'topology' : 'contact-mask'
+  computeFlow(grid, side, 'smash', blocked ? scratch : undefined, probe, reason)
+  rememberSmash(slot, rev, blocked, scratch)
+}
+
+function ensureStatic(grid: Grid, side: 0 | 1, kind: 'rush' | 'siege', probe: Probe | null) {
+  const started = probe ? performance.now() : 0
+  const slot = grid.cache[kind][side]
+  const rev = grid.cache.topologyRev
+  if (slot.rev === rev) {
+    chargeCacheCheck(probe, started)
+    if (probe) noteFlowHit(probe.observation.meter, kind, side)
+    return
+  }
+  chargeCacheCheck(probe, started)
+  const reason: InvalidationReason = slot.rev < 0 ? 'cold' : 'topology'
+  computeFlow(grid, side, kind, undefined, probe, reason)
+  slot.rev = rev
+}
+
+function hasLootTargets(grid: Grid, side: 0 | 1): boolean {
+  const goalSide = side === 0 ? 1 : 0
+  for (const building of grid.buildings) {
+    if (building.alive && building.side === goalSide && isLootTarget(building.kind)) return true
+  }
+  return false
+}
+
+function aliasLootToSmash(grid: Grid, side: 0 | 1) {
+  const slot = grid.cache.loot[side]
+  if (slot.fallback) return
+  const loot = grid.loot
+  const smash = grid.smash
+  loot.dist[side] = smash.dist[side]
+  loot.nextX[side] = smash.nextX[side]
+  loot.nextY[side] = smash.nextY[side]
+  loot.aroundX[side] = smash.aroundX[side]
+  loot.aroundY[side] = smash.aroundY[side]
+  slot.fallback = true
+}
+
+function unaliasLoot(grid: Grid, side: 0 | 1) {
+  const slot = grid.cache.loot[side]
+  if (!slot.fallback) return
+  const loot = grid.loot
+  loot.dist[side] = slot.ownedDist
+  loot.nextX[side] = slot.ownedNextX
+  loot.nextY[side] = slot.ownedNextY
+  loot.aroundX[side] = slot.ownedAroundX
+  loot.aroundY[side] = slot.ownedAroundY
+  slot.fallback = false
+}
+
+function ensureLoot(grid: Grid, side: 0 | 1, probe: Probe | null) {
+  const started = probe ? performance.now() : 0
+  const slot = grid.cache.loot[side]
+  const rev = grid.cache.topologyRev
+  if (!hasLootTargets(grid, side)) {
+    // Alias, not a copy: later smash writes stay visible on the loot field.
+    if (!slot.fallback) {
+      const reason: InvalidationReason = slot.rev < 0 ? 'cold' : 'loot-targets'
+      aliasLootToSmash(grid, side)
+      slot.rev = rev
+      chargeCacheCheck(probe, started)
+      if (probe) noteLootFallback(probe.observation.meter, side, reason)
+      return
+    }
+    slot.rev = rev
+    chargeCacheCheck(probe, started)
+    if (probe) noteFlowHit(probe.observation.meter, 'loot', side)
+    return
+  }
+  if (slot.fallback) unaliasLoot(grid, side)
+  if (slot.rev === rev) {
+    chargeCacheCheck(probe, started)
+    if (probe) noteFlowHit(probe.observation.meter, 'loot', side)
+    return
+  }
+  chargeCacheCheck(probe, started)
+  const reason: InvalidationReason = slot.rev < 0 ? 'cold' : 'topology'
+  computeFlow(grid, side, 'loot', undefined, probe, reason)
+  slot.rev = rev
 }
 
 function flowOf(grid: Grid, kind: FlowKind): FlowSet {
@@ -621,10 +882,17 @@ function enemyStepCost(kind: FlowKind, mark: number, hit: SimBuilding | null, go
   return balance.fight.smashBreakCost
 }
 
-function computeFlow(grid: Grid, side: 0 | 1, kind: FlowKind, blocked?: Uint8Array, probe: Probe | null = null) {
+function computeFlow(
+  grid: Grid,
+  side: 0 | 1,
+  kind: FlowKind,
+  blocked?: Uint8Array,
+  probe: Probe | null = null,
+  reason: InvalidationReason = 'cold',
+) {
   const started = probe ? performance.now() : 0
   const finish = () => {
-    if (probe) noteFlow(probe.observation.meter, kind, side, performance.now() - started)
+    if (probe) noteFlow(probe.observation.meter, kind, side, performance.now() - started, reason)
   }
   const flow = flowOf(grid, kind)
   const dist = flow.dist[side]
@@ -1136,8 +1404,10 @@ function stepUnit(grid: Grid, unit: Unit, slot: AttackSlot | null): boolean {
   return false
 }
 
-function contactTiles(grid: Grid, side: 0 | 1): Uint8Array {
-  const blocked = new Uint8Array(MAP_W * MAP_H)
+/** Writes the contact mask into the reused scratch buffer. Reads the smash field already stored. */
+function fillContactMask(grid: Grid, side: 0 | 1): Uint8Array {
+  const blocked = grid.cache.maskScratch[side]
+  blocked.fill(0)
   for (const unit of grid.units) {
     if (unit.side !== side || unit.hp <= 0) continue
     const { x, y } = tileOf(unit)

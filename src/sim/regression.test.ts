@@ -101,11 +101,16 @@ describe('fight observation', () => {
     const meter = observed.observation.meter
     expect(meter.ticks).toBe(160)
     expect(meter.attackSlotsCalls).toBe(meter.ticks)
+    const ceiling = 2 * (1 + 2 * meter.ticks)
     for (const kind of FLOW_KINDS) {
-      expect(meter.flow[kind].calls).toBeGreaterThanOrEqual(meter.ticks + 1)
-      expect(meter.flow[kind].sides[0].calls).toBe(meter.flow[kind].sides[1].calls)
-      expect(meter.flow[kind].sides[0].ms).toBeGreaterThan(0)
+      expect(meter.flow[kind].calls, kind).toBeGreaterThan(0)
+      expect(meter.flow[kind].calls, kind).toBeLessThanOrEqual(ceiling)
+      expect(meter.flow[kind].misses, kind).toBe(meter.flow[kind].calls)
+      expect(meter.flow[kind].hits, kind).toBeGreaterThan(0)
     }
+    expect(meter.cacheCheckMs).toBeGreaterThan(0)
+    expect(meter.flow.rush.calls).toBeLessThan(meter.ticks + 1)
+    expect(meter.flow.siege.calls).toBeLessThan(meter.ticks + 1)
     expect(meter.targetingCalls).toBeGreaterThan(0)
     expect(meter.attackSlotsMs).toBeGreaterThan(0)
     expect(observed.observation.samples.map((sample) => sample.tick)).toEqual([0, 80, 160])
