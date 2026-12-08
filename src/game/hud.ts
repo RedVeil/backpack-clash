@@ -14,6 +14,8 @@ export type HudHandlers = {
   onSkip: () => void
   onTogglePaths: () => void
   onToggleFields: () => void
+  onExportSnapshots: () => void
+  onRetrySnapshot: () => void
 }
 
 export type HudModel = {
@@ -38,6 +40,10 @@ export type HudModel = {
     loot: number
     scars: string
   }
+  snapshot: {
+    state: 'idle' | 'saving' | 'saved' | 'failed'
+    detail: string
+  }
 }
 
 let handlers: HudHandlers | null = null
@@ -57,6 +63,9 @@ export function ensureHud(next: HudHandlers) {
       <div class="tools">
         <button type="button" id="facing">Facing</button>
         <button type="button" id="ready">Ready</button>
+        <button type="button" id="snapshot-retry" hidden>Retry save</button>
+        <button type="button" id="snapshot-export">Export snapshots</button>
+        <span id="snapshot-status" data-state="idle" aria-live="polite" hidden></span>
         <button type="button" id="paths">Paths</button>
         <button type="button" id="fields">Fields</button>
         <button type="button" id="skip">Skip</button>
@@ -90,6 +99,8 @@ export function ensureHud(next: HudHandlers) {
   document.getElementById('fields')?.addEventListener('click', () => handlers?.onToggleFields())
   document.getElementById('continue')?.addEventListener('click', () => handlers?.onContinue())
   document.getElementById('restart')?.addEventListener('click', () => handlers?.onRestart())
+  document.getElementById('snapshot-export')?.addEventListener('click', () => handlers?.onExportSnapshots())
+  document.getElementById('snapshot-retry')?.addEventListener('click', () => handlers?.onRetrySnapshot())
 
   if (!document.getElementById('tooltip')) {
     const tip = document.createElement('div')
@@ -155,7 +166,7 @@ export function renderHud(model: HudModel) {
       if (!(buy instanceof HTMLButtonElement)) continue
       const cost = balance.buildings[kind].cost
       buy.textContent = `${buildingLabel(kind)} ${cost}`
-      buy.disabled = model.mode !== 'build' || model.over || model.gold < cost
+      buy.disabled = model.mode !== 'build' || model.over || model.gold < cost || snapshotLocked(model)
       buy.setAttribute('aria-pressed', model.tool === kind ? 'true' : 'false')
     }
   }
@@ -179,7 +190,7 @@ export function renderHud(model: HudModel) {
       for (const option of model.upgrades) {
         const btn = upgradeOptions.querySelector(`[data-into="${option.into}"]`)
         if (!(btn instanceof HTMLButtonElement)) continue
-        btn.disabled = model.gold < option.cost || model.over
+        btn.disabled = model.gold < option.cost || model.over || snapshotLocked(model)
         btn.addEventListener('click', () => handlers?.onUpgrade(option.into))
       }
     }
@@ -188,7 +199,26 @@ export function renderHud(model: HudModel) {
   const facing = document.getElementById('facing')
   if (facing instanceof HTMLButtonElement) {
     facing.hidden = model.mode !== 'build'
-    facing.disabled = model.mode !== 'build' || model.over
+    facing.disabled = model.mode !== 'build' || model.over || snapshotLocked(model)
+  }
+
+  const status = document.getElementById('snapshot-status')
+  if (status) {
+    const labels = {
+      idle: '',
+      saving: 'Saving snapshot…',
+      saved: 'Snapshot saved',
+      failed: 'Snapshot not saved',
+    }
+    status.textContent = labels[model.snapshot.state]
+    status.dataset.state = model.snapshot.state
+    status.title = model.snapshot.detail
+    status.hidden = model.snapshot.state === 'idle'
+  }
+  const retry = document.getElementById('snapshot-retry')
+  if (retry instanceof HTMLButtonElement) {
+    retry.hidden = model.snapshot.state !== 'failed'
+    retry.disabled = model.snapshot.state === 'saving'
   }
 
   const ready = document.getElementById('ready')
@@ -234,6 +264,10 @@ export function renderHud(model: HudModel) {
   if (skip instanceof HTMLButtonElement) skip.hidden = model.mode !== 'fight' || !model.fighting
   if (cont instanceof HTMLButtonElement) cont.hidden = model.result === null
   if (restart instanceof HTMLButtonElement) restart.hidden = !model.over
+}
+
+function snapshotLocked(model: HudModel): boolean {
+  return model.snapshot.state === 'saving' || model.snapshot.state === 'failed'
 }
 
 function resultTitle(outcome: FightOutcome): string {

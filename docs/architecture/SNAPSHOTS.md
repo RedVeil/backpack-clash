@@ -1,6 +1,6 @@
 # Snapshot library
 
-Status: E01.1a persistence foundation. Capture is not wired into a battle. That is E01.1b.
+Status: E01.1b records every committed battle from the ready path. The Snapshot Explorer is not in this slice.
 
 The library records pre-battle cities, separate occurrences of those cities, and battle summaries. It does not store replay frames, and it does not change combat, balance, or the regression reference.
 
@@ -10,6 +10,8 @@ The library records pre-battle cities, separate occurrences of those cities, and
 |---|---|
 | `src/snapshot/` | Schema, canonical JSON, fingerprints, capture. No Phaser, no clock, no random ids, no storage. |
 | `src/persistence/` | `SnapshotLibrary`: memory and IndexedDB adapters, import/export. |
+| `src/recording/` | Battle recording. Mints ids and timestamps, writes through `SnapshotLibrary`, and does not import Phaser or `resolveSiege`. |
+| `src/game/snapshotLibrary.ts` | Browser IndexedDB connection and the export download. |
 
 `openMemoryLibrary(database)` is the headless and test adapter. Pass the same `createMemoryDatabase()` to a later `openMemoryLibrary` to see the previous rows.
 
@@ -130,20 +132,40 @@ Import validates the file, then in one transaction reads the ids that file menti
 
 `archiveId` is the SHA-256 of the canonical `{ payload, reason, schemaVersion }`. `storedAt` is not part of the id, so importing the same payload again does not create a second archive row and does not change the original timestamp.
 
-## E01.1b integration
+## E01.1b recording
 
-Wire one function used by the human ready path and by headless runs. Do it after the city is locked and before the opponent is chosen. Do not call it from `resolveSiege`, and do not change `src/sim/fight.ts`.
+`BattleRecorder` is the shared function for the human ready path and for headless runs. `createCommitController` is the ready gate around it. Neither imports Phaser or calls `resolveSiege`. The scene passes `resolveSiege` in. `src/sim/fight.ts` is unchanged.
 
-1. `const balanceFingerprint = fingerprintBalance(balance)`.
-2. `const content = captureCityContent({ city, round, wins, losses, rulesVersion: RULES_VERSION, balanceFingerprint })`.
-3. `const occurrence = createOccurrence({ occurrenceId, contentId: contentFingerprint(content), runId, capturedAt, origin, appVersion })`. Use `crypto.randomUUID()` and `new Date().toISOString()` at that edge. `capturedAt` must end in `Z`.
-4. `await library.commitSnapshot(content, occurrence, balance)`. Pass the same config object that was fingerprinted. Do not drop it after keeping only the hash.
-5. After the fight, `battleRecordFromFight({ ..., seed: null, fight })` and `await library.commitBattle(record)`. Copy the `FightResult` summary only.
-6. Record scripted rivals as occurrences (`origin: { type: 'scripted', agent }`) and cite those occurrence ids on the battle. A layout index is not a battle participant. This is a decided recording rule, not an open choice.
-7. On `storage`, `validation`, or `conflict`, show the error. Do not continue as though the snapshot was saved.
-8. Do not load an archived row, or a city whose `rulesVersion` or `balanceFingerprint` differs from the running rules, into `resolveSiege`. There is no migrator in this slice. Read the city's balance document with `getBalance` when a tool needs the original config.
+`BuildScene.ready()` uses that gate. The browser library is one `openIndexedDbLibrary()` connection. Headless runs and tests pass `openMemoryLibrary`.
 
-Browser code uses `openIndexedDbLibrary()`. Headless code uses `openMemoryLibrary`.
+Sequence for one ready action:
+
+1. `firstOutputIssue` rejects a military building whose output is blocked or out of bounds. Nothing is written.
+2. `lockAllBuildings` commits the city.
+3. `fingerprintBalance(balance)`, `captureCityContent`, and `createOccurrence` build the player row. `commitSnapshot` writes it, including the balance document.
+4. `scriptedRivalForWins(wins)` selects the opponent only after that write resolves.
+5. The opponent is written as `origin: { type: 'scripted', agent: 'rivalForWins', profile }` where `profile` is the win count that selected the layout. The battle cites that occurrence id. The layout index is not a participant.
+6. The caller resolves the fight. Storage is not inside the simulation.
+7. `battleRecordFromFight({ seed: null, fight })` and `commitBattle` store the summary.
+8. Playback and `settleFight` run only after the battle write resolves.
+
+A scripted rival is not a player run. Its snapshot round is 1 and its wins and losses are 0, so the same layout stays one content row. Gold, `nextId`, building order, cells, facing, scars, and locks are copied from the city that enters the fight.
+
+The same `runId` is kept for every round of the page session. Restart or a new page load mints a new id. The live run is not stored; previous runs remain in the library under their ids.
+
+`origin: 'ai'` is accepted by the same recorder. No AI player calls it yet.
+
+Retries and failures:
+
+- A second Ready click while a save is in flight is ignored.
+- The attempt mints the occurrence ids, the battle id, and the timestamps once. The run id is the one the caller passes for that run. A retry passes the attempt back. `commitSnapshot` and `commitBattle` of the same bodies are no-ops, so a retry does not insert a second city.
+- A failed battle write leaves the cities that were already committed. Closing the page in that state does the same. Nothing deletes those cities.
+- `storage`, `validation`, and `conflict` stay on the build screen with the reason and Retry save. The fight does not start.
+- Restart drops the in-memory attempt and keeps whatever rows were already written.
+
+The build screen shows "Saving snapshot…", and the fight screen shows "Snapshot saved". Export snapshots downloads the library file from either screen. A failed export says so and leaves the stored rows in place.
+
+Do not load an archived row, or a city whose `rulesVersion` or `balanceFingerprint` differs from the running rules, into `resolveSiege`. There is no migrator in this slice. Read the city's balance document with `getBalance` when a tool needs the original config.
 
 ## Tests and limits
 
@@ -166,4 +188,4 @@ These are single-run figures from the test process, not a browser profile. Query
 
 Canonical JSON of ordinary numbers is engine-local. Integer fields are stable. A fractional gold or duration can theoretically differ across JS engines; this slice does not round those values.
 
-Gameplay checks that belong to E01.1b are not in this slice: capture before opponent selection, and capture leaving `resolveSiege` results unchanged.
+`src/recording/recorder.test.ts` covers capture before opponent selection, both participants, wins, losses, draws, several rounds in one run, separate runs, a repeated Ready click, failed writes and retries, an interrupted battle that survives reopening the database, building order through export, and a direct `resolveSiege` comparison. The browser check is build, battle, settlement, reload, and export.

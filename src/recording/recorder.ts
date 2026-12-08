@@ -1,0 +1,207 @@
+import type { SnapshotLibrary } from '../persistence/types'
+import {
+  battleRecordFromFight,
+  captureCityContent,
+  contentFingerprint,
+  createOccurrence,
+  fingerprintBalance,
+} from '../snapshot/index'
+import type { CitySnapshotContent, SnapshotOccurrence, SnapshotOrigin } from '../snapshot/types'
+import type { City, FightResult } from '../sim/types'
+import type { Clock } from './clock'
+
+export type PlayerCommit = {
+  city: City
+  round: number
+  wins: number
+  losses: number
+  origin: SnapshotOrigin
+  runId: string
+}
+
+/** The opponent city and the origin to store for it. */
+export type OpponentSpec = {
+  city: City
+  origin: SnapshotOrigin
+  round: number
+  wins: number
+  losses: number
+}
+
+export type AttemptPhase = 'player' | 'opponent' | 'battle' | 'done'
+
+/**
+ * One battle's ids and bodies. A retry passes this object back.
+ * The ids and the captured bodies stay as they were on the first attempt.
+ */
+export type BattleAttempt = {
+  runId: string
+  balanceFingerprint: string
+  balanceConfig: unknown
+  rulesVersion: string
+  appVersion: string
+  playerCity: City
+  playerContent: CitySnapshotContent
+  playerOccurrence: SnapshotOccurrence
+  enemyOccurrenceId: string
+  battleId: string
+  enemyCity: City | null
+  enemyContent: CitySnapshotContent | null
+  enemyOccurrence: SnapshotOccurrence | null
+  enemyCapturedAt: string | null
+  fight: FightResult | null
+  phase: AttemptPhase
+}
+
+export type RecordRequest = {
+  attempt: BattleAttempt | null
+  player: PlayerCommit
+  selectOpponent: () => OpponentSpec
+  resolve: (player: City, enemy: City) => FightResult
+}
+
+export type RecordResult =
+  | { ok: true; attempt: BattleAttempt; fight: FightResult; enemy: City }
+  | { ok: false; attempt: BattleAttempt | null; error: unknown }
+
+export type RecorderOptions = {
+  appVersion: string
+  rulesVersion: string
+  balanceConfig: unknown
+}
+
+/**
+ * Records a committed battle through the snapshot library.
+ * The player city is written before `selectOpponent`. The opponent is written before `resolve`.
+ * Storage stays in the library calls. `resolve` is only the simulation the caller supplies.
+ * A failed write leaves earlier rows in place. Passing the same attempt retries the unfinished step.
+ */
+export class BattleRecorder {
+  constructor(
+    private readonly library: SnapshotLibrary,
+    private readonly clock: Clock,
+    private readonly options: RecorderOptions,
+  ) {}
+
+  async record(input: RecordRequest): Promise<RecordResult> {
+    let attempt = input.attempt
+    try {
+      if (!attempt) attempt = this.begin(input.player)
+      return await this.advance(attempt, input)
+    } catch (error) {
+      return { ok: false, attempt, error }
+    }
+  }
+
+  private begin(player: PlayerCommit): BattleAttempt {
+    const balanceFingerprint = fingerprintBalance(this.options.balanceConfig)
+    const city = structuredClone(player.city)
+    const content = captureCityContent({
+      city,
+      round: player.round,
+      wins: player.wins,
+      losses: player.losses,
+      rulesVersion: this.options.rulesVersion,
+      balanceFingerprint,
+    })
+    const occurrence = createOccurrence({
+      occurrenceId: this.clock.newId(),
+      contentId: contentFingerprint(content),
+      runId: player.runId,
+      capturedAt: this.clock.now(),
+      origin: player.origin,
+      appVersion: this.options.appVersion,
+    })
+    return {
+      runId: player.runId,
+      balanceFingerprint,
+      balanceConfig: this.options.balanceConfig,
+      rulesVersion: this.options.rulesVersion,
+      appVersion: this.options.appVersion,
+      playerCity: city,
+      playerContent: content,
+      playerOccurrence: occurrence,
+      enemyOccurrenceId: this.clock.newId(),
+      battleId: this.clock.newId(),
+      enemyCity: null,
+      enemyContent: null,
+      enemyOccurrence: null,
+      enemyCapturedAt: null,
+      fight: null,
+      phase: 'player',
+    }
+  }
+
+  private async advance(attempt: BattleAttempt, input: RecordRequest): Promise<RecordResult> {
+    if (attempt.phase === 'done') {
+      return doneResult(attempt)
+    }
+    if (attempt.phase === 'player') {
+      await this.library.commitSnapshot(attempt.playerContent, attempt.playerOccurrence, attempt.balanceConfig)
+      attempt.phase = 'opponent'
+    }
+    if (attempt.phase === 'opponent') {
+      if (!attempt.enemyCity || !attempt.enemyContent || !attempt.enemyOccurrence) {
+        this.attachEnemy(attempt, input.selectOpponent())
+      }
+      if (!attempt.enemyContent || !attempt.enemyOccurrence) {
+        throw new Error('The opponent snapshot was not prepared.')
+      }
+      await this.library.commitSnapshot(attempt.enemyContent, attempt.enemyOccurrence, attempt.balanceConfig)
+      attempt.phase = 'battle'
+    }
+    if (attempt.phase === 'battle') {
+      if (!attempt.enemyCity || !attempt.enemyOccurrence) {
+        throw new Error('The opponent snapshot was not prepared.')
+      }
+      if (!attempt.fight) {
+        attempt.fight = input.resolve(attempt.playerCity, attempt.enemyCity)
+      }
+      await this.library.commitBattle(
+        battleRecordFromFight({
+          battleId: attempt.battleId,
+          playerOccurrenceId: attempt.playerOccurrence.occurrenceId,
+          enemyOccurrenceId: attempt.enemyOccurrence.occurrenceId,
+          rulesVersion: attempt.rulesVersion,
+          balanceFingerprint: attempt.balanceFingerprint,
+          seed: null,
+          fight: attempt.fight,
+        }),
+      )
+      attempt.phase = 'done'
+    }
+    return doneResult(attempt)
+  }
+
+  private attachEnemy(attempt: BattleAttempt, spec: OpponentSpec): void {
+    const capturedAt = attempt.enemyCapturedAt ?? this.clock.now()
+    const city = structuredClone(spec.city)
+    const content = captureCityContent({
+      city,
+      round: spec.round,
+      wins: spec.wins,
+      losses: spec.losses,
+      rulesVersion: attempt.rulesVersion,
+      balanceFingerprint: attempt.balanceFingerprint,
+    })
+    const occurrence = createOccurrence({
+      occurrenceId: attempt.enemyOccurrenceId,
+      contentId: contentFingerprint(content),
+      runId: attempt.runId,
+      capturedAt,
+      origin: spec.origin,
+      appVersion: attempt.appVersion,
+    })
+    attempt.enemyCapturedAt = capturedAt
+    attempt.enemyCity = city
+    attempt.enemyContent = content
+    attempt.enemyOccurrence = occurrence
+  }
+}
+
+function doneResult(attempt: BattleAttempt): RecordResult {
+  if (!attempt.fight || !attempt.enemyCity) {
+    return { ok: false, attempt, error: new Error('The battle record is missing its fight.') }
+  }
+  return { ok: true, attempt, fight: attempt.fight, enemy: attempt.enemyCity }
+}

@@ -1,12 +1,11 @@
 import Phaser from 'phaser'
 import { balance, GRID, isMilitaryKind, type BuildingKind, type Facing, type ShopKind } from '../balance'
-import { RIVAL_COUNT, rivalForWins } from '../content/rivals'
+import { RIVAL_COUNT } from '../content/rivals'
 import { facingIssue, facingLabel, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
 import { resolveSiege } from '../sim/fight'
 import {
   buildingAt,
   cellsFor,
-  lockAllBuildings,
   moveBuilding,
   moveFee,
   nextRot,
@@ -16,6 +15,15 @@ import {
 } from '../sim/placement'
 import { beginBuildPhase, createRun } from '../sim/run'
 import type { Cell, RunState } from '../sim/types'
+import {
+  createCommitController,
+  exportFailureMessage,
+  recordingFailureMessage,
+  scriptedRivalForWins,
+  type CommitController,
+  type CommitResult,
+} from '../recording/index'
+import { downloadSnapshotLibrary, gameRecorder, openGameLibrary } from './snapshotLibrary'
 import { upgradeBuilding, upgradeOptions } from '../sim/upgrade'
 import { buildingTooltip } from './buildingInfo'
 import {
@@ -53,14 +61,25 @@ export class BuildScene extends Phaser.Scene {
   private panY = 0
   private userMoved = false
   private alert = ''
+  private failure = ''
+  private runId = ''
+  private readonly controller: CommitController = createCommitController()
 
   constructor() {
     super('build')
   }
 
-  init(data: { run?: RunState }) {
-    const incoming = data.run ?? createRun()
-    this.run = beginBuildPhase(incoming)
+  init(data: { run?: RunState; fresh?: boolean }) {
+    if (data.fresh || !data.run) {
+      this.controller.reset()
+      this.failure = ''
+      this.runId = crypto.randomUUID()
+      this.run = beginBuildPhase(createRun())
+    } else {
+      if (!this.runId) this.runId = crypto.randomUUID()
+      this.failure = ''
+      this.run = beginBuildPhase(data.run)
+    }
     this.ghost = null
     this.selectedId = null
     this.alert = ''
@@ -89,6 +108,8 @@ export class BuildScene extends Phaser.Scene {
       onSkip: () => undefined,
       onTogglePaths: () => undefined,
       onToggleFields: () => undefined,
+      onExportSnapshots: () => this.exportSnapshots(),
+      onRetrySnapshot: () => this.ready(),
     })
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.onDown(pointer))
     this.input.on('pointerup', () => {
@@ -113,6 +134,7 @@ export class BuildScene extends Phaser.Scene {
       this.labels.clear()
       hideTooltip()
     })
+    void openGameLibrary().catch(() => undefined)
     this.refresh()
   }
 
@@ -121,7 +143,7 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private armBuy(kind: ShopKind) {
-    if (this.run.over) return
+    if (this.run.over || this.committed()) return
     if (this.ghost?.mode === 'place' && this.ghost.kind === kind) {
       this.ghost = null
     } else {
@@ -134,7 +156,7 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private upgrade(into: BuildingKind) {
-    if (this.run.over || !this.selectedId) return
+    if (this.run.over || this.committed() || !this.selectedId) return
     const next = upgradeBuilding(this.run.city, this.selectedId, into)
     if (!next) return
     this.run = { ...this.run, city: next }
@@ -143,7 +165,7 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private cycleFacing() {
-    if (this.run.over) return
+    if (this.run.over || this.committed()) return
     if (this.ghost?.mode === 'place') {
       this.ghost.facing = nextFacing(this.ghost.facing)
       this.refresh()
@@ -180,7 +202,7 @@ export class BuildScene extends Phaser.Scene {
   }
 
   private rotate() {
-    if (!this.ghost) return
+    if (!this.ghost || this.committed()) return
     const next = nextRot(this.ghost.kind, this.ghost.rot)
     const facing = this.ghostFacing()
     if (facing !== null && next !== this.ghost.rot) {
@@ -216,32 +238,66 @@ export class BuildScene extends Phaser.Scene {
 
   private ready() {
     if (this.run.over || this.ghost) return
-    for (const building of this.run.city.buildings) {
-      if (!isMilitaryKind(building.kind)) continue
-      const issue = facingIssue(this.run.city, building, building.facing)
-      if (issue) {
-        this.selectedId = building.id
-        this.alert =
-          issue === 'occupied'
-            ? `${balance.buildings[building.kind].label} output is blocked — nothing will spawn.`
-            : `${balance.buildings[building.kind].label} output is invalid.`
-        this.refresh()
-        return
-      }
-    }
     hideTooltip()
+    const pending = this.controller.commit(() => gameRecorder(), {
+      run: this.run,
+      runId: this.runId,
+      origin: { type: 'human' },
+      selectOpponent: (wins) => scriptedRivalForWins(wins),
+      resolve: (player, enemy) => resolveSiege(player, enemy, { replay: true }),
+    })
+    this.refresh()
+    void pending.then((result) => this.afterCommit(result))
+  }
+
+  private afterCommit(result: CommitResult) {
+    if (result.status === 'ignored') return
+    if (result.status === 'invalid') {
+      this.failure = ''
+      this.selectedId = result.issue.buildingId
+      this.alert =
+        result.issue.issue === 'occupied'
+          ? `${balance.buildings[result.issue.kind].label} output is blocked — nothing will spawn.`
+          : `${balance.buildings[result.issue.kind].label} output is invalid.`
+      this.refresh()
+      return
+    }
+    this.run = result.run
+    if (result.status === 'failed') {
+      this.failure = recordingFailureMessage(result.error)
+      this.alert = ''
+      this.ghost = null
+      this.refresh()
+      return
+    }
+    this.failure = ''
     this.labels.clear()
-    const city = lockAllBuildings(this.run.city)
-    const run = { ...this.run, city }
-    const enemy = rivalForWins(run.wins)
-    const fight = resolveSiege(run.city, enemy, { replay: true })
-    this.scene.start('fight', { run, enemy, fight })
+    this.scene.start('fight', { run: result.run, enemy: result.enemy, fight: result.fight })
+  }
+
+  private exportSnapshots() {
+    void downloadSnapshotLibrary().then(
+      () => {
+        if (this.failure) return
+        this.alert = 'Snapshot library exported.'
+        this.refresh()
+      },
+      (error: unknown) => {
+        this.alert = exportFailureMessage(error)
+        this.refresh()
+      },
+    )
   }
 
   private restart() {
+    if (this.controller.busy) return
     hideTooltip()
     this.labels.clear()
-    this.scene.start('build', { run: createRun() })
+    this.scene.start('build', { fresh: true })
+  }
+
+  private committed(): boolean {
+    return this.controller.busy || this.controller.pending
   }
 
   private onDown(pointer: Phaser.Input.Pointer) {
@@ -252,7 +308,7 @@ export class BuildScene extends Phaser.Scene {
       this.panY = pointer.y
       return
     }
-    if (pointer.button !== 0 || this.run.over) return
+    if (pointer.button !== 0 || this.run.over || this.committed()) return
     const tile = this.tileAt(pointer)
     if (!this.ghost) {
       if (tile.x >= 0 && tile.x < GRID && tile.y >= 0 && tile.y < GRID) {
@@ -406,7 +462,9 @@ export class BuildScene extends Phaser.Scene {
     const valid = this.ghost ? this.placeValid() : false
     const enemyNumber = Math.min(RIVAL_COUNT, this.run.wins + 1)
     let hint = `Enemy ${enemyNumber} of ${RIVAL_COUNT}. Hover a building for stats. F facing · R rotate.`
-    if (this.alert) hint = this.alert
+    if (this.controller.busy) hint = 'Saving snapshot…'
+    else if (this.alert) hint = this.alert
+    else if (this.failure) hint = this.failure
     else if (this.run.over) {
       hint =
         this.run.endReason === 'win-cap'
@@ -436,7 +494,7 @@ export class BuildScene extends Phaser.Scene {
       shop: this.run.shop,
       upgrades,
       selectedBuildingLabel: selected ? balance.buildings[selected.kind].label : null,
-      canReady: !this.run.over && this.ghost === null,
+      canReady: !this.run.over && this.ghost === null && !this.controller.busy,
       hint,
       over: this.run.over,
       endReason: this.run.endReason,
@@ -444,6 +502,11 @@ export class BuildScene extends Phaser.Scene {
       showPaths: false,
       showFields: false,
       result: null,
+      snapshot: this.controller.busy
+        ? { state: 'saving', detail: '' }
+        : this.failure
+          ? { state: 'failed', detail: this.failure }
+          : { state: 'idle', detail: '' },
     })
   }
 
