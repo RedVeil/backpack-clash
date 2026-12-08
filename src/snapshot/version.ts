@@ -17,11 +17,13 @@ export const LIBRARY_FORMAT_VERSION = 1 as const
 
 /**
  * Hand-maintained id for the rules that produced a snapshot.
- * This is the v0.1 prototype: independent facing, generic scars, and a draw
- * that is neither a win nor a loss. Bump it when those rules change.
- * It is not a hash, so an untracked balance edit is caught by the balance fingerprint instead.
+ * prototype-0.2 resolves equal-distance combat symmetrically. A draw is still
+ * neither a win nor a loss, facing is still independent, and scars are still
+ * generic. Bump it when those rules change. It is not a hash, so an untracked
+ * balance edit is caught by the balance fingerprint instead.
+ * Snapshots already stored as prototype-0.1 keep that string.
  */
-export const RULES_VERSION = 'prototype-0.1'
+export const RULES_VERSION = 'prototype-0.2'
 
 /** Browser database name for the IndexedDB adapter. */
 export const SNAPSHOT_DATABASE_NAME = 'backpack-clash.snapshots'

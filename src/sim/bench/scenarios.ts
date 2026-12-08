@@ -15,8 +15,8 @@ export type ScenarioCategory =
   | 'symmetry'
 
 /**
- * `side-asymmetry` marks a mirrored city whose current player-side loss is a
- * known defect. The reference locks that result. It is not a design goal.
+ * Kept on the scenario record so older references still typecheck.
+ * E00.3d cleared it. Mirrored cities are expected to draw.
  */
 export type KnownDefect = 'side-asymmetry'
 
@@ -167,7 +167,7 @@ export const BENCH_SCENARIOS: readonly BenchScenario[] = [
     id: 'congestion-gate',
     label: 'Five barracks each, funnelled through a two-tile wall gap',
     category: 'congestion',
-    knownDefect: 'side-asymmetry',
+    knownDefect: null,
     player: congestion.player,
     enemy: congestion.enemy,
   },
@@ -242,7 +242,7 @@ export const BENCH_SCENARIOS: readonly BenchScenario[] = [
     id: 'symmetry-barracks',
     label: 'Identical keep and barracks on both sides',
     category: 'symmetry',
-    knownDefect: 'side-asymmetry',
+    knownDefect: null,
     player: symmetry.player,
     enemy: symmetry.enemy,
   },

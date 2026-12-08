@@ -1,5 +1,5 @@
 # Migration plan — from v0.1 prototype to GDD
-Status: recommendations from E00.2 audit ([BASELINE](../architecture/BASELINE.md), [SYSTEM_MAP](../architecture/SYSTEM_MAP.md)). E00.3a implemented the regression harness and benchmark in items 4–6 below. E00.3b caches flow fields inside a battle. E00.3c speeds each Dijkstra that still runs, using neighbor indices and a step-cost table on the same topology revision. Neither changes distances, tie-breaks, or the symmetry defect. Items marked **owner decision** change gameplay or scope and need approval. Agreed GDD rules are not reinterpreted here.
+Status: recommendations from E00.2 audit ([BASELINE](../architecture/BASELINE.md), [SYSTEM_MAP](../architecture/SYSTEM_MAP.md)). E00.3a implemented the regression harness and benchmark in items 4–6 below. E00.3b caches flow fields inside a battle. E00.3c speeds each Dijkstra that still runs, using neighbor indices and a step-cost table on the same topology revision. Neither of those two changes distances, tie-breaks, or the symmetry defect. E00.3d changes the equal-distance tie; see [SYMMETRY](../architecture/SYMMETRY.md). Items marked **owner decision** change gameplay or scope and need approval. Agreed GDD rules are not reinterpreted here.
 
 ## Principles
 - Keep the game playable after every PR. Add new paths beside old ones and switch call sites behind compatible defaults, e.g. `resolveSiege(p, e, opts, rules = balance)`.
@@ -41,7 +41,7 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 1. **Legal commands.** Move UI-only rules (keep immovable, valid output tile, commit sequence) into `sim` commands that return `{ok, run} | {ok: false, reason}`; UI and AI call the same commands. This does not change human gameplay.
 2. **Injectable, validated config** (E01.2). Pass `rules` explicitly with `balance` as the default; validate with plain TS checks, no new dependency. Needed for Balance Lab variants and parallel configs. E01.2a adds the schema, validators, and frozen copies in `src/config` without changing call sites ([CONFIG](../architecture/CONFIG.md)). E01.2b threads that object through `sim/`. Seeds stay a separate slice.
 3. **Seed contract** (E01.2). There is no RNG now; any future randomness (terrain, parcels, no-man's-land, AI) must come from a seeded PRNG passed in, recorded in `BattleRecord`.
-4. **Side symmetry (owner decision; fix changes outcomes).** E00.3a locks the current results in `src/sim/regression/reference.ts` and documents them in [BENCHMARK](../architecture/BENCHMARK.md). Two mirrored layouts are flagged `side-asymmetry`: `symmetry-barracks` is a player loss (1136 ticks, equal spawns and gold) and `congestion-gate` is a player win (1396 ticks, equal spawns and gold). Identical cities should draw. These outcomes are a known defect, not intended gameplay. The harness fails if a performance change moves either result. Fixing the bias still needs owner approval because every matchup can change.
+4. **Side symmetry.** E00.3a locked the biased results: `symmetry-barracks` was a player loss and `congestion-gate` was a player win. E00.3d corrects that. Both draw, and `src/sim/symmetry.test.ts` checks the frames. The rule change and the other scenario diffs are in [SYMMETRY](../architecture/SYMMETRY.md). `RULES_VERSION` is `prototype-0.2`. Older snapshots keep the version they were recorded with.
 5. **Runner.** Start with Vitest-based lab files under a separate include, which needs no new dependency and works now [run]. E00.3a uses that approach: `npm test` for the regression and `npm run bench` (`vitest --mode bench`, cross-platform) for timings. A standalone CLI needs a TS runner (`tsx`, a new dependency) or Node type stripping (needs `.ts` import extensions repo-wide); whether Vite 8's module runner can replace this is unverified [assume].
 6. **Runtime.** ≈2 s CPU per full fight on the E00.2 machine, before caching [run]. E00.3b rebuilds rush, siege, and loot-with-goals only when occupancy changes, and rebuilds smash when that occupancy or the contact mask changes. Measured before/after numbers are in [BENCHMARK](../architecture/BENCHMARK.md). Still open: parallel workers (pure functions; not done, fights must stay free of shared mutable caches) and a typed-array heap instead of object nodes in `computeFlow`. Benchmark replay off as the default for analytics. The regression reference hashes every replay frame, so a faster field that changes a path, a spawn, or a death tick fails `npm test` even when the winner stays the same.
 7. **Metrics.** `FightResult` lacks per-unit/building damage and spawn efficiency. Extend summaries for E10; do not mine frames.
@@ -52,7 +52,7 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 | E01.1 capture | `BuildScene.ready()` → `commitRound` | Additive; no rule change | Forgetting AI/headless path; keep one function |
 | E01.2 config/seeds | `balance` imports everywhere | Default parameter `rules = balance`; migrate modules gradually | Hidden global reads (labels, HUD) |
 | E01.3 commands (proposed) | `placeBuilding/moveBuilding/setFacing/upgradeBuilding` + UI checks | Wrap existing pure functions; UI switches to commands | Behavior drift; add characterization tests first |
-| E01.4 symmetry + benchmark (proposed) | `resolveSiege` tick order, tie-breaks | Regression test + benchmark first; fix behind owner approval | Re-tunes every matchup; old battle records not comparable |
+| E01.4 symmetry + benchmark | `resolveSiege` tick order, tie-breaks | E00.3a locked results; E00.3d corrected the tie. `RULES_VERSION` is `prototype-0.2`; older records keep `prototype-0.1` | Matchups are not comparable across the two rules versions |
 | E02 territory/terrain | `inBoundsCells`, `world.ts` mirror, `GRID`, `LANE_*` constants | Owned-cell set replaces square bounds; world composed from two city footprints + generated neutral | Map growth multiplies flow-field cost; legacy snapshots map to a 30×30 owned square |
 | E02/E05 rotation-coupled spawn | `facing` field, `setFacing`, `F` key | Derive output from `rot`; migrator maps v1 `facing` → rotation | `rot` has 2 states for non-square footprints and 1 for square ones; four spawn directions need 4 |
 | E03 settlement/food | `pulseEco`, `tryPulse` upkeep, `settleFight` gold carry, rival fight gold | New settlement function; remove in-fight gold last | Rivals rely on fight gold; rework rival budgets at the same time |
@@ -64,12 +64,12 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 
 ## 4. Roadmap corrections (applied in [ROADMAP](ROADMAP.md), owner review requested)
 1. **Add E01.3 shared build commands/validation before E02 and E09.** AGENTS.md requires AI to use the same commands, and E02 rewrites placement validity. Today some rules exist only in the UI.
-2. **Add E01.4 side-symmetry regression and runtime benchmark before E08–E10 analytics.** The GDD already requires symmetry/runtime tests before large tournaments; the baseline shows a systematic player-side loss on identical cities. The fix itself is an owner decision because it changes outcomes.
+2. **Add E01.4 side-symmetry regression and runtime benchmark before E08–E10 analytics.** The GDD already requires symmetry/runtime tests before large tournaments. E00.3a added the harness. E00.3d corrected the player-side loss on identical cities.
 3. **Couple E03 with rival budget rework.** Rivals depend on in-fight gold and upkeep that E03 removes.
 4. **Treat flow-field performance as an E02/E06 gate**, since larger variable maps multiply cost.
 
-## Open questions for the owner
-- Approve fixing side asymmetry (changes current battle outcomes)?
+## Resolved for E00.3d
+- Side asymmetry is corrected. Mirrored cities draw. Outcomes that moved are listed in [SYMMETRY](../architecture/SYMMETRY.md). New snapshots use `prototype-0.2`. Records stored as `prototype-0.1` are left as they were.
 
 ## Resolved for E01.1
 - Scripted rival cities are recorded as `origin: 'scripted'` snapshots. Battle records cite those occurrence ids. A layout index is not a participant.

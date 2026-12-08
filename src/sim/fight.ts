@@ -37,6 +37,7 @@ import {
   LANE_H,
   LANE_W,
   enemyTowerMinX,
+  mirrorCityX,
   mirrorFacing,
   playerTowerMaxX,
   worldBuilding,
@@ -283,6 +284,17 @@ const DIRS = [
   [0, -1],
 ] as const
 
+/**
+ * Neighbor index order, east/west/south/north.
+ * The player keeps that order. The enemy swaps east and west so an equal-cost
+ * step is the mirror of the player's step. South stays ahead of north on both
+ * sides, which is unchanged by a horizontal mirror.
+ */
+const SIDE_NEIGHBOR_INDEX = [
+  [0, 1, 2, 3],
+  [1, 0, 2, 3],
+] as const
+
 export const MAP_W = LANE_W
 export const MAP_H = LANE_H
 export const UNIT_SPACING = balance.fight.unitSize
@@ -336,20 +348,19 @@ function makeSimBuildings(city: City, side: 0 | 1): SimBuilding[] {
 }
 
 function worldOutput(building: SimBuilding): Cell | null {
-  const local: PlacedBuilding = {
-    id: building.id,
-    kind: building.kind,
-    x: building.x,
-    y: building.y,
-    w: building.w,
-    h: building.h,
-    rot: 0,
-    facing: building.facing,
-    cells: building.cells,
-    scarred: building.scarred,
-    locked: true,
-  }
-  return outputCell(local)
+  // outputCell picks the upper-middle of an even front after sorting by
+  // ascending x. Doing that in world space walks the enemy front the other
+  // way, so a north or south door on an even width is not the mirror of the
+  // player's door. Resolve the door in city space, then mirror the tile.
+  const cells =
+    building.side === 0
+      ? building.cells
+      : building.cells.map((cell) => ({ x: LANE_W - 1 - cell.x, y: cell.y }))
+  const facing = building.side === 0 ? building.facing : mirrorFacing(building.facing)
+  const local = outputCell({ cells, facing })
+  if (!local) return null
+  if (building.side === 0) return local
+  return { x: mirrorCityX(local.x), y: local.y }
 }
 
 function paint(grid: Grid) {
@@ -578,12 +589,10 @@ function runSiege(player: City, enemy: City, options: RunOptions = {}): FightRes
       probe.observation.meter.attackSlotsMs += performance.now() - slotsStarted
       probe.observation.meter.attackSlotsCalls += 1
     }
-    const ordered = [...grid.units].sort((a, b) => progress(grid, a) - progress(grid, b))
-    for (const unit of ordered) {
-      if (unit.hp <= 0) continue
-      if (shouldSeekUnits(unit) && engageEnemyUnit(grid, unit, probe)) continue
-      dirty = stepUnit(grid, unit, slots.get(unit) ?? null) || dirty
-    }
+    // Equal remaining distance used to fall through to array order, which is
+    // player-spawned units first. Those units moved before their mirrors and
+    // changed the later melee check. Same-distance units now plan together.
+    if (resolveUnits(grid, slots, probe)) dirty = true
     paintUnits(grid)
     const died = killBuildings(grid, t, keepAt, probe, ticks)
     if (died) dirty = true
@@ -985,6 +994,7 @@ function relax(grid: Grid, dist: Int32Array, costs: Int32Array, blocked: Uint8Ar
 
 function writeNext(
   geometry: MapGeometry,
+  side: 0 | 1,
   dist: Int32Array,
   nextX: Int16Array,
   nextY: Int16Array,
@@ -995,6 +1005,7 @@ function writeNext(
   const ys = geometry.y
   const mask = blocked ?? null
   const cells = geometry.cells
+  const order = SIDE_NEIGHBOR_INDEX[side]
   for (let index = 0; index < cells; index++) {
     const baseDist = dist[index]!
     if (baseDist >= INF || baseDist === 0) continue
@@ -1002,8 +1013,8 @@ function writeNext(
     let bestX = -1
     let bestY = -1
     const origin = index * 4
-    for (let direction = 0; direction < 4; direction++) {
-      const next = neighbors[origin + direction]!
+    for (let step = 0; step < 4; step++) {
+      const next = neighbors[origin + order[step]!]!
       if (next < 0) continue
       if (mask !== null && mask[next] !== 0) continue
       const nextDist = dist[next]!
@@ -1021,6 +1032,7 @@ function writeNext(
 /** Around ignores the contact mask. Only the search and the next step treat masked tiles as blocked. */
 function writeAround(
   grid: Grid,
+  side: 0 | 1,
   dist: Int32Array,
   nextX: Int16Array,
   nextY: Int16Array,
@@ -1034,6 +1046,7 @@ function writeAround(
   const width = geometry.width
   const occ = grid.occ
   const cells = geometry.cells
+  const order = SIDE_NEIGHBOR_INDEX[side]
   for (let index = 0; index < cells; index++) {
     const aheadX = nextX[index]!
     if (aheadX < 0) continue
@@ -1042,15 +1055,15 @@ function writeAround(
     let bestX = -1
     let bestY = -1
     const origin = index * 4
-    for (let direction = 0; direction < 4; direction++) {
-      const side = neighbors[origin + direction]!
-      if (side < 0) continue
-      if (occ[side] !== 0) continue
-      const sideDist = dist[side]!
+    for (let step = 0; step < 4; step++) {
+      const neighbor = neighbors[origin + order[step]!]!
+      if (neighbor < 0) continue
+      if (occ[neighbor] !== 0) continue
+      const sideDist = dist[neighbor]!
       if (sideDist < bestD) {
         bestD = sideDist
-        bestX = xs[side]!
-        bestY = ys[side]!
+        bestX = xs[neighbor]!
+        bestY = ys[neighbor]!
       }
     }
     aroundX[index] = bestX
@@ -1097,8 +1110,8 @@ function computeFlow(
   }
 
   relax(grid, dist, ensureStepCosts(grid, side, kind), blocked, heap)
-  writeNext(grid.geometry, dist, nextX, nextY, blocked)
-  writeAround(grid, dist, nextX, nextY, aroundX, aroundY)
+  writeNext(grid.geometry, side, dist, nextX, nextY, blocked)
+  writeAround(grid, side, dist, nextX, nextY, aroundX, aroundY)
   finish()
 }
 
@@ -1127,19 +1140,12 @@ function nearestEnemyUnit(tower: SimBuilding, units: Unit[]): Unit | null {
   return best
 }
 
-function strikeBuilding(unit: Unit, building: SimBuilding): boolean {
+/** True when this shot lands. Cooldown advances either way, matching the old strike functions. */
+function expendShot(unit: Unit): boolean {
   unit.cooldown -= balance.fight.tick
   if (unit.cooldown > 0) return false
-  building.hp -= unit.damage
   unit.cooldown += unit.interval
-  return building.hp <= 0 && building.alive
-}
-
-function strikeUnit(attacker: Unit, defender: Unit) {
-  attacker.cooldown -= balance.fight.tick
-  if (attacker.cooldown > 0) return
-  defender.hp -= attacker.damage
-  attacker.cooldown += attacker.interval
+  return true
 }
 
 /** True if no building tiles sit between the two cells (endpoints may touch buildings). */
@@ -1187,13 +1193,28 @@ function nearestFoe(grid: Grid, unit: Unit, range: number, requireLos = true): U
   return best
 }
 
-/** Step one tile toward goal if free; accumulate movement budget. */
-function stepTowardTile(grid: Grid, unit: Unit, goalX: number, goalY: number): boolean {
+type StepPlan = { kind: 'stay' } | { kind: 'charge' } | { kind: 'move'; x: number; y: number }
+
+type UnitPlan = {
+  unit: Unit
+  step: StepPlan
+  strikeUnit: Unit | null
+  strikeBuilding: SimBuilding | null
+  /** Slot attacks land only after the step, and only from an orthogonal neighbor. */
+  buildingNeedsAdjacent: boolean
+}
+
+/**
+ * Choose a step without moving. Budget is spent later, so every unit in a
+ * tied-distance group sees the same occupancy.
+ * Already standing on the goal spends nothing. A blocked step keeps the
+ * gained budget, which is what the old refund did.
+ */
+function planStepToward(grid: Grid, unit: Unit, goalX: number, goalY: number): StepPlan {
   const from = tileOf(unit)
-  if (from.x === goalX && from.y === goalY) return false
-  unit.moveAcc += unit.speed * balance.fight.tick
-  if (unit.moveAcc < STEP_COST) return false
-  unit.moveAcc -= STEP_COST
+  if (from.x === goalX && from.y === goalY) return { kind: 'stay' }
+  const gain = unit.speed * balance.fight.tick
+  if (unit.moveAcc + gain < STEP_COST) return { kind: 'charge' }
 
   const candidates: { x: number; y: number; score: number }[] = []
   for (const [dx, dy] of DIRS) {
@@ -1203,21 +1224,19 @@ function stepTowardTile(grid: Grid, unit: Unit, goalX: number, goalY: number): b
     const score = chebyshev(nx, ny, goalX, goalY)
     candidates.push({ x: nx, y: ny, score })
   }
-  if (candidates.length === 0) {
-    unit.moveAcc += STEP_COST
-    return false
-  }
-  candidates.sort((a, b) => a.score - b.score || a.y - b.y || a.x - b.x)
+  if (candidates.length === 0) return { kind: 'charge' }
+  candidates.sort((a, b) => a.score - b.score || a.y - b.y || lateralTie(unit.side, a.x, b.x))
   const best = candidates[0]!
-  const pos = center(best.x, best.y)
-  // Clear old occupancy, move, paint new
-  const old = mapIndex(from.x, from.y)
-  if (grid.unitOcc[old] !== 0) grid.unitOcc[old] = 0
-  unit.x = pos.x
-  unit.y = pos.y
-  const idx = grid.units.indexOf(unit)
-  if (idx >= 0) grid.unitOcc[mapIndex(best.x, best.y)] = idx + 1
-  return true
+  return { kind: 'move', x: best.x, y: best.y }
+}
+
+/**
+ * Same chebyshev and same y means the east and west neighbors tied.
+ * The player still takes the smaller x. The enemy takes the larger x,
+ * which is that step reflected across the battlefield.
+ */
+function lateralTie(side: 0 | 1, ax: number, bx: number): number {
+  return side === 0 ? ax - bx : bx - ax
 }
 
 function engageRangeOf(unit: Unit): number {
@@ -1262,7 +1281,7 @@ function flowForUnit(grid: Grid, unit: Unit): FlowSet | null {
   return kind ? flowOf(grid, kind) : null
 }
 
-function engageEnemyUnit(grid: Grid, unit: Unit, probe: Probe | null = null): boolean {
+function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | null {
   const range = unit.order === 'hunt' ? MAP_W + MAP_H : engageRangeOf(unit)
   const aimStarted = probe ? performance.now() : 0
   const foe =
@@ -1273,17 +1292,18 @@ function engageEnemyUnit(grid: Grid, unit: Unit, probe: Probe | null = null): bo
     probe.observation.meter.targetingMs += performance.now() - aimStarted
     probe.observation.meter.targetingCalls += 1
   }
-  if (!foe) return false
+  if (!foe) return null
   const from = tileOf(unit)
   const to = tileOf(foe)
   const manhattan = Math.abs(from.x - to.x) + Math.abs(from.y - to.y)
   if (manhattan === 1 || Math.hypot(unit.x - foe.x, unit.y - foe.y) <= MELEE_RANGE) {
-    strikeUnit(unit, foe)
-    return true
+    return { unit, step: { kind: 'stay' }, strikeUnit: foe, strikeBuilding: null, buildingNeedsAdjacent: false }
   }
   let bestAdj: { x: number; y: number } | null = null
   let bestD = Number.POSITIVE_INFINITY
-  for (const [dx, dy] of DIRS) {
+  const order = SIDE_NEIGHBOR_INDEX[unit.side]
+  for (let step = 0; step < 4; step++) {
+    const [dx, dy] = DIRS[order[step]!]!
     const nx = to.x + dx
     const ny = to.y + dy
     if (!tileFreeFor(grid, nx, ny, unit)) continue
@@ -1293,12 +1313,14 @@ function engageEnemyUnit(grid: Grid, unit: Unit, probe: Probe | null = null): bo
       bestAdj = { x: nx, y: ny }
     }
   }
-  if (bestAdj) {
-    stepTowardTile(grid, unit, bestAdj.x, bestAdj.y)
-    return true
+  const goal = bestAdj ?? to
+  return {
+    unit,
+    step: planStepToward(grid, unit, goal.x, goal.y),
+    strikeUnit: null,
+    strikeBuilding: null,
+    buildingNeedsAdjacent: false,
   }
-  stepTowardTile(grid, unit, to.x, to.y)
-  return true
 }
 
 function progress(grid: Grid, unit: Unit): number {
@@ -1336,7 +1358,9 @@ function contactBuilding(grid: Grid, unit: Unit): SimBuilding | null {
   const stoodOn = occupant(grid, tileX, tileY)
   if (stoodOn && stoodOn.side !== unit.side) return stoodOn
 
-  for (const [dx, dy] of DIRS) {
+  const order = SIDE_NEIGHBOR_INDEX[unit.side]
+  for (let step = 0; step < 4; step++) {
+    const [dx, dy] = DIRS[order[step]!]!
     const hit = occupant(grid, tileX + dx, tileY + dy)
     if (hit && hit.alive && hit.side !== unit.side) return hit
   }
@@ -1369,10 +1393,13 @@ function assignAttackSlots(grid: Grid): Map<Unit, AttackSlot> {
     if (shouldSeekUnits(unit) && nearestFoe(grid, unit, engageRangeOf(unit))) continue
     const building = contactBuilding(grid, unit)
     if (!building) continue
-    let slots = cache.get(building.id)
+    // Mirrored cities reuse building ids. The key has to include the side or
+    // the second keep is handed the first keep's perimeter.
+    const cacheKey = `${building.side}:${building.id}`
+    let slots = cache.get(cacheKey)
     if (!slots) {
       slots = perimeterSlots(grid, building)
-      cache.set(building.id, slots)
+      cache.set(cacheKey, slots)
     }
     const from = tileOf(unit)
     const selfKey = `${from.x},${from.y}`
@@ -1386,7 +1413,7 @@ function assignAttackSlots(grid: Grid): Map<Unit, AttackSlot> {
       const key = `${slot.x},${slot.y}`
       if (taken.has(key) && key !== selfKey) continue
       const d = chebyshev(from.x, from.y, slot.x, slot.y)
-      if (d < bestD) {
+      if (d < bestD || (d === bestD && best && preferredSlot(unit.side, slot, best))) {
         bestD = d
         best = slot
       }
@@ -1399,6 +1426,20 @@ function assignAttackSlots(grid: Grid): Map<Unit, AttackSlot> {
   return claims
 }
 
+/**
+ * Equal-distance attack tiles used to keep whichever slot the footprint
+ * listed first. That list is not a mirror. Smaller y, then the player's
+ * smaller x and the enemy's larger x, is the same choice after reflection.
+ */
+function preferredSlot(
+  side: 0 | 1,
+  candidate: { x: number; y: number },
+  current: { x: number; y: number },
+): boolean {
+  if (candidate.y !== current.y) return candidate.y < current.y
+  return side === 0 ? candidate.x < current.x : candidate.x > current.x
+}
+
 function adjacentToBuilding(unit: Unit, building: SimBuilding): boolean {
   const { x, y } = tileOf(unit)
   for (const cell of building.cells) {
@@ -1407,45 +1448,68 @@ function adjacentToBuilding(unit: Unit, building: SimBuilding): boolean {
   return false
 }
 
-function stepUnit(grid: Grid, unit: Unit, slot: AttackSlot | null): boolean {
+function idlePlan(unit: Unit): UnitPlan {
+  return { unit, step: { kind: 'stay' }, strikeUnit: null, strikeBuilding: null, buildingNeedsAdjacent: false }
+}
+
+function planMarch(grid: Grid, unit: Unit, slot: AttackSlot | null): UnitPlan {
   const { x: tileX, y: tileY } = tileOf(unit)
-  if (tileX < 0 || tileY < 0 || tileX >= MAP_W || tileY >= MAP_H) return false
+  if (tileX < 0 || tileY < 0 || tileX >= MAP_W || tileY >= MAP_H) return idlePlan(unit)
 
   if (slot) {
-    if (tileX !== slot.x || tileY !== slot.y) {
-      stepTowardTile(grid, unit, slot.x, slot.y)
+    const step =
+      tileX === slot.x && tileY === slot.y
+        ? ({ kind: 'stay' } as const)
+        : planStepToward(grid, unit, slot.x, slot.y)
+    return {
+      unit,
+      step,
+      strikeUnit: null,
+      strikeBuilding: slot.building.alive ? slot.building : null,
+      buildingNeedsAdjacent: true,
     }
-    if (adjacentToBuilding(unit, slot.building) && slot.building.alive) {
-      return strikeBuilding(unit, slot.building)
-    }
-    return false
   }
 
   const stoodOn = occupant(grid, tileX, tileY)
   if (stoodOn && stoodOn.side !== unit.side) {
-    for (const [dx, dy] of DIRS) {
+    const order = SIDE_NEIGHBOR_INDEX[unit.side]
+    for (let step = 0; step < 4; step++) {
+      const [dx, dy] = DIRS[order[step]!]!
       if (tileFreeFor(grid, tileX + dx, tileY + dy, unit)) {
-        stepTowardTile(grid, unit, tileX + dx, tileY + dy)
-        return false
+        return {
+          unit,
+          step: planStepToward(grid, unit, tileX + dx, tileY + dy),
+          strikeUnit: null,
+          strikeBuilding: null,
+          buildingNeedsAdjacent: false,
+        }
       }
     }
-    if (canAssaultBuildings(grid, unit)) return strikeBuilding(unit, stoodOn)
-    return false
+    return {
+      unit,
+      step: { kind: 'stay' },
+      strikeUnit: null,
+      strikeBuilding: canAssaultBuildings(grid, unit) ? stoodOn : null,
+      buildingNeedsAdjacent: false,
+    }
   }
 
   const flow = flowForUnit(grid, unit)
-  if (!flow) return false
+  if (!flow) return idlePlan(unit)
   const index = mapIndex(tileX, tileY)
   const nx = flow.nextX[unit.side][index]!
   const ny = flow.nextY[unit.side][index]!
-  if (nx < 0 || ny < 0) return false
+  if (nx < 0 || ny < 0) return idlePlan(unit)
 
   const ahead = occupant(grid, nx, ny)
   if (ahead && ahead.side !== unit.side) {
-    if (canAssaultBuildings(grid, unit) && adjacentToBuilding(unit, ahead)) {
-      return strikeBuilding(unit, ahead)
+    return {
+      unit,
+      step: { kind: 'stay' },
+      strikeUnit: null,
+      strikeBuilding: canAssaultBuildings(grid, unit) && adjacentToBuilding(unit, ahead) ? ahead : null,
+      buildingNeedsAdjacent: false,
     }
-    return false
   }
 
   const ax = flow.aroundX[unit.side][index]!
@@ -1457,7 +1521,9 @@ function stepUnit(grid: Grid, unit: Unit, slot: AttackSlot | null): boolean {
     const dist = flow.dist[unit.side]
     let best: { x: number; y: number } | null = null
     let bestD = dist[index]!
-    for (const [dx, dy] of DIRS) {
+    const order = SIDE_NEIGHBOR_INDEX[unit.side]
+    for (let step = 0; step < 4; step++) {
+      const [dx, dy] = DIRS[order[step]!]!
       const sx = tileX + dx
       const sy = tileY + dy
       if (!tileFreeFor(grid, sx, sy, unit)) continue
@@ -1467,11 +1533,144 @@ function stepUnit(grid: Grid, unit: Unit, slot: AttackSlot | null): boolean {
         best = { x: sx, y: sy }
       }
     }
-    if (best) stepTowardTile(grid, unit, best.x, best.y)
-    return false
+    if (best) {
+      return {
+        unit,
+        step: planStepToward(grid, unit, best.x, best.y),
+        strikeUnit: null,
+        strikeBuilding: null,
+        buildingNeedsAdjacent: false,
+      }
+    }
+    // The only shorter tile is occupied by a unit. Ask to step there; the
+    // resolver allows it when that unit is leaving, including a swap.
+    const blocker = unitAt(grid, tx, ty)
+    if (blocker && blocker.hp > 0 && blocker !== unit && !occupant(grid, tx, ty)) {
+      const gain = unit.speed * balance.fight.tick
+      return {
+        unit,
+        step: unit.moveAcc + gain < STEP_COST ? { kind: 'charge' } : { kind: 'move', x: tx, y: ty },
+        strikeUnit: null,
+        strikeBuilding: null,
+        buildingNeedsAdjacent: false,
+      }
+    }
+    return idlePlan(unit)
   }
-  stepTowardTile(grid, unit, tx, ty)
-  return false
+  return {
+    unit,
+    step: planStepToward(grid, unit, tx, ty),
+    strikeUnit: null,
+    strikeBuilding: null,
+    buildingNeedsAdjacent: false,
+  }
+}
+
+function resolveUnits(grid: Grid, slots: Map<Unit, AttackSlot>, probe: Probe | null): boolean {
+  const groups = new Map<number, Unit[]>()
+  for (const unit of grid.units) {
+    if (unit.hp <= 0) continue
+    const key = progress(grid, unit)
+    const list = groups.get(key)
+    if (list) list.push(unit)
+    else groups.set(key, [unit])
+  }
+  let dirty = false
+  const distances = [...groups.keys()].sort((a, b) => a - b)
+  for (const distance of distances) {
+    const plans: UnitPlan[] = []
+    for (const unit of groups.get(distance)!) {
+      if (unit.hp <= 0) continue
+      const slot = slots.get(unit) ?? null
+      const engaged = shouldSeekUnits(unit) ? planEngage(grid, unit, probe) : null
+      plans.push(engaged ?? planMarch(grid, unit, slot))
+    }
+    if (applyPlans(grid, plans)) dirty = true
+  }
+  return dirty
+}
+
+function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
+  const accepted = acceptedMoves(grid, plans)
+  const moved: { unit: Unit; x: number; y: number }[] = []
+  for (const plan of plans) {
+    const gain = plan.unit.speed * balance.fight.tick
+    if (plan.step.kind === 'charge') {
+      plan.unit.moveAcc += gain
+    } else if (plan.step.kind === 'move') {
+      if (accepted.has(plan.unit)) {
+        plan.unit.moveAcc += gain - STEP_COST
+        moved.push({ unit: plan.unit, x: plan.step.x, y: plan.step.y })
+      } else {
+        plan.unit.moveAcc += gain
+      }
+    }
+  }
+  // Clear every origin before writing destinations so a swap does not erase
+  // the other unit's new occupancy.
+  for (const move of moved) {
+    const from = tileOf(move.unit)
+    const old = mapIndex(from.x, from.y)
+    if (grid.unitOcc[old] !== 0) grid.unitOcc[old] = 0
+  }
+  for (const move of moved) {
+    const pos = center(move.x, move.y)
+    move.unit.x = pos.x
+    move.unit.y = pos.y
+    const idx = grid.units.indexOf(move.unit)
+    if (idx >= 0) grid.unitOcc[mapIndex(move.x, move.y)] = idx + 1
+  }
+
+  const unitDamage: { target: Unit; damage: number }[] = []
+  const buildingDamage: { target: SimBuilding; damage: number }[] = []
+  for (const plan of plans) {
+    if (plan.unit.hp <= 0) continue
+    if (plan.strikeUnit && plan.strikeUnit.hp > 0 && expendShot(plan.unit)) {
+      unitDamage.push({ target: plan.strikeUnit, damage: plan.unit.damage })
+    }
+    const building = plan.strikeBuilding
+    if (!building || !building.alive) continue
+    if (plan.buildingNeedsAdjacent && !adjacentToBuilding(plan.unit, building)) continue
+    if (expendShot(plan.unit)) buildingDamage.push({ target: building, damage: plan.unit.damage })
+  }
+  for (const hit of unitDamage) hit.target.hp -= hit.damage
+  let dirty = false
+  for (const hit of buildingDamage) {
+    hit.target.hp -= hit.damage
+    if (hit.target.hp <= 0 && hit.target.alive) dirty = true
+  }
+  return dirty
+}
+
+type MovePlan = UnitPlan & { step: { kind: 'move'; x: number; y: number } }
+
+function acceptedMoves(grid: Grid, plans: readonly UnitPlan[]): Set<Unit> {
+  let active: MovePlan[] = []
+  for (const plan of plans) {
+    if (plan.step.kind === 'move') active.push(plan as MovePlan)
+  }
+  while (active.length > 0) {
+    const claims = new Map<string, number>()
+    for (const plan of active) {
+      const key = `${plan.step.x},${plan.step.y}`
+      claims.set(key, (claims.get(key) ?? 0) + 1)
+    }
+    const unique = active.filter((plan) => claims.get(`${plan.step.x},${plan.step.y}`) === 1)
+    const leaving = new Set(unique.map((plan) => plan.unit))
+    const ok = unique.filter((plan) => destinationOpen(grid, plan, leaving, unique))
+    if (ok.length === active.length) return new Set(ok.map((plan) => plan.unit))
+    active = ok
+  }
+  return new Set()
+}
+
+function destinationOpen(grid: Grid, plan: MovePlan, leaving: ReadonlySet<Unit>, unique: readonly MovePlan[]): boolean {
+  const occ = unitAt(grid, plan.step.x, plan.step.y)
+  if (!occ || occ.hp <= 0 || occ === plan.unit) return true
+  if (!leaving.has(occ)) return false
+  const occPlan = unique.find((entry) => entry.unit === occ)
+  if (!occPlan) return false
+  return occPlan.step.x !== plan.step.x || occPlan.step.y !== plan.step.y
 }
 
 /** Writes the contact mask into the reused scratch buffer. Reads the smash field already stored. */

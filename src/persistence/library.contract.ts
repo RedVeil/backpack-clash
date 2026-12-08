@@ -66,7 +66,7 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         expect(ids(await library.query({ losses: 1 }))).toEqual(['occ-late'])
         expect(ids(await library.query({ origin: 'scripted' }))).toEqual(['occ-scripted'])
         expect(ids(await library.query({ origin: 'ai' }))).toEqual(['occ-ai'])
-        expect(ids(await library.query({ rulesVersion: 'prototype-0.2' }))).toEqual(['occ-late'])
+        expect(ids(await library.query({ rulesVersion: 'prototype-0.1' }))).toEqual(['occ-late'])
         expect(ids(await library.query({ balanceFingerprint: BALANCE_B }))).toEqual(['occ-late'])
         expect(ids(await library.query({ schemaVersion: 1 }))).toEqual(['occ-ai', 'occ-human', 'occ-late', 'occ-scripted'])
         expect(await library.query({ schemaVersion: 2 })).toEqual([])
@@ -455,9 +455,11 @@ async function seed(library: SnapshotLibrary): Promise<{ idA: string }> {
   const saved = await save(library, early, 'occ-human', { type: 'human' }, 'run-1')
   await save(library, early, 'occ-scripted', { type: 'scripted', agent: 'rival-0' }, 'run-1')
   await save(library, city({ gold: 20, round: 2, wins: 1 }), 'occ-ai', { type: 'ai', agent: 'heuristic-v1', profile: 'generalist' }, 'run-2')
+  // Stored under the previous rules version, so a version query still returns one row
+  // after the live constant moved to prototype-0.2.
   await save(
     library,
-    city({ gold: 30, round: 2, wins: 1, losses: 1, rulesVersion: 'prototype-0.2', balanceFingerprint: BALANCE_B }),
+    city({ gold: 30, round: 2, wins: 1, losses: 1, rulesVersion: 'prototype-0.1', balanceFingerprint: BALANCE_B }),
     'occ-late',
     { type: 'human' },
     'run-3',

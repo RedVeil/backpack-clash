@@ -19,7 +19,7 @@ The library records pre-battle cities, separate occurrences of those cities, and
 
 ## Schema 1
 
-`SNAPSHOT_SCHEMA_VERSION` is `1`. `RULES_VERSION` is `prototype-0.1` (independent facing, generic scars, draw is neither win nor loss). Bump `RULES_VERSION` when those rules change. A balance-only edit is caught by the balance fingerprint, not by this string.
+`SNAPSHOT_SCHEMA_VERSION` is `1`. `RULES_VERSION` is `prototype-0.2` (independent facing, generic scars, draw is neither win nor loss, equal-distance combat is symmetric). Records already stored as `prototype-0.1` keep that string; nothing rewrites them. Bump `RULES_VERSION` when those rules change. A balance-only edit is caught by the balance fingerprint, not by this string.
 
 `CitySnapshotContent` is the deduplicated body:
 

@@ -1,6 +1,6 @@
-# Simulation benchmark and regression harness — E00.3a, with E00.3b cache results and E00.3c search results
+# Simulation benchmark and regression harness — E00.3a, with E00.3b cache results, E00.3c search results, and E00.3d symmetry results
 
-Status: the harness is unchanged in what it locks. E00.3b caches flow fields inside one battle. E00.3c speeds each Dijkstra that still runs. No gameplay rule changed. Mirrored cities still fail to draw. That is a known defect. The tick rate is unchanged.
+Status: the harness still locks battle results in `src/sim/regression/reference.ts`. E00.3b caches flow fields inside one battle. E00.3c speeds each Dijkstra that still runs. E00.3d changes combat resolution so mirrored cities draw; the reference was regenerated for that correction. The historical tables below are the pre-fix runs. The tick rate is unchanged. The correction and the outcome diffs are in [SYMMETRY](SYMMETRY.md).
 
 Roles for this slice: design lead scoped it, then prototype development implemented it. Systems design, economy design, and playtest review were skipped. The probe does not change rules, resources, or what a player sees. There is no player-experience hypothesis to judge. Manual gameplay was not run.
 
@@ -30,8 +30,8 @@ Call counts and milliseconds are not locked. A faster field that leaves these ba
 
 Refresh the file with `npm run regression:capture` only when a behavior change is intentional. Review the diff as a gameplay change. Do not refresh it to make a performance-only patch pass.
 
-## Known defect: side asymmetry
-Identical cities should end in a draw with the same states. They do not. This is the E00.2 combat defect. It is locked so an optimization cannot silently "fix" or reshuffle it. Fixing it changes battle outcomes and still needs owner approval.
+## Known defect: side asymmetry (fixed in E00.3d)
+Identical cities should end in a draw with the same states. At the time of this table they did not. This was the E00.2 combat defect, locked so an optimization could not silently reshuffle it. E00.3d removes the bias. `symmetry-barracks` and `congestion-gate` now draw, and `src/sim/symmetry.test.ts` checks every frame. The numbers in the table are the pre-fix lock.
 
 The favored side depends on the layout. E00.2 saw a player loss on mirrored rivals and on one barracks versus one barracks. This harness records both directions:
 
@@ -192,7 +192,7 @@ Economy-only computations fell from 12 008 to 8, which is 99.93% fewer. Every ba
 - **Cache checks are small.** The slowest check total is 10.93 ms (`late-rival`, 1 500 ticks). `economy-only` spends 9.56 ms checking and 2.29 ms in Dijkstra, inside a 12.48 ms battle.
 - **`quiet-keeps` still pays for the opening fields.** There is no second tick to cache.
 
-Not done, on purpose: lazy per-order fields, a new pathfinding algorithm, multithreading, tick-rate changes, and any combat-symmetry fix. E00.3c measured those ideas again. The result is in the next section. The heap replacement named here did not pay.
+Not done in E00.3b, on purpose: lazy per-order fields, a new pathfinding algorithm, multithreading, tick-rate changes, and any combat-symmetry fix. E00.3c measured the search ideas again. The result is in the next section. The heap replacement named here did not pay. The symmetry fix is E00.3d, in the section after that.
 
 ## E00.3c: faster Dijkstra, same fields
 
@@ -254,6 +254,52 @@ What is worth doing next is not another pathfinder:
 - Replay recording dominates `late-rival` when it is on: median 578 ms against 213 ms with replay off. That is outside this task.
 
 On a larger map the same full-grid Dijkstra will grow again. Neighbor indices and the cost table are sized from width and height, so that map does not need a new search structure first. Re-profile before adding one.
+
+## E00.3d: symmetric combat, same cache
+
+Roles: design lead scoped the contract, systems design recorded the rule delta in [SYMMETRY](SYMMETRY.md), and prototype development implemented it. Economy design was skipped. Gold amounts, prices, and upkeep did not change. Playtest review is the scenario evidence in that file. Manual gameplay was not run.
+
+The cache rules and the Dijkstra from E00.3b and E00.3c are unchanged. What changed is which fights reach a building, so smash call counts move with the battle. `economy-only` and `quiet-keeps` still compute each field once per side. That is the check that the cache itself was not reopened.
+
+### Measured run
+Before is the E00.3c code on this machine, saved before the symmetry edit. After is this branch. Replay-off median is the runtime. Flow milliseconds and smash calls come from the instrumented pass. Smash calls are written `total (player/enemy)` in the raw report; the table uses the total.
+
+Before: Tuesday, 8 December 2026 at 10:59:49 GMT+5:30 (Asia/Calcutta); 2026-12-08T05:29:49.066Z UTC.
+After: Tuesday, 8 December 2026 at 11:26:09 GMT+5:30 (Asia/Calcutta); 2026-12-08T05:56:09.455Z UTC. The after `npm run bench` took 30.16 s inside Vitest.
+Environment for both: Node v22.23.5, V8 12.4.254.21-node.57, linux x64, Intel Xeon Processor (4 logical CPUs), 16 004 MiB. Cloud VM, single-threaded, other load not controlled.
+
+| Scenario | Before ticks | After ticks | Before median ms | After median ms | Before flow ms | After flow ms | Before smash calls | After smash calls |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| early-small | 667 | 634 | 124.84 | 112.65 | 97.02 | 85.79 | 622 | 531 |
+| mid-rival | 810 | 807 | 91.23 | 100.45 | 60.23 | 64.82 | 402 | 429 |
+| late-rival | 1500 | 1424 | 161.10 | 352.94 | 5.73 | 54.65 | 8 | 319 |
+| congestion-gate | 1396 | 1500 | 395.37 | 501.33 | 216.29 | 1.49 | 1300 | 2 |
+| dense-defense | 1391 | 1403 | 160.37 | 160.65 | 121.01 | 124.65 | 825 | 828 |
+| destruction-line | 792 | 834 | 98.91 | 79.37 | 66.11 | 49.14 | 354 | 219 |
+| target-smash | 948 | 1072 | 126.37 | 149.55 | 93.76 | 117.53 | 644 | 799 |
+| target-hunt | 722 | 747 | 61.24 | 71.39 | 45.80 | 53.16 | 312 | 363 |
+| target-rush | 998 | 1039 | 127.64 | 157.57 | 96.57 | 119.25 | 669 | 826 |
+| target-loot | 884 | 892 | 94.35 | 103.82 | 69.49 | 78.95 | 486 | 542 |
+| target-siege | 781 | 716 | 104.81 | 90.81 | 82.80 | 69.26 | 554 | 463 |
+| economy-only | 1500 | 1500 | 12.19 | 11.92 | 1.51 | 1.78 | 2 | 2 |
+| quiet-keeps | 0 | 0 | 0.97 | 1.02 | 0.92 | 0.93 | 2 | 2 |
+| symmetry-barracks | 1136 | 1500 | 105.78 | 17.61 | 78.74 | 1.52 | 523 | 2 |
+
+### What the numbers mean
+`symmetry-barracks` and `congestion-gate` no longer walk into buildings, so smash is the opening field only (2 calls, 99.9% hits). Their flow time fell from 78.74 ms and 216.29 ms to 1.52 ms and 1.49 ms. `symmetry-barracks` wall time fell with it, 105.78 ms to 17.61 ms, even though the fight now runs all 1 500 ticks. `congestion-gate` wall time rose, 395.37 ms to 501.33 ms, because the units stay alive and fight each other: attack slots 95.68 ms to 232.31 ms, targeting 48.05 ms to 184.21 ms. That is the stalemate, not a cache miss.
+
+`late-rival` is the opposite movement. It used to time out with 8 smash calls. It now enters the enemy city and wins, so smash calls go to 319 and the median goes from 161.10 ms to 352.94 ms. Slots and targeting roughly double (73.54 ms to 141.37 ms, 50.28 ms to 99.80 ms). The rush, loot, and siege hit rates stay at 99.5%.
+
+`dense-defense` is the stable contact battle: 160.37 ms to 160.65 ms, smash calls 825 to 828. `economy-only` and `quiet-keeps` are flat. The equal-distance planner does not show up as its own cost next to Dijkstra.
+
+Cache-check time stays in the same band, 0 ms to about 12 ms. The slowest after check is `congestion-gate` at 12.10 ms across 1 500 ticks.
+
+### Where time goes now
+Contact smash is still the cost when an army reaches buildings. `dense-defense` spends 116.24 ms of its flow time in smash, inside a 160.65 ms median. `target-rush` spends 117.23 ms of flow in smash, inside a 157.57 ms median.
+
+On a mirrored stalemate the cost has moved. `congestion-gate` spends 1.49 ms in Dijkstra and 232.31 ms in attack slots. Replay-on median for that battle is 1 330.06 ms against 501.33 ms with replay off. Recording the frames is the larger gap, and it was already the pattern on `late-rival` before this change.
+
+The planner groups units by remaining distance and resolves one group at a time. It does not rebuild a flow field and it does not repaint the whole occupancy map between groups. Those two choices are what keep the E00.3b and E00.3c gains.
 
 ## Remaining gaps
 - One machine and one run. No CPU pinning, no isolation from other VM load.
