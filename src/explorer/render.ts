@@ -1,7 +1,17 @@
 import type { ArchivedRecord, SnapshotOccurrence } from '../snapshot/types'
 import type { CityInspection, InspectedBuilding, MilitaryOutput } from './city'
 import { escapeHtml, formatCapturedAt, formatScan } from './html'
-import type { BattleView, BrowserPage, BrowserQuery, HumanRun, Overview, RunStep } from './model'
+import {
+  participantOutcome,
+  type BattleLink,
+  type BattleView,
+  type BrowserPage,
+  type BrowserQuery,
+  type HumanRun,
+  type Overview,
+  type RunPage,
+  type RunStep,
+} from './model'
 
 const PALETTE = [
   '#7d9a62',
@@ -85,7 +95,7 @@ export function renderBrowser(page: BrowserPage, query: BrowserQuery, selectedId
             ${sortHeader('buildings', 'Buildings', query)}
             <th>Rules</th>
             <th>Balance</th>
-            <th>Battle</th>
+            <th>This city</th>
           </tr>
         </thead>
         <tbody>${body}</tbody>
@@ -102,7 +112,7 @@ export function renderCityPanel(input: {
   inspection: CityInspection
   occurrence: SnapshotOccurrence
   copies: number
-  battles: { battleId: string; outcome: string; role: string }[]
+  battles: BattleLink[]
 }): string {
   const { inspection, occurrence } = input
   const battles =
@@ -111,7 +121,7 @@ export function renderCityPanel(input: {
       : `<ul class="explorer-links">${input.battles
           .map(
             (battle) =>
-              `<li><button type="button" data-battle="${escapeHtml(battle.battleId)}">Open battle ${escapeHtml(battle.battleId)}</button> <span>${escapeHtml(battle.outcome)} as ${escapeHtml(battle.role)}</span></li>`,
+              `<li><button type="button" data-battle="${escapeHtml(battle.battleId)}">Open battle ${escapeHtml(battle.battleId)}</button> <span data-participant-outcome="${escapeHtml(battle.participantOutcome)}">${escapeHtml(participantText(battle))}</span></li>`,
           )
           .join('')}</ul>`
   return `
@@ -154,28 +164,37 @@ export function renderBattlePanel(view: BattleView): string {
     <article class="explorer-detail" data-panel="battle" data-battle="${escapeHtml(view.battle.battleId)}">
       <h2>Battle ${escapeHtml(view.battle.battleId)}</h2>
       <div class="explorer-sides">
-        ${renderSide('Player city', view.player, view.battle.playerOccurrenceId)}
-        ${renderSide('Enemy city', view.enemy, view.battle.enemyOccurrenceId)}
+        ${renderSide('Player city', view.player, view.battle.playerOccurrenceId, view.battle.outcome)}
+        ${renderSide('Enemy city', view.enemy, view.battle.enemyOccurrenceId, participantOutcome('enemy', view.battle.outcome))}
       </div>
       <dl class="explorer-facts">${metrics}</dl>
     </article>
   `
 }
 
-export function renderRuns(runs: readonly HumanRun[], selectedRunId: string | null): string {
-  if (runs.length === 0) {
+export function renderRuns(page: RunPage, selected: HumanRun | null): string {
+  if (page.total === 0) {
     return `<p class="explorer-empty" data-empty="runs">No human runs are recorded. Scripted opponents are opened from their battles.</p>`
   }
-  const list = runs
+  const rangeStart = (page.page - 1) * page.pageSize + 1
+  const rangeEnd = Math.min(page.total, page.page * page.pageSize)
+  const list = page.runs
     .map((run) => {
       const last = run.steps[run.steps.length - 1]
-      const pressed = run.runId === selectedRunId ? 'true' : 'false'
+      const pressed = run.runId === selected?.runId ? 'true' : 'false'
       const record = last ? `${last.wins}–${last.losses}` : ''
       return `<li><button type="button" data-run="${escapeHtml(run.runId)}" aria-pressed="${pressed}">${escapeHtml(run.runId)}</button> <span>${run.steps.length} cities · ${escapeHtml(record)}</span></li>`
     })
     .join('')
-  const selected = runs.find((run) => run.runId === selectedRunId) ?? null
   return `
+    <p class="explorer-page" data-run-page="${page.page}" data-run-pages="${page.pageCount}" data-run-total="${page.total}">
+      Showing runs ${rangeStart}–${rangeEnd} of ${page.total}.
+    </p>
+    <div class="explorer-pager">
+      <button type="button" data-run-page="prev" ${page.page <= 1 ? 'disabled' : ''}>Previous</button>
+      <span>Page ${page.page} of ${page.pageCount}</span>
+      <button type="button" data-run-page="next" ${page.page >= page.pageCount ? 'disabled' : ''}>Next</button>
+    </div>
     <div class="explorer-runs-layout">
       <ul class="explorer-run-list">${list}</ul>
       <div class="explorer-run-detail">${selected ? renderRun(selected) : '<p>Select a run.</p>'}</div>
@@ -222,7 +241,7 @@ function renderStep(step: RunStep, first: boolean): string {
       : step.battles
           .map(
             (battle) =>
-              `<p><button type="button" data-battle="${escapeHtml(battle.battleId)}">Battle ${escapeHtml(battle.outcome)}</button> as ${escapeHtml(battle.role)} · ${escapeHtml(battle.endReason)}</p>`,
+              `<p><button type="button" data-battle="${escapeHtml(battle.battleId)}">Battle ${escapeHtml(battle.participantOutcome)}</button> as ${escapeHtml(battle.role)} · ${escapeHtml(battle.endReason)}</p>`,
           )
           .join('')
   return `
@@ -237,19 +256,25 @@ function renderStep(step: RunStep, first: boolean): string {
   `
 }
 
-function renderSide(title: string, side: BattleView['player'], occurrenceId: string): string {
+function renderSide(title: string, side: BattleView['player'], occurrenceId: string, outcome: string): string {
+  const result = `<p data-participant-outcome="${escapeHtml(outcome)}">This city's outcome: ${escapeHtml(outcome)}</p>`
   if (!side) {
-    return `<section><h3>${escapeHtml(title)}</h3><p data-available="false">City unavailable</p></section>`
+    return `<section><h3>${escapeHtml(title)}</h3>${result}<p data-available="false">City unavailable</p></section>`
   }
   return `
     <section>
       <h3>${escapeHtml(title)}</h3>
       <p>${escapeHtml(originLabel(side.occurrence))} · ${escapeHtml(side.occurrence.occurrenceId)}</p>
+      ${result}
       <button type="button" data-occurrence-open="${escapeHtml(occurrenceId)}">Open this snapshot</button>
       ${renderCitySvg(side.inspection)}
       ${renderComposition(side.inspection)}
     </section>
   `
+}
+
+function participantText(link: BattleLink): string {
+  return `${link.participantOutcome} as ${link.role}`
 }
 
 function renderComposition(inspection: CityInspection): string {
@@ -359,17 +384,14 @@ function renderRow(
     content: { round: number; wins: number; losses: number; gold: number; rulesVersion: string; balanceFingerprint: string }
     originLabel: string
     buildingCount: number
-    battles: { battleId: string; outcome: string; role: string }[]
+    battles: BattleLink[]
     recording: 'complete' | 'incomplete'
   },
   selectedId: string | null,
 ): string {
   const id = row.occurrence.occurrenceId
   const selected = id === selectedId ? 'true' : 'false'
-  const battle =
-    row.battles.length === 0
-      ? 'no battle'
-      : row.battles.map((link) => `${link.outcome} (${link.role})`).join(', ')
+  const battle = row.battles.length === 0 ? 'no battle' : row.battles.map((link) => participantText(link)).join(', ')
   const fingerprint = row.content.balanceFingerprint
   const short = fingerprint.length > 12 ? `${fingerprint.slice(0, 12)}…` : fingerprint
   return `
@@ -383,7 +405,7 @@ function renderRow(
       <td>${row.buildingCount}</td>
       <td>${escapeHtml(row.content.rulesVersion)}</td>
       <td title="${escapeHtml(fingerprint)}">${escapeHtml(short)}</td>
-      <td>${escapeHtml(battle)}</td>
+      <td data-participant-outcome="${escapeHtml(row.battles.map((link) => link.participantOutcome).join(' '))}">${escapeHtml(battle)}</td>
     </tr>
   `
 }

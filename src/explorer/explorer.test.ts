@@ -25,9 +25,12 @@ import {
   buildCatalog,
   inspectBattle,
   pageForOccurrence,
+  pageRuns,
+  participantOutcome,
+  revealOccurrence,
   type Catalog,
 } from './model'
-import { renderArchive, renderBrowser, renderCityPanel, renderCitySvg, renderEmptyLibrary, renderOverview, renderRuns } from './render'
+import { renderArchive, renderBrowser, renderBattlePanel, renderCityPanel, renderCitySvg, renderEmptyLibrary, renderOverview, renderRuns } from './render'
 import { describeImportError, importLibraryText, summarizeImport } from './transfer'
 
 const APP = '0.0.1'
@@ -98,8 +101,8 @@ describe('snapshot explorer', () => {
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, runId: 'run-a' }))).toEqual(['h2', 'h1b', 'h1'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, rulesVersion: 'prototype-0.2' }))).toEqual(['h3'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', balanceFingerprint: catalog.rows.find((row) => row.occurrence.occurrenceId === 'h3')!.content.balanceFingerprint.slice(0, 8) }))).toEqual(['h3'])
-    expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'win' }))).toEqual(['s1', 'h1'])
-    expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'loss' }))).toEqual(['s2', 'h2'])
+    expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'win' }))).toEqual(['s2', 'h1'])
+    expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'loss' }))).toEqual(['h2', 's1'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, recording: 'incomplete' }))).toEqual(['h3', 'h1b'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, recording: 'complete' }))).toEqual(['h2', 'h1'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', search: 'run-b' }))).toEqual(['ai1'])
@@ -221,6 +224,106 @@ describe('snapshot explorer', () => {
     expect(loss?.metrics.find((metric) => metric.id === 'player-destroyed')?.text).toBe('keep-1')
     expect(loss?.metrics.find((metric) => metric.id === 'enemy-destroyed')?.text).toBe('none')
     expect(battleMetrics(view!.battle).some((metric) => metric.available === false && metric.text === '0')).toBe(false)
+    expect(view?.metrics.find((metric) => metric.id === 'outcome')).toMatchObject({
+      label: 'Recorded outcome (player)',
+      text: 'win',
+      available: true,
+    })
+    expect(view?.metrics.find((metric) => metric.id === 'enemy-outcome')).toMatchObject({
+      label: 'Enemy outcome',
+      text: 'loss',
+      available: true,
+    })
+  })
+
+  it('keeps the recorded outcome and classifies both participants, including a draw', async () => {
+    const { catalog } = await mixedLibrary()
+    expect(catalog.byOccurrence.get('h1')?.battles[0]).toMatchObject({ outcome: 'win', participantOutcome: 'win' })
+    expect(catalog.byOccurrence.get('s1')?.battles[0]?.participantOutcome).toBe('loss')
+    expect(catalog.byOccurrence.get('h2')?.battles[0]?.participantOutcome).toBe('loss')
+    expect(catalog.byOccurrence.get('s2')?.battles[0]).toMatchObject({ outcome: 'loss', participantOutcome: 'win' })
+    expect(participantOutcome('enemy', 'win')).toBe('loss')
+    expect(participantOutcome('enemy', 'draw')).toBe('draw')
+    expect(participantOutcome('player', 'draw')).toBe('draw')
+
+    const library = openMemoryLibrary(createMemoryDatabase())
+    const { historical } = configs()
+    await save(library, 'draw-player', 'run-draw', '2026-12-08T01:00:00Z', { type: 'human' }, historical, {
+      round: 1,
+      wins: 0,
+      losses: 0,
+      gold: 20,
+      buildings: [farm('keep-d', [{ x: 1, y: 1 }])],
+    })
+    await save(library, 'draw-enemy', 'run-draw', '2026-12-08T01:00:01Z', { type: 'scripted', agent: 'rivalForWins' }, historical, {
+      round: 1,
+      wins: 0,
+      losses: 0,
+      gold: 20,
+      buildings: [farm('keep-e', [{ x: 2, y: 2 }])],
+    })
+    await library.commitBattle(
+      battleRecordFromFight({
+        battleId: 'draw-1',
+        playerOccurrenceId: 'draw-player',
+        enemyOccurrenceId: 'draw-enemy',
+        rulesVersion: RULES_VERSION,
+        balanceFingerprint: fingerprintBalance(historical),
+        seed: null,
+        fight: fight({ outcome: 'draw', loot: 0, playerEndGold: 20, playerSpawned: 0 }),
+      }),
+    )
+    const drawn = await load(library)
+    expect(drawn.byOccurrence.get('draw-player')?.battles[0]?.participantOutcome).toBe('draw')
+    expect(drawn.byOccurrence.get('draw-enemy')?.battles[0]?.participantOutcome).toBe('draw')
+    expect(ids(browse(drawn, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'draw' }))).toEqual(['draw-enemy', 'draw-player'])
+    expect(ids(browse(drawn, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'win' }))).toEqual([])
+    expect(ids(browse(drawn, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'loss' }))).toEqual([])
+    const panel = renderBattlePanel(inspectBattle(drawn, 'draw-1')!)
+    expect(panel).toContain('Recorded outcome (player)')
+    expect(panel).toContain('>draw<')
+    expect(panel.match(/This city's outcome: draw/g)).toHaveLength(2)
+    const rows = renderBrowser(browse(catalog, { ...DEFAULT_BROWSER_QUERY, origin: '' }), { ...DEFAULT_BROWSER_QUERY, origin: '' }, null)
+    expect(rows).toContain('win as player')
+    expect(rows).toContain('loss as enemy')
+    expect(rows).toContain('win as enemy')
+  })
+
+  it('preserves filters for a visible snapshot and clears only the filters that hide another', async () => {
+    const { catalog } = await mixedLibrary()
+    const visibleQuery = { ...DEFAULT_BROWSER_QUERY, round: 1, sort: 'gold' as const, direction: 'asc' as const, pageSize: 2, page: 1 }
+    const visible = revealOccurrence(catalog, visibleQuery, 'h1')
+    expect(visible).toMatchObject({ preserved: true, page: 1, query: visibleQuery })
+    const hidden = revealOccurrence(catalog, visibleQuery, 's1')
+    expect(hidden?.preserved).toBe(false)
+    expect(hidden?.query.origin).toBe('')
+    expect(hidden?.query.round).toBe(1)
+    expect(hidden?.query.sort).toBe('gold')
+    expect(hidden?.query.direction).toBe('asc')
+    expect(hidden?.query.pageSize).toBe(2)
+    expect(browse(catalog, hidden!.query).rows.some((row) => row.occurrence.occurrenceId === 's1')).toBe(true)
+    const offPage = revealOccurrence(catalog, { ...DEFAULT_BROWSER_QUERY, pageSize: 2, page: 1 }, 'h1')
+    expect(offPage).toMatchObject({ preserved: false, page: 2 })
+    expect(offPage?.query.origin).toBe('human')
+    expect(offPage?.query.sort).toBe('capturedAt')
+  })
+
+  it('pages many distinct runs instead of one city repeated across a few runs', () => {
+    const catalog = buildCatalog(distinctRunFile(200), 0)
+    expect(catalog.overview.contents).toBe(200)
+    expect(catalog.overview.occurrences).toBe(200)
+    expect(catalog.overview.runs).toBe(200)
+    expect(catalog.humanRuns).toHaveLength(200)
+    expect(new Set(catalog.rows.map((row) => row.occurrence.contentId)).size).toBe(200)
+    const page = pageRuns(catalog.humanRuns, 2, 50)
+    expect(page.pageCount).toBe(4)
+    expect(page.runs).toHaveLength(50)
+    const html = renderRuns(page, null)
+    expect(html.match(/data-run="/g)).toHaveLength(50)
+    expect(html).toContain('Page 2 of 4')
+    expect(html).not.toContain('run-199')
+    expect(html).not.toContain('run-000')
+    expect(pageRuns(catalog.humanRuns, 9, 50).page).toBe(4)
   })
 
   it('groups human cities in capture order and shows composition changes', async () => {
@@ -231,9 +334,14 @@ describe('snapshot explorer', () => {
     expect(run?.steps[1]?.changes).toEqual([])
     expect(run?.steps[2]?.changes).toEqual([{ kind: 'farm', before: 0, after: 1 }])
     expect(run?.steps[2]).toMatchObject({ round: 2, wins: 1, losses: 0, gold: 92 })
-    expect(run?.steps[0]?.battles[0]).toMatchObject({ battleId: 'b1', outcome: 'win', role: 'player' })
+    expect(run?.steps[0]?.battles[0]).toMatchObject({
+      battleId: 'b1',
+      outcome: 'win',
+      participantOutcome: 'win',
+      role: 'player',
+    })
     expect(run?.steps[1]?.battles).toEqual([])
-    const html = renderRuns(catalog.humanRuns, 'run-a')
+    const html = renderRuns(pageRuns(catalog.humanRuns, 1, 50), run ?? null)
     expect(html).toContain('First capture in this run.')
     expect(html).toContain('farm 0 → 1')
     expect(html).toContain('No battle recorded.')
@@ -611,6 +719,60 @@ function expectedRuns(count: number): { humanRuns: number; progression: number }
     if (origin === 'ai') ai.add(runId)
   }
   return { humanRuns: human.size, progression: human.size + ai.size }
+}
+
+function distinctRunFile(count: number): SnapshotLibraryFile {
+  const contents: SnapshotLibraryFile['contents'] = []
+  const occurrences: SnapshotLibraryFile['occurrences'] = []
+  for (let index = 0; index < count; index += 1) {
+    const contentId = `city-${String(index).padStart(3, '0')}`
+    contents.push({
+      contentId,
+      content: {
+        schemaVersion: 1,
+        rulesVersion: RULES_VERSION,
+        balanceFingerprint: 'cd'.repeat(32),
+        round: index + 1,
+        wins: 0,
+        losses: 0,
+        gold: index,
+        nextId: 2,
+        buildings: [
+          {
+            id: `farm-${index}`,
+            kind: 'farm',
+            x: index % 20,
+            y: 0,
+            w: 1,
+            h: 1,
+            rot: 0,
+            facing: 0,
+            cells: [{ x: index % 20, y: 0 }],
+            scarred: false,
+            locked: false,
+          },
+        ],
+      },
+    })
+    occurrences.push({
+      occurrenceId: `occ-${String(index).padStart(3, '0')}`,
+      contentId,
+      runId: `run-${String(index).padStart(3, '0')}`,
+      capturedAt: new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString(),
+      origin: { type: 'human' },
+      appVersion: APP,
+    })
+  }
+  return {
+    formatVersion: 1,
+    appVersion: APP,
+    exportedAt: EXPORTED_AT,
+    contents,
+    occurrences,
+    battles: [],
+    balances: [],
+    archive: [],
+  }
 }
 
 function bigFile(count: number): SnapshotLibraryFile {

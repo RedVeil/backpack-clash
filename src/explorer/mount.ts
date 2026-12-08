@@ -1,13 +1,17 @@
 import { serializeLibraryFile } from '../persistence/index'
 import type { SnapshotLibrary } from '../persistence/types'
 import { inspectCity } from './city'
+import { eventButton } from './events'
 import {
   browserQueryFromFields,
   buildCatalog,
   browse,
   documentFor,
   inspectBattle,
-  pageForOccurrence,
+  pageForRun,
+  pageRuns,
+  revealOccurrence,
+  RUN_PAGE_SIZE,
   type BrowserFields,
   type BrowserQuery,
   type Catalog,
@@ -36,6 +40,8 @@ export type ExplorerHost = {
 export type ExplorerController = {
   reload: () => Promise<void>
   close: () => void
+  /** Drop listeners and ignore results from work already in flight. */
+  unmount: () => void
 }
 
 type Selection =
@@ -43,11 +49,15 @@ type Selection =
   | { type: 'occurrence'; occurrenceId: string }
   | { type: 'battle'; battleId: string }
 
+const mounted = new WeakMap<object, () => void>()
+
 /**
  * Mount the explorer into `root`. The same mount can later fill a Balance Lab tab.
+ * A second mount on the same root unmounts the previous controller first.
  * Phaser and the live balance table are not imported here.
  */
 export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
+  mounted.get(host.root)?.()
   const now = host.now ?? (() => new Date().toISOString())
   host.root.innerHTML = shell()
   const status = required(host.root, '#explorer-status')
@@ -61,21 +71,21 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
   const form = requiredForm(host.root, '#explorer-filters')
   let catalog: Catalog | null = null
   let page = 1
+  let runPage = 1
   let tab: 'snapshots' | 'runs' = 'snapshots'
   let selection: Selection = { type: 'none' }
   let selectedRun = ''
   let generation = 0
+  let disposed = false
 
-  form.addEventListener('submit', (event) => event.preventDefault())
-  form.addEventListener('input', () => {
+  const onSubmit = (event: Event) => event.preventDefault()
+  const onInput = () => {
     page = 1
     draw()
-  })
-  host.root.addEventListener('click', (event) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-    const button = target.closest('button')
-    if (!(button instanceof HTMLButtonElement)) return
+  }
+  const onClick = (event: Event) => {
+    const button = eventButton(event)
+    if (!button) return
     const action = button.dataset.action
     if (action === 'retry' || action === 'refresh') {
       void reload()
@@ -91,6 +101,9 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
     }
     if (button.dataset.tab === 'snapshots' || button.dataset.tab === 'runs') {
       tab = button.dataset.tab
+      if (tab === 'runs' && catalog && selectedRun) {
+        runPage = pageForRun(catalog.humanRuns, selectedRun, currentQuery().pageSize)
+      }
       draw()
       return
     }
@@ -100,6 +113,11 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
     }
     if (button.dataset.page === 'prev' || button.dataset.page === 'next') {
       page += button.dataset.page === 'prev' ? -1 : 1
+      draw()
+      return
+    }
+    if (button.dataset.runPage === 'prev' || button.dataset.runPage === 'next') {
+      runPage += button.dataset.runPage === 'prev' ? -1 : 1
       draw()
       return
     }
@@ -118,28 +136,45 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
       tab = 'runs'
       draw()
     }
-  })
+  }
   const file = host.root.querySelector('#explorer-import')
-  file?.addEventListener('change', () => {
-    if (!(file instanceof HTMLInputElement) || !file.files || file.files.length === 0) return
+  const onFile = () => {
+    if (!isFileInput(file) || !file.files || file.files.length === 0) return
     const picked = file.files[0]
     if (!picked) return
     void importFile(picked)
     file.value = ''
-  })
+  }
+  form.addEventListener('submit', onSubmit)
+  form.addEventListener('input', onInput)
+  host.root.addEventListener('click', onClick)
+  if (isFileInput(file)) file.addEventListener('change', onFile)
 
+  function unmount(): void {
+    if (disposed) return
+    disposed = true
+    generation += 1
+    form.removeEventListener('submit', onSubmit)
+    form.removeEventListener('input', onInput)
+    host.root.removeEventListener('click', onClick)
+    if (isFileInput(file)) file.removeEventListener('change', onFile)
+    if (mounted.get(host.root) === unmount) mounted.delete(host.root)
+  }
+
+  mounted.set(host.root, unmount)
   void reload()
 
-  return { reload, close: () => host.onClose?.() }
+  return { reload, close: () => host.onClose?.(), unmount }
 
   async function reload(): Promise<void> {
+    if (disposed) return
     const token = ++generation
     status.innerHTML = renderStatus('loading', 'Loading the snapshot library…')
     try {
       const started = performance.now()
       const exportedAt = now()
       const fileData = await host.library.exportLibrary({ appVersion: host.appVersion, exportedAt })
-      if (token !== generation) return
+      if (disposed || token !== generation) return
       catalog = buildCatalog(fileData, performance.now() - started)
       if (selection.type === 'occurrence' && !catalog.byOccurrence.has(selection.occurrenceId)) selection = { type: 'none' }
       if (selection.type === 'battle' && !catalog.battles.has(selection.battleId)) selection = { type: 'none' }
@@ -147,20 +182,21 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
       status.replaceChildren()
       draw()
     } catch (error) {
-      if (token !== generation) return
+      if (disposed || token !== generation) return
       const message = error instanceof Error ? error.message : 'The snapshot library could not be read.'
       status.innerHTML = renderStatus('error', message)
     }
   }
 
   async function exportLibrary(): Promise<void> {
+    if (disposed) return
     const token = ++generation
     transfer.textContent = 'Exporting the library…'
     try {
       const started = performance.now()
       const exportedAt = now()
       const fileData = await host.library.exportLibrary({ appVersion: host.appVersion, exportedAt })
-      if (token !== generation) return
+      if (disposed || token !== generation) return
       downloadLibraryFile(libraryFileName(exportedAt), serializeLibraryFile(fileData))
       catalog = buildCatalog(fileData, performance.now() - started)
       transfer.textContent = `Exported the library at ${exportedAt}.`
@@ -168,7 +204,7 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
       status.replaceChildren()
       draw()
     } catch (error) {
-      if (token !== generation) return
+      if (disposed || token !== generation) return
       const message = error instanceof Error ? error.message : 'Export failed.'
       transfer.innerHTML = renderImportFailure('Export failed. The stored library was not changed.', [
         { code: 'storage', path: '', message },
@@ -177,14 +213,18 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
   }
 
   async function importFile(picked: File): Promise<void> {
+    const token = generation
     transfer.textContent = `Reading ${picked.name}…`
     try {
       const text = await picked.text()
+      if (disposed || token !== generation) return
       const report = await importLibraryText(host.library, text, now())
+      if (disposed || token !== generation) return
       transfer.textContent = summarizeImport(report)
       transfer.dataset.import = 'ok'
       await reload()
     } catch (error) {
+      if (disposed || token !== generation) return
       const failure = describeImportError(error)
       transfer.innerHTML = renderImportFailure(failure.title, failure.issues)
     }
@@ -202,6 +242,16 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
     runTab.setAttribute('aria-selected', tab === 'runs' ? 'true' : 'false')
     snapshots.hidden = tab !== 'snapshots'
     runs.hidden = tab !== 'runs'
+    if (tab === 'runs') {
+      list.innerHTML = ''
+      detail.innerHTML = ''
+      const view = pageRuns(current.humanRuns, runPage, query.pageSize || RUN_PAGE_SIZE)
+      runPage = view.page
+      const selected = current.humanRuns.find((run) => run.runId === selectedRun) ?? null
+      runs.innerHTML = renderRuns(view, selected)
+      return
+    }
+    runs.innerHTML = ''
     if (current.overview.occurrences === 0) {
       list.innerHTML = renderEmptyLibrary()
     } else {
@@ -211,7 +261,6 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
       list.innerHTML = renderBrowser(result, query, selectedId)
     }
     detail.innerHTML = renderSelection(current)
-    runs.innerHTML = renderRuns(current.humanRuns, selectedRun)
   }
 
   function renderSelection(current: Catalog): string {
@@ -234,35 +283,18 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
   }
 
   function showOccurrence(occurrenceId: string): void {
-    const current = catalog
     selection = { type: 'occurrence', occurrenceId }
     tab = 'snapshots'
+    const current = catalog
     if (!current) {
       draw()
       return
     }
-    const row = current.byOccurrence.get(occurrenceId)
-    if (!row) {
-      draw()
-      return
+    const revealed = revealOccurrence(current, currentQuery(), occurrenceId)
+    if (revealed && !revealed.preserved) {
+      writeFields(form, fieldsFromQuery(revealed.query))
+      page = revealed.page
     }
-    writeFields(form, {
-      search: '',
-      origin: row.occurrence.origin.type,
-      round: '',
-      wins: '',
-      losses: '',
-      runId: '',
-      rulesVersion: '',
-      balanceFingerprint: '',
-      outcome: '',
-      recording: '',
-      sort: 'capturedAt',
-      direction: 'desc',
-      pageSize: String(normalizeSize(currentQuery().pageSize)),
-    })
-    const query = currentQuery()
-    page = pageForOccurrence(current, query, occurrenceId)
     draw()
   }
 
@@ -271,8 +303,8 @@ export function mountSnapshotExplorer(host: ExplorerHost): ExplorerController {
     const direction = query.sort === sort && query.direction === 'desc' ? 'asc' : 'desc'
     const sortField = form.querySelector('[name="sort"]')
     const directionField = form.querySelector('[name="direction"]')
-    if (sortField instanceof HTMLSelectElement) sortField.value = sort
-    if (directionField instanceof HTMLSelectElement) directionField.value = direction
+    if (isField(sortField)) sortField.value = sort
+    if (isField(directionField)) directionField.value = direction
     page = 1
     draw()
   }
@@ -319,7 +351,7 @@ function shell(): string {
         <label>Run <input name="runId"></label>
         <label>Rules <input name="rulesVersion"></label>
         <label>Balance <input name="balanceFingerprint"></label>
-        <label>Battle <select name="outcome">
+        <label>This city's outcome <select name="outcome">
           <option value="">Any outcome</option>
           <option value="win">Win</option>
           <option value="loss">Loss</option>
@@ -374,35 +406,79 @@ function readFields(form: HTMLFormElement): BrowserFields {
   }
 }
 
+function fieldsFromQuery(query: BrowserQuery): BrowserFields {
+  return {
+    search: query.search,
+    origin: query.origin,
+    round: query.round === null ? '' : String(query.round),
+    wins: query.wins === null ? '' : String(query.wins),
+    losses: query.losses === null ? '' : String(query.losses),
+    runId: query.runId,
+    rulesVersion: query.rulesVersion,
+    balanceFingerprint: query.balanceFingerprint,
+    outcome: query.outcome,
+    recording: query.recording,
+    sort: query.sort,
+    direction: query.direction,
+    pageSize: String(normalizeSize(query.pageSize)),
+  }
+}
+
 function writeFields(form: HTMLFormElement, fields: BrowserFields): void {
   for (const [name, value] of Object.entries(fields)) {
     const element = form.elements.namedItem(name)
-    if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) element.value = value
+    if (isField(element)) element.value = value
   }
 }
 
 function field(form: HTMLFormElement, name: string): string {
   const element = form.elements.namedItem(name)
-  if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) return element.value
+  if (isField(element)) return element.value
   return ''
 }
 
 function required(root: ParentNode, selector: string): HTMLElement {
   const element = root.querySelector(selector)
-  if (!(element instanceof HTMLElement)) throw new Error(`Missing explorer element ${selector}.`)
+  if (!isNode(element)) throw new Error(`Missing explorer element ${selector}.`)
   return element
 }
 
 function requiredForm(root: ParentNode, selector: string): HTMLFormElement {
   const element = root.querySelector(selector)
-  if (!(element instanceof HTMLFormElement)) throw new Error(`Missing explorer form ${selector}.`)
+  if (!isForm(element)) throw new Error(`Missing explorer form ${selector}.`)
   return element
 }
 
 function requiredButton(root: ParentNode, selector: string): HTMLButtonElement {
   const element = root.querySelector(selector)
-  if (!(element instanceof HTMLButtonElement)) throw new Error(`Missing explorer button ${selector}.`)
+  if (!isButton(element)) throw new Error(`Missing explorer button ${selector}.`)
   return element
+}
+
+function isNode(value: unknown): value is HTMLElement {
+  if (typeof HTMLElement !== 'undefined' && value instanceof HTMLElement) return true
+  return typeof value === 'object' && value !== null && 'querySelector' in value && 'innerHTML' in value
+}
+
+function isForm(value: unknown): value is HTMLFormElement {
+  if (typeof HTMLFormElement !== 'undefined' && value instanceof HTMLFormElement) return true
+  return typeof value === 'object' && value !== null && 'elements' in value && 'addEventListener' in value
+}
+
+function isButton(value: unknown): value is HTMLButtonElement {
+  if (typeof HTMLButtonElement !== 'undefined' && value instanceof HTMLButtonElement) return true
+  return typeof value === 'object' && value !== null && (value as { tagName?: string }).tagName === 'BUTTON'
+}
+
+function isField(value: unknown): value is HTMLInputElement | HTMLSelectElement {
+  if (typeof HTMLInputElement !== 'undefined' && value instanceof HTMLInputElement) return true
+  if (typeof HTMLSelectElement !== 'undefined' && value instanceof HTMLSelectElement) return true
+  return typeof value === 'object' && value !== null && typeof (value as { value?: unknown }).value === 'string'
+}
+
+function isFileInput(value: unknown): value is HTMLInputElement {
+  if (typeof HTMLInputElement !== 'undefined' && value instanceof HTMLInputElement) return true
+  return typeof value === 'object' && value !== null && 'files' in value && 'value' in value
 }
 
 function normalizeSize(value: number): number {

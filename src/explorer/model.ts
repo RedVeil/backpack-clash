@@ -47,9 +47,15 @@ export const DEFAULT_BROWSER_QUERY: BrowserQuery = {
 
 export const PAGE_SIZES = [25, 50, 100] as const
 
+/** Run list page size. The snapshot page size stays independent. */
+export const RUN_PAGE_SIZE = 50
+
 export type BattleLink = {
   battleId: string
+  /** Outcome stored on the battle. Win and loss are the player's result. */
   outcome: BattleRecord['outcome']
+  /** Outcome for the occurrence this link belongs to. */
+  participantOutcome: BattleRecord['outcome']
   endReason: BattleRecord['endReason']
   role: 'player' | 'enemy'
   otherOccurrenceId: string
@@ -204,6 +210,92 @@ export function browse(catalog: Catalog, query: BrowserQuery): BrowserPage {
   }
 }
 
+/**
+ * Outcome of one participant. The stored battle outcome is the player's result.
+ * A draw stays a draw for both cities. An enemy in a player win has lost.
+ */
+export function participantOutcome(
+  role: 'player' | 'enemy',
+  recorded: BattleRecord['outcome'],
+): BattleRecord['outcome'] {
+  if (role === 'player' || recorded === 'draw') return recorded
+  return recorded === 'win' ? 'loss' : 'win'
+}
+
+export type RunPage = {
+  runs: HumanRun[]
+  total: number
+  page: number
+  pageCount: number
+  pageSize: number
+}
+
+export function pageRuns(runs: readonly HumanRun[], page: number, pageSize = RUN_PAGE_SIZE): RunPage {
+  const size = normalizePageSize(pageSize)
+  const pageCount = Math.max(1, Math.ceil(runs.length / size))
+  const current = Math.min(pageCount, Math.max(1, Math.floor(page) || 1))
+  const start = (current - 1) * size
+  return {
+    runs: runs.slice(start, start + size),
+    total: runs.length,
+    page: current,
+    pageCount,
+    pageSize: size,
+  }
+}
+
+export function pageForRun(runs: readonly HumanRun[], runId: string, pageSize = RUN_PAGE_SIZE): number {
+  const size = normalizePageSize(pageSize)
+  const index = runs.findIndex((run) => run.runId === runId)
+  if (index < 0) return 1
+  return Math.floor(index / size) + 1
+}
+
+/**
+ * Filters that already include this snapshot stay as they are.
+ * A filter that excludes it is cleared. Sort and page size stay.
+ */
+export function queryRevealing(query: BrowserQuery, row: BrowserRow): BrowserQuery {
+  const next: BrowserQuery = { ...query }
+  if (next.origin && row.occurrence.origin.type !== next.origin) next.origin = ''
+  if (next.round !== null && row.content.round !== next.round) next.round = null
+  if (next.wins !== null && row.content.wins !== next.wins) next.wins = null
+  if (next.losses !== null && row.content.losses !== next.losses) next.losses = null
+  if (next.runId && !row.occurrence.runId.toLowerCase().includes(next.runId.toLowerCase())) next.runId = ''
+  if (next.rulesVersion && !row.content.rulesVersion.toLowerCase().includes(next.rulesVersion.toLowerCase())) {
+    next.rulesVersion = ''
+  }
+  if (
+    next.balanceFingerprint &&
+    !row.content.balanceFingerprint.toLowerCase().includes(next.balanceFingerprint.toLowerCase())
+  ) {
+    next.balanceFingerprint = ''
+  }
+  if (next.outcome && !row.battles.some((battle) => battle.participantOutcome === next.outcome)) next.outcome = ''
+  if (next.recording && row.recording !== next.recording) next.recording = ''
+  if (next.search && !row.search.includes(next.search.toLowerCase())) next.search = ''
+  return next
+}
+
+export type RevealResult = {
+  query: BrowserQuery
+  page: number
+  /** The snapshot is already on the current page, so the query is unchanged. */
+  preserved: boolean
+}
+
+export function revealOccurrence(catalog: Catalog, query: BrowserQuery, occurrenceId: string): RevealResult | null {
+  const row = catalog.byOccurrence.get(occurrenceId)
+  if (!row) return null
+  const current = browse(catalog, query)
+  if (current.rows.some((entry) => entry.occurrence.occurrenceId === occurrenceId)) {
+    return { query, page: current.page, preserved: true }
+  }
+  const relaxed = queryRevealing(query, row)
+  const page = pageForOccurrence(catalog, relaxed, occurrenceId)
+  return { query: { ...relaxed, page }, page, preserved: false }
+}
+
 export function pageForOccurrence(catalog: Catalog, query: BrowserQuery, occurrenceId: string): number {
   const pageSize = normalizePageSize(query.pageSize)
   const filtered = catalog.rows.filter((row) => matches(row, query))
@@ -227,7 +319,8 @@ export type Metric = {
 
 export function battleMetrics(battle: BattleRecord): Metric[] {
   return [
-    ready('outcome', 'Outcome', battle.outcome),
+    ready('outcome', 'Recorded outcome (player)', battle.outcome),
+    ready('enemy-outcome', 'Enemy outcome', participantOutcome('enemy', battle.outcome)),
     ready('end-reason', 'End reason', battle.endReason),
     ready('duration', 'Duration', `${formatNumber(battle.duration)} s`),
     battle.seed === null ? missing('seed', 'Simulation seed') : ready('seed', 'Simulation seed', battle.seed),
@@ -429,6 +522,7 @@ function indexBattles(battles: readonly BattleRecord[]): Map<string, BattleLink[
     add(battle.playerOccurrenceId, {
       battleId: battle.battleId,
       outcome: battle.outcome,
+      participantOutcome: participantOutcome('player', battle.outcome),
       endReason: battle.endReason,
       role: 'player',
       otherOccurrenceId: battle.enemyOccurrenceId,
@@ -436,6 +530,7 @@ function indexBattles(battles: readonly BattleRecord[]): Map<string, BattleLink[
     add(battle.enemyOccurrenceId, {
       battleId: battle.battleId,
       outcome: battle.outcome,
+      participantOutcome: participantOutcome('enemy', battle.outcome),
       endReason: battle.endReason,
       role: 'enemy',
       otherOccurrenceId: battle.playerOccurrenceId,
@@ -472,7 +567,7 @@ function matches(row: BrowserRow, query: BrowserQuery): boolean {
   ) {
     return false
   }
-  if (query.outcome && !row.battles.some((battle) => battle.outcome === query.outcome)) return false
+  if (query.outcome && !row.battles.some((battle) => battle.participantOutcome === query.outcome)) return false
   if (query.recording && row.recording !== query.recording) return false
   if (query.search && !row.search.includes(query.search.toLowerCase())) return false
   return true
@@ -524,7 +619,7 @@ function searchText(
     profile,
     content.rulesVersion,
     content.balanceFingerprint,
-    ...battles.map((battle) => `${battle.outcome} ${battle.endReason} ${battle.role}`),
+    ...battles.map((battle) => `${battle.participantOutcome} ${battle.endReason} ${battle.role}`),
   ]
     .join(' ')
     .toLowerCase()

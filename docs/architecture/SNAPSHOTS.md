@@ -201,7 +201,9 @@ Canonical JSON of ordinary numbers is engine-local. Integer fields are stable. A
 
 One refresh calls `exportLibrary` once. That is the existing full read: it still scans and checks each stored city and balance fingerprint. Overview, filters, sorting, pagination, city inspection, and run grouping then use that in-memory catalog. Changing a filter does not export or hash again.
 
-The browser defaults to human origin and newest capture first. Page size is 50 (25 and 100 are also offered). A page renders only its rows.
+The browser defaults to human origin and newest capture first. Page size is 50 (25 and 100 are also offered). A page renders only its rows. The run list uses the same page size and its own page index. The hidden tab is left empty, so a large run list is not built while the snapshot table is on screen.
+
+Selecting a snapshot that is already on the current page keeps the filters, sort, and page. Opening a snapshot from a battle or a run clears only the filters that exclude it, then moves to the page that contains it.
 
 Unique runs are distinct run ids that have a human or AI occurrence. A scripted opponent does not add a run, including when it shares the player's run id or when its run id is only scripted. The run tab lists human captures only. Scripted cities are opened from the battle they fought.
 
@@ -213,7 +215,11 @@ Schema 1 facing numbers are shown as east, south, west, north (0, 1, 2, 3). That
 
 Battle fields that the record does not have are the word "unavailable". That includes a null seed, a null keep-destruction time, enemy end gold, and per-building destruction time. A stored zero, such as a spawn count or player end gold, stays zero. An empty destroyed-building list is "none".
 
-There is no resimulation, replay, deletion, or cleanup in this slice.
+The outcome stored on a battle is the player's result. The browser, the outcome filter, and each city's battle link use that city's own result: the enemy in a player win is shown as a loss, and a draw stays a draw for both. The battle inspector keeps the stored value and labels it "Recorded outcome (player)". The enemy outcome next to it is that same record flipped, not a second stored field.
+
+`mountSnapshotExplorer` returns `unmount`. Unmount removes the listeners and ignores a read, export, or import that finishes afterwards. Mounting the same element again unmounts the previous controller first. `close` only asks the host to hide the explorer, so a Balance Lab tab can keep the mount and call `unmount` when the tab is removed.
+
+If IndexedDB cannot be opened, the game entry shows Retry and Back to game. A failed open does not keep a controller, and the shared library promise is cleared by `openGameLibrary`, so the next attempt opens the database again. Leaving the explorer before that attempt finishes does not leave the failure on screen.
 
 ### Measurements
 
