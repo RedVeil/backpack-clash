@@ -142,14 +142,14 @@ Sequence for one ready action:
 
 1. `firstOutputIssue` rejects a military building whose output is blocked or out of bounds. Nothing is written.
 2. `lockAllBuildings` commits the city.
-3. `fingerprintBalance(balance)`, `captureCityContent`, and `createOccurrence` build the player row. `commitSnapshot` writes it, including the balance document.
-4. `scriptedRivalForWins(wins)` selects the opponent only after that write resolves.
+3. The attempt copies the balance configuration, freezes that copy, and fingerprints the copy. `captureCityContent` and `createOccurrence` build the player row. `commitSnapshot` writes it with that same copy. A later edit to the live configuration does not change this attempt.
+4. `scriptedRivalForWins` selects the opponent only after that write resolves.
 5. The opponent is written as `origin: { type: 'scripted', agent: 'rivalForWins', profile }` where `profile` is the win count that selected the layout. The battle cites that occurrence id. The layout index is not a participant.
 6. The caller resolves the fight. Storage is not inside the simulation.
 7. `battleRecordFromFight({ seed: null, fight })` and `commitBattle` store the summary.
 8. Playback and `settleFight` run only after the battle write resolves.
 
-A scripted rival is not a player run. Its snapshot round is 1 and its wins and losses are 0, so the same layout stays one content row. Gold, `nextId`, building order, cells, facing, scars, and locks are copied from the city that enters the fight.
+A scripted rival is not a player run. Its content round is the round of this encounter. Its wins and losses stay 0, so the player's career is not copied onto the layout. The same layout encountered on another round is another content row. Gold, `nextId`, building order, cells, facing, scars, and locks are copied from the city that enters the fight.
 
 The same `runId` is kept for every round of the page session. Restart or a new page load mints a new id. The live run is not stored; previous runs remain in the library under their ids.
 
@@ -158,7 +158,8 @@ The same `runId` is kept for every round of the page session. Restart or a new p
 Retries and failures:
 
 - A second Ready click while a save is in flight is ignored.
-- The attempt mints the occurrence ids, the battle id, and the timestamps once. The run id is the one the caller passes for that run. A retry passes the attempt back. `commitSnapshot` and `commitBattle` of the same bodies are no-ops, so a retry does not insert a second city.
+- The attempt mints the occurrence ids, the battle id, and the timestamps once, and keeps the frozen balance copy. The run id is the one the caller passes for that run. A retry passes the attempt back. `commitSnapshot` and `commitBattle` of the same bodies are no-ops, so a retry does not insert a second city.
+- If opening IndexedDB throws before that attempt exists, nothing is written. The next Ready creates a new attempt.
 - A failed battle write leaves the cities that were already committed. Closing the page in that state does the same. Nothing deletes those cities.
 - `storage`, `validation`, and `conflict` stay on the build screen with the reason and Retry save. The fight does not start.
 - Restart drops the in-memory attempt and keeps whatever rows were already written.

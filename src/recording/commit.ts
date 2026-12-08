@@ -25,7 +25,7 @@ export type CommitInput = {
   run: RunState
   runId: string
   origin: SnapshotOrigin
-  selectOpponent: (wins: number) => OpponentSpec
+  selectOpponent: (encounter: { round: number; wins: number }) => OpponentSpec
   resolve: (player: City, enemy: City) => FightResult
 }
 
@@ -61,7 +61,7 @@ export function createCommitController() {
           origin: input.origin,
           runId: input.runId,
         },
-        selectOpponent: () => input.selectOpponent(run.wins),
+        selectOpponent: () => input.selectOpponent({ round: run.round, wins: run.wins }),
         resolve: input.resolve,
       })
       attempt = result.attempt

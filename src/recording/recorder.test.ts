@@ -8,6 +8,7 @@ import { resolveSiege } from '../sim/fight'
 import { lockAllBuildings, makeBuilding } from '../sim/placement'
 import { createRun } from '../sim/run'
 import type { City, FightOutcome, FightResult, RunState } from '../sim/types'
+import { SnapshotStorageError } from '../snapshot/errors'
 import { fingerprintBalance, RULES_VERSION } from '../snapshot/index'
 import type { Clock } from './clock'
 import { createCommitController, type CommitController, type CommitResult } from './commit'
@@ -101,7 +102,7 @@ async function commit(
   input: {
     runId?: string
     resolve?: (player: City, enemy: City) => FightResult
-    selectOpponent?: (wins: number) => ReturnType<typeof scriptedRivalForWins>
+    selectOpponent?: (encounter: { round: number; wins: number }) => ReturnType<typeof scriptedRivalForWins>
     origin?: { type: 'human' } | { type: 'ai'; agent?: string; profile?: string }
   } = {},
 ): Promise<CommitResult> {
@@ -109,7 +110,7 @@ async function commit(
     run,
     runId: input.runId ?? 'run-1',
     origin: input.origin ?? { type: 'human' },
-    selectOpponent: input.selectOpponent ?? ((wins) => scriptedRivalForWins(wins)),
+    selectOpponent: input.selectOpponent ?? ((encounter) => scriptedRivalForWins(encounter)),
     resolve: input.resolve ?? (() => fight('win')),
   })
 }
@@ -120,11 +121,11 @@ describe('battle recording', () => {
     const run = { ...createRun(), city: orderedCity() }
     let playerWasStored = false
     const result = await commit(controller, recorder, run, {
-      selectOpponent: (wins) => {
+      selectOpponent: (encounter) => {
         const stored = [...database.occurrences.values()]
         playerWasStored = stored.length === 1 && stored[0]?.origin.type === 'human'
         expect(database.battles.size).toBe(0)
-        return scriptedRivalForWins(wins)
+        return scriptedRivalForWins(encounter)
       },
     })
     expect(playerWasStored).toBe(true)
@@ -239,9 +240,9 @@ describe('battle recording', () => {
     let selections = 0
     const run = createRun()
     const first = commit(controller, recorder, run, {
-      selectOpponent: (wins) => {
+      selectOpponent: (encounter) => {
         selections += 1
-        return scriptedRivalForWins(wins)
+        return scriptedRivalForWins(encounter)
       },
     })
     const second = await commit(controller, recorder, run)
@@ -400,9 +401,9 @@ describe('battle recording', () => {
     const { database, controller, recorder } = memoryHarness()
     let selected = false
     const result = await commit(controller, recorder, blockedRun(), {
-      selectOpponent: (wins) => {
+      selectOpponent: (encounter) => {
         selected = true
-        return scriptedRivalForWins(wins)
+        return scriptedRivalForWins(encounter)
       },
     })
     expect(result.status).toBe('invalid')
@@ -448,4 +449,142 @@ describe('battle recording', () => {
     expect(stored?.playerDestroyedIds).toEqual([...direct.playerDestroyedIds])
     expect(stored?.enemyDestroyedIds).toEqual([...direct.enemyDestroyedIds])
   })
+
+  it('keeps the encounter round on a scripted rival without copying the player record', async () => {
+    const { library, controller, recorder } = memoryHarness()
+    const early = await commit(controller, recorder, { ...createRun(), round: 4, wins: 2, losses: 1 }, { runId: 'career' })
+    const later = await commit(
+      controller,
+      recorder,
+      { ...createRun(), round: 6, wins: 2, losses: 1 },
+      { runId: 'career' },
+    )
+    const repeat = await commit(controller, recorder, { ...createRun(), round: 4, wins: 2, losses: 1 }, { runId: 'career' })
+    expect(early.status).toBe('recorded')
+    expect(later.status).toBe('recorded')
+    expect(repeat.status).toBe('recorded')
+    const scripted = (await library.query({ runId: 'career', origin: 'scripted' })).sort(
+      (left, right) => left.content.round - right.content.round || left.occurrence.occurrenceId.localeCompare(right.occurrence.occurrenceId),
+    )
+    expect(scripted.map((entry) => entry.content.round)).toEqual([4, 4, 6])
+    expect(scripted.every((entry) => entry.content.wins === 0 && entry.content.losses === 0)).toBe(true)
+    const round4 = scripted.filter((entry) => entry.content.round === 4)
+    expect(round4[0]?.contentId).toBe(round4[1]?.contentId)
+    expect(round4[0]?.occurrence.occurrenceId).not.toBe(round4[1]?.occurrence.occurrenceId)
+    expect(scripted.find((entry) => entry.content.round === 6)?.contentId).not.toBe(round4[0]?.contentId)
+    expect(scripted[0]?.occurrence.origin).toEqual({ type: 'scripted', agent: 'rivalForWins', profile: '2' })
+    const human = await library.query({ runId: 'career', origin: 'human' })
+    expect(human.map((entry) => [entry.content.round, entry.content.wins, entry.content.losses]).sort()).toEqual([
+      [4, 2, 1],
+      [4, 2, 1],
+      [6, 2, 1],
+    ])
+  })
+
+  it('retries with the balance copy taken when the attempt was created', async () => {
+    const config = { id: 'balance-live', stipend: 12, nested: { fee: 1 } }
+    const originalFingerprint = fingerprintBalance(structuredClone(config))
+    const database = createMemoryDatabase()
+    const fault: PersistFault = { failNext: true }
+    const library = openMemoryLibrary(database, { persistFault: fault })
+    const recorder = new BattleRecorder(library, testClock(), {
+      appVersion: APP_VERSION,
+      rulesVersion: RULES_VERSION,
+      balanceConfig: config,
+    })
+    const controller = createCommitController()
+    const failed = await commit(controller, recorder, createRun())
+    expect(failed.status).toBe('failed')
+    if (failed.status !== 'failed' || !failed.attempt) return
+    config.stipend = 99
+    config.nested.fee = 5
+    expect(failed.attempt.balanceFingerprint).toBe(originalFingerprint)
+    expect(() => {
+      ;(failed.attempt as { balanceConfig: { stipend: number } }).balanceConfig.stipend = 1
+    }).toThrow(TypeError)
+    const retry = await commit(controller, recorder, failed.run)
+    expect(retry.status).toBe('recorded')
+    if (retry.status !== 'recorded') return
+    expect(retry.attempt.balanceFingerprint).toBe(originalFingerprint)
+    expect(retry.attempt.playerContent.balanceFingerprint).toBe(originalFingerprint)
+    const stored = await library.getBalance(originalFingerprint)
+    expect(stored?.config).toEqual({ id: 'balance-live', stipend: 12, nested: { fee: 1 } })
+    expect(fingerprintBalance(stored?.config)).toBe(originalFingerprint)
+    expect(database.balances.size).toBe(1)
+  })
+
+  it('records on the next ready when IndexedDB fails before an attempt exists', async () => {
+    const real = new IDBFactory()
+    const name = 'backpack-clash.snapshots.open-retry'
+    let opens = 0
+    const factory = {
+      open(databaseName: string, version?: number) {
+        opens += 1
+        if (opens === 1) return rejectedOpen()
+        return real.open(databaseName, version)
+      },
+    } as IDBFactory
+    const controller = createCommitController()
+    const clock = testClock()
+    const failed = await controller.commit(
+      () =>
+        openIndexedDbLibrary({ factory, name }).then(
+          (library) =>
+            new BattleRecorder(library, clock, {
+              appVersion: APP_VERSION,
+              rulesVersion: RULES_VERSION,
+              balanceConfig: balance,
+            }),
+        ),
+      {
+        run: createRun(),
+        runId: 'run-open',
+        origin: { type: 'human' },
+        selectOpponent: (encounter) => scriptedRivalForWins(encounter),
+        resolve: () => fight('win'),
+      },
+    )
+    expect(failed.status).toBe('failed')
+    if (failed.status !== 'failed') return
+    expect(failed.attempt).toBeNull()
+    expect(failed.error).toBeInstanceOf(SnapshotStorageError)
+    expect(controller.pending).toBe(false)
+    const retry = await controller.commit(
+      () =>
+        openIndexedDbLibrary({ factory, name }).then(
+          (library) =>
+            new BattleRecorder(library, clock, {
+              appVersion: APP_VERSION,
+              rulesVersion: RULES_VERSION,
+              balanceConfig: balance,
+            }),
+        ),
+      {
+        run: failed.run,
+        runId: 'run-open',
+        origin: { type: 'human' },
+        selectOpponent: (encounter) => scriptedRivalForWins(encounter),
+        resolve: () => fight('win'),
+      },
+    )
+    expect(retry.status).toBe('recorded')
+    if (retry.status !== 'recorded') return
+    const library = await openIndexedDbLibrary({ factory: real, name })
+    const entries = await library.query({ runId: 'run-open' })
+    expect(entries).toHaveLength(2)
+    expect(await library.queryBattles()).toHaveLength(1)
+    expect(entries.find((entry) => entry.occurrence.origin.type === 'scripted')?.content.round).toBe(1)
+    await library.close()
+  })
 })
+
+function rejectedOpen(): IDBOpenDBRequest {
+  const request = {
+    error: new DOMException('The database failed to open.'),
+    onerror: null as ((this: IDBRequest, event: Event) => void) | null,
+  } as IDBOpenDBRequest
+  queueMicrotask(() => {
+    request.onerror?.call(request, new Event('error'))
+  })
+  return request
+}

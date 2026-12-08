@@ -94,7 +94,8 @@ export class BattleRecorder {
   }
 
   private begin(player: PlayerCommit): BattleAttempt {
-    const balanceFingerprint = fingerprintBalance(this.options.balanceConfig)
+    const balanceConfig = frozenCopy(this.options.balanceConfig)
+    const balanceFingerprint = fingerprintBalance(balanceConfig)
     const city = structuredClone(player.city)
     const content = captureCityContent({
       city,
@@ -115,7 +116,7 @@ export class BattleRecorder {
     return {
       runId: player.runId,
       balanceFingerprint,
-      balanceConfig: this.options.balanceConfig,
+      balanceConfig,
       rulesVersion: this.options.rulesVersion,
       appVersion: this.options.appVersion,
       playerCity: city,
@@ -197,6 +198,21 @@ export class BattleRecorder {
     attempt.enemyContent = content
     attempt.enemyOccurrence = occurrence
   }
+}
+
+/** Deep copy that later edits to the caller's object cannot reach. */
+function frozenCopy(value: unknown): unknown {
+  return deepFreeze(structuredClone(value))
+}
+
+function deepFreeze(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value
+  if (Array.isArray(value)) {
+    for (const entry of value) deepFreeze(entry)
+  } else {
+    for (const key of Object.keys(value)) deepFreeze((value as Record<string, unknown>)[key])
+  }
+  return Object.freeze(value)
 }
 
 function doneResult(attempt: BattleAttempt): RecordResult {

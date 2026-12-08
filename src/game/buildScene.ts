@@ -243,7 +243,7 @@ export class BuildScene extends Phaser.Scene {
       run: this.run,
       runId: this.runId,
       origin: { type: 'human' },
-      selectOpponent: (wins) => scriptedRivalForWins(wins),
+      selectOpponent: (encounter) => scriptedRivalForWins(encounter),
       resolve: (player, enemy) => resolveSiege(player, enemy, { replay: true }),
     })
     this.refresh()
