@@ -162,24 +162,17 @@ describe('simulation regression', () => {
     }
   }, 600_000)
 
-  it('locks mirrored city results as a known side-asymmetry defect', () => {
+  it('draws the mirrored benchmark cities', () => {
     expect(regressionReference).not.toBeNull()
     if (!regressionReference) return
-    const expected: Record<string, 'win' | 'loss'> = {
-      'congestion-gate': 'win',
-      'symmetry-barracks': 'loss',
-    }
-    const flagged = BENCH_SCENARIOS.filter((scenario) => scenario.knownDefect === 'side-asymmetry').map(
-      (scenario) => scenario.id,
-    )
-    expect(flagged).toEqual(Object.keys(expected))
-    for (const [id, outcome] of Object.entries(expected)) {
+    for (const id of ['congestion-gate', 'symmetry-barracks']) {
       const row = regressionReference.scenarios.find((scenario) => scenario.id === id)
-      expect(row?.knownDefect).toBe('side-asymmetry')
-      expect(row?.behavior.outcome).toBe(outcome)
-      expect(row?.behavior.playerSpawned).toBe(row?.behavior.enemySpawned)
-      expect(row?.behavior.playerEndGold).toBe(row?.behavior.enemyEndGold)
-      expect(row?.behavior.playerSpawned).toBeGreaterThan(0)
+      expect(row?.knownDefect, id).toBeNull()
+      expect(row?.behavior.outcome, id).toBe('draw')
+      expect(row?.behavior.playerSpawned, id).toBe(row?.behavior.enemySpawned)
+      expect(row?.behavior.playerEndGold, id).toBe(row?.behavior.enemyEndGold)
+      expect(row?.behavior.playerKeepDestroyedAt, id).toBe(row?.behavior.enemyKeepDestroyedAt)
+      expect(row?.behavior.playerSpawned, id).toBeGreaterThan(0)
     }
   })
 

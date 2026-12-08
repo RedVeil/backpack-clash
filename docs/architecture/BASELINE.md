@@ -1,5 +1,5 @@
 # Baseline validation — E00.2
-Status: audit of `main` a7664f1 on 2026-12-07. No gameplay code changed. Evidence tags: **[run]** executed, **[read]** code inspection, **[assume]** unverified inference. Architecture detail: [SYSTEM_MAP](SYSTEM_MAP.md). Follow-up plan: [MIGRATION_PLAN](../implementation/MIGRATION_PLAN.md). E00.3a locks this behavior, including side asymmetry as a known defect, in [BENCHMARK](BENCHMARK.md).
+Status: audit of `main` a7664f1 on 2026-12-07. No gameplay code changed in that audit. Evidence tags: **[run]** executed, **[read]** code inspection, **[assume]** unverified inference. Architecture detail: [SYSTEM_MAP](SYSTEM_MAP.md). Follow-up plan: [MIGRATION_PLAN](../implementation/MIGRATION_PLAN.md). E00.3a locked this behavior, including side asymmetry, in [BENCHMARK](BENCHMARK.md). E00.3d later removed that bias; the audit below is the pre-fix record. The correction is in [SYMMETRY](SYMMETRY.md).
 
 ## 1. Commands and results [run]
 Environment: Linux, Node 22.23.5, npm 10.9.9, `npm ci` from lockfile (41 packages, `found 0 vulnerabilities`).
@@ -67,7 +67,7 @@ Classification: **Reuse** = fits as is; **Extend** = keep and add; **Replace** =
 | Build UI | Flat shop, tooltips, upgrade panel | Extend (categories, inspector, overlays, previews) | E11 |
 
 ## 4. Defects and divergences (verified)
-1. **Side asymmetry** in unit combat (§2). Biases every AI/tournament metric. Fix changes battle outcomes, so it needs owner approval.
+1. **Side asymmetry** in unit combat (§2). Biases every AI/tournament metric. E00.3d later corrected it; this row is the pre-fix audit. The correction is in [SYMMETRY](SYMMETRY.md).
 2. **Rules only in UI** (keep immovable, valid output, commit sequence): AI calling `sim/` could bypass them [read].
 3. **Performance**: ≈2 ms per tick, dominated by recomputing 8 flow fields each tick [run, pre-E00.3b]. That is ≈1 800 fights per core-hour [assume, extrapolated]. E00.3b caches unchanged fields. E00.3c speeds the Dijkstra runs that remain. The measured effect of both is in [BENCHMARK](BENCHMARK.md). This row is the pre-cache audit.
 4. **Global mutable config**: two configs cannot run in one process; tests mutate shared state [read].

@@ -99,7 +99,7 @@ describe('snapshot explorer', () => {
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, wins: 1 }))).toEqual(['h2'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, losses: 2 }))).toEqual(['h3'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, runId: 'run-a' }))).toEqual(['h2', 'h1b', 'h1'])
-    expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, rulesVersion: 'prototype-0.2' }))).toEqual(['h3'])
+    expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, rulesVersion: 'prototype-0.1' }))).toEqual(['h3'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', balanceFingerprint: catalog.rows.find((row) => row.occurrence.occurrenceId === 'h3')!.content.balanceFingerprint.slice(0, 8) }))).toEqual(['h3'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'win' }))).toEqual(['s2', 'h1'])
     expect(ids(browse(once, { ...DEFAULT_BROWSER_QUERY, origin: '', outcome: 'loss' }))).toEqual(['h2', 's1'])
@@ -532,6 +532,8 @@ async function mixedLibrary(): Promise<{ catalog: Catalog; library: SnapshotLibr
     gold: 5,
     buildings: [farm('solo', [{ x: 1, y: 2 }])],
   })
+  // Stored as prototype-0.1 so a version filter still returns this row
+  // after the live constant moved to prototype-0.2.
   await save(
     library,
     'h3',
@@ -546,7 +548,7 @@ async function mixedLibrary(): Promise<{ catalog: Catalog; library: SnapshotLibr
       gold: 10,
       buildings: [barracks('old', [{ x: 1, y: 1 }], { facing: 1 })],
     },
-    'prototype-0.2',
+    'prototype-0.1',
     balanceB,
   )
   await library.commitBattle(

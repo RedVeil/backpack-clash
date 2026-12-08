@@ -83,12 +83,15 @@ describe('flow-field cache', () => {
   })
 
   it('rebuilds smash when the contact mask changes and not when it is unchanged', () => {
-    const scenario = scenarioById('symmetry-barracks')
-    const marching = observeSiege(scenario.player, scenario.enemy, { duration: 30, replay: false })
+    // target-smash is still marching at 8s and is in building contact by 12s,
+    // with no deaths yet, so rush stays on the cold field. symmetry-barracks
+    // no longer reaches a building inside this window.
+    const scenario = scenarioById('target-smash')
+    const marching = observeSiege(scenario.player, scenario.enemy, { duration: 8, replay: false })
     expect(marching.observation.meter.invalidations['contact-mask']).toBe(0)
     expect(marching.observation.meter.flow.smash.calls).toBe(2)
     expect(marching.observation.meter.flow.smash.hits).toBe(marching.observation.meter.ticks * 2)
-    const observed = observeSiege(scenario.player, scenario.enemy, { duration: 40, replay: false })
+    const observed = observeSiege(scenario.player, scenario.enemy, { duration: 12, replay: false })
     const meter = observed.observation.meter
     expect(meter.invalidations['contact-mask']).toBeGreaterThan(0)
     expect(meter.flow.smash.invalidations['contact-mask']).toBe(meter.invalidations['contact-mask'])
@@ -98,7 +101,7 @@ describe('flow-field cache', () => {
     expect(meter.flow.loot.invalidations['contact-mask']).toBe(0)
     expect(meter.flow.smash.hits).toBeGreaterThan(0)
     expect(meter.flow.rush.calls).toBe(2)
-    const plain = resolveSiege(scenario.player, scenario.enemy, { duration: 40, replay: false })
+    const plain = resolveSiege(scenario.player, scenario.enemy, { duration: 12, replay: false })
     expect(withoutFrames(observed.result)).toEqual(withoutFrames(plain))
   })
 
