@@ -1,0 +1,838 @@
+import type { UnitOrder, UnitRole } from '../balance'
+import { isPlainObject } from '../snapshot/canonical'
+import type { ConfigIssue } from './errors'
+import { CONFIG_LIMITS } from './limits'
+import { HEADQUARTERS_KIND, WALL_KIND } from './version'
+
+const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{0,63}$/
+
+const ROOT_KEYS = [
+  'buildings',
+  'fight',
+  'grid',
+  'keepOrigin',
+  'lossesToEnd',
+  'scarYield',
+  'shop',
+  'startGold',
+  'stipend',
+  'units',
+  'upgrades',
+  'winsToEnd',
+] as const
+
+const FIGHT_KEYS = [
+  'avoidBreakCost',
+  'breakCost',
+  'duration',
+  'engageRange',
+  'meleeRange',
+  'neutralTiles',
+  'rangedEngageRange',
+  'smashBreakCost',
+  'tick',
+  'towerNeutralReach',
+  'unitSize',
+] as const
+
+const BUILDING_KEYS = [
+  'base',
+  'cost',
+  'damage',
+  'goldPulse',
+  'h',
+  'hp',
+  'interval',
+  'label',
+  'loot',
+  'range',
+  'scars',
+  'shape',
+  'spawnCount',
+  'spawns',
+  'upkeep',
+  'upgradeOf',
+  'w',
+] as const
+
+const UNIT_KEYS = [
+  'attackBuildings',
+  'damage',
+  'hp',
+  'interval',
+  'label',
+  'order',
+  'peelToUnits',
+  'role',
+  'speed',
+] as const
+
+const UPGRADE_KEYS = ['cost', 'into'] as const
+
+const UNIT_ROLE_SET = {
+  antiCav: true,
+  assault: true,
+  hq: true,
+  raid: true,
+  ranged: true,
+  siege: true,
+} as const satisfies Record<UnitRole, true>
+const UNIT_ORDER_SET = {
+  hunt: true,
+  loot: true,
+  rush: true,
+  siege: true,
+  smash: true,
+} as const satisfies Record<UnitOrder, true>
+const UNIT_ROLES = Object.keys(UNIT_ROLE_SET) as (keyof typeof UNIT_ROLE_SET)[]
+const UNIT_ORDERS = Object.keys(UNIT_ORDER_SET) as (keyof typeof UNIT_ORDER_SET)[]
+
+type NumRule = {
+  integer?: boolean
+  min?: number
+  max?: number
+  exclusiveMin?: boolean
+}
+
+type Maybe<T> = { status: 'absent' | 'invalid' } | { status: 'ok'; value: T }
+
+type ParsedBuilding = {
+  id: string
+  w: number | null
+  h: number | null
+  spawns: Maybe<string>
+  range: Maybe<number>
+  goldPulse: Maybe<number>
+  damage: Maybe<number>
+  upkeep: Maybe<number>
+  interval: Maybe<number>
+  spawnCount: Maybe<number>
+  base: boolean | null
+  upgradeOf: Maybe<string>
+  hasSpawns: boolean
+  hasRange: boolean
+  hasGold: boolean
+}
+
+type ParsedUpgrade = {
+  into: string
+  cost: number
+}
+
+const absent: Maybe<never> = { status: 'absent' }
+
+/**
+ * Structural checks for a schema 1 body. An empty list means the value is valid.
+ * The input is not mutated. Unknown fields are errors, so a typo is not ignored.
+ */
+export function validateConfig(value: unknown): readonly ConfigIssue[] {
+  const issues: ConfigIssue[] = []
+  if (!isPlainObject(value)) {
+    issues.push({ code: 'type', path: '$', message: 'Configuration must be an object.' })
+    return Object.freeze(issues)
+  }
+  rejectUnknown(value, ROOT_KEYS, issues)
+  const grid = requireNumber(value, 'grid', issues, { integer: true, min: CONFIG_LIMITS.grid.min, max: CONFIG_LIMITS.grid.max })
+  requireNumber(value, 'startGold', issues, { min: CONFIG_LIMITS.gold.min, max: CONFIG_LIMITS.gold.max })
+  requireNumber(value, 'stipend', issues, { min: CONFIG_LIMITS.gold.min, max: CONFIG_LIMITS.gold.max })
+  requireNumber(value, 'scarYield', issues, { min: CONFIG_LIMITS.fraction.min, max: CONFIG_LIMITS.fraction.max })
+  requireNumber(value, 'winsToEnd', issues, { integer: true, min: CONFIG_LIMITS.caps.min, max: CONFIG_LIMITS.caps.max })
+  requireNumber(value, 'lossesToEnd', issues, { integer: true, min: CONFIG_LIMITS.caps.min, max: CONFIG_LIMITS.caps.max })
+  const origin = readOrigin(value, issues)
+  readShop(value, issues)
+  const breakCosts = readFight(value, issues)
+  const units = readUnits(value, issues)
+  const buildings = readBuildings(value, issues, grid)
+  const upgrades = readUpgrades(value, issues)
+  if (breakCosts !== null && breakCosts.breakCost !== breakCosts.smash) {
+    issues.push({
+      code: 'contradiction',
+      path: 'fight.breakCost',
+      message: 'fight.breakCost must equal fight.smashBreakCost. breakCost is the unused alias of smashBreakCost.',
+    })
+  }
+  relate(issues, grid, origin, units, buildings, upgrades)
+  return Object.freeze(issues)
+}
+
+function relate(
+  issues: ConfigIssue[],
+  grid: number | null,
+  origin: { x: number; y: number } | null,
+  units: ReadonlySet<string> | null,
+  buildings: ReadonlyMap<string, ParsedBuilding> | null,
+  upgrades: ReadonlyMap<string, readonly ParsedUpgrade[]> | null,
+): void {
+  if (!buildings || !units || !upgrades) return
+  const keep = buildings.get(HEADQUARTERS_KIND)
+  if (keep && grid !== null && origin && keep.w !== null && keep.h !== null) {
+    if (origin.x + keep.w > grid || origin.y + keep.h > grid) {
+      issues.push({
+        code: 'contradiction',
+        path: 'keepOrigin',
+        message: `keep at keepOrigin (${origin.x}, ${origin.y}) with footprint ${keep.w}×${keep.h} does not fit on a ${grid}×${grid} grid.`,
+      })
+    }
+  }
+  for (const [id, building] of buildings) {
+    checkClass(issues, id, building, units)
+    checkSpecialization(issues, id, building, buildings, upgrades)
+  }
+  const claimed = new Map<string, string>()
+  for (const [base, options] of upgrades) {
+    if (!buildings.has(base)) {
+      issues.push({
+        code: 'reference',
+        path: `upgrades.${base}`,
+        message: `upgrades.${base} refers to unknown building "${base}".`,
+      })
+    }
+    const parent = buildings.get(base)
+    const seen = new Set<string>()
+    options.forEach((option, index) => {
+      const path = `upgrades.${base}[${index}].into`
+      if (seen.has(option.into)) {
+        issues.push({
+          code: 'duplicate',
+          path,
+          message: `${path} repeats specialization "${option.into}".`,
+        })
+      } else if (claimed.has(option.into)) {
+        issues.push({
+          code: 'duplicate',
+          path,
+          message: `${path} names "${option.into}", which is already an upgrade of ${claimed.get(option.into)}.`,
+        })
+      } else {
+        claimed.set(option.into, base)
+      }
+      seen.add(option.into)
+      if (option.into === HEADQUARTERS_KIND) {
+        issues.push({
+          code: 'contradiction',
+          path,
+          message: `${path} cannot specialize a building into ${HEADQUARTERS_KIND}.`,
+        })
+      }
+      const target = buildings.get(option.into)
+      if (!target) {
+        issues.push({
+          code: 'reference',
+          path,
+          message: `${path} refers to unknown building "${option.into}".`,
+        })
+        return
+      }
+      if (target.upgradeOf.status === 'ok' && target.upgradeOf.value !== base) {
+        issues.push({
+          code: 'contradiction',
+          path,
+          message: `${path} names "${option.into}", whose upgradeOf is "${target.upgradeOf.value}" rather than "${base}".`,
+        })
+      }
+      if (target.upgradeOf.status === 'absent') {
+        issues.push({
+          code: 'contradiction',
+          path,
+          message: `${path} names "${option.into}", which does not set upgradeOf to "${base}".`,
+        })
+      }
+      if (
+        parent &&
+        parent.w !== null &&
+        parent.h !== null &&
+        target.w !== null &&
+        target.h !== null &&
+        (parent.w !== target.w || parent.h !== target.h)
+      ) {
+        issues.push({
+          code: 'contradiction',
+          path: `buildings.${option.into}`,
+          message: `buildings.${option.into} footprint ${target.w}×${target.h} does not match ${base} footprint ${parent.w}×${parent.h}. Schema 1 specializations keep the base footprint.`,
+        })
+      }
+    })
+  }
+}
+
+function checkClass(issues: ConfigIssue[], id: string, building: ParsedBuilding, units: ReadonlySet<string>): void {
+  const markers = Number(building.hasSpawns) + Number(building.hasRange) + Number(building.hasGold)
+  if (markers > 1) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}`,
+      message: `buildings.${id} sets more than one of spawns, range, and goldPulse. Those markers are mutually exclusive.`,
+    })
+  }
+  if (id === HEADQUARTERS_KIND && markers > 0) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}`,
+      message: `buildings.${id} cannot produce units, pulse gold, or attack. It is only the headquarters.`,
+    })
+  }
+  if (id === WALL_KIND && markers > 0) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}`,
+      message: `buildings.${id} is the obstacle kind and cannot also be an economy, military, or tower building.`,
+    })
+  }
+  if (building.spawnCount.status !== 'absent' && !building.hasSpawns) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.spawnCount`,
+      message: `buildings.${id}.spawnCount is set without spawns. spawnCount is the military batch size.`,
+    })
+  }
+  if (building.upkeep.status !== 'absent' && !building.hasSpawns) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.upkeep`,
+      message: `buildings.${id}.upkeep is set without spawns. upkeep is the gold paid when a military pulse fires.`,
+    })
+  }
+  if (building.damage.status !== 'absent' && !building.hasRange) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.damage`,
+      message: `buildings.${id}.damage is set without range. Building damage is tower damage.`,
+    })
+  }
+  if (building.spawns.status === 'ok' && !units.has(building.spawns.value)) {
+    issues.push({
+      code: 'reference',
+      path: `buildings.${id}.spawns`,
+      message: `buildings.${id}.spawns refers to unknown unit "${building.spawns.value}".`,
+    })
+  }
+  if (markers !== 1) return
+  if (building.hasSpawns && building.spawns.status === 'ok') {
+    requireCompanion(issues, building.interval, `buildings.${id}.interval`, 'spawns')
+    requireCompanion(issues, building.upkeep, `buildings.${id}.upkeep`, 'spawns')
+  }
+  if (building.hasRange && building.range.status === 'ok') {
+    requireCompanion(issues, building.interval, `buildings.${id}.interval`, 'range')
+    requireCompanion(issues, building.damage, `buildings.${id}.damage`, 'range')
+  }
+  if (building.hasGold && building.goldPulse.status === 'ok') {
+    requireCompanion(issues, building.interval, `buildings.${id}.interval`, 'goldPulse')
+  }
+}
+
+function requireCompanion<T>(issues: ConfigIssue[], field: Maybe<T>, path: string, marker: string): void {
+  if (field.status === 'absent') {
+    issues.push({
+      code: 'required',
+      path,
+      message: `${path} is required when ${marker} is set.`,
+    })
+  }
+}
+
+function checkSpecialization(
+  issues: ConfigIssue[],
+  id: string,
+  building: ParsedBuilding,
+  buildings: ReadonlyMap<string, ParsedBuilding>,
+  upgrades: ReadonlyMap<string, readonly ParsedUpgrade[]>,
+): void {
+  if (id === HEADQUARTERS_KIND && building.base === true) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.base`,
+      message: `buildings.${id} cannot be a shop building. The run places the headquarters.`,
+    })
+  }
+  if (building.upgradeOf.status !== 'ok') return
+  const parentId = building.upgradeOf.value
+  if (id === HEADQUARTERS_KIND) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.upgradeOf`,
+      message: `buildings.${id} cannot be a specialization.`,
+    })
+  }
+  if (building.base === true) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}`,
+      message: `buildings.${id} cannot be a shop base and a specialization.`,
+    })
+  }
+  if (parentId === id) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.upgradeOf`,
+      message: `buildings.${id}.upgradeOf cannot name itself.`,
+    })
+  }
+  if (!buildings.has(parentId)) {
+    issues.push({
+      code: 'reference',
+      path: `buildings.${id}.upgradeOf`,
+      message: `buildings.${id}.upgradeOf refers to unknown building "${parentId}".`,
+    })
+    return
+  }
+  const parent = buildings.get(parentId)
+  if (parent && parent.upgradeOf.status === 'ok') {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.upgradeOf`,
+      message: `buildings.${id}.upgradeOf chains through "${parentId}", which is itself a specialization. Schema 1 upgrades are one step.`,
+    })
+  }
+  const listed = upgrades.get(parentId)?.some((option) => option.into === id) ?? false
+  if (!listed) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.upgradeOf`,
+      message: `buildings.${id}.upgradeOf is "${parentId}", but upgrades.${parentId} does not list it.`,
+    })
+  }
+}
+
+function readOrigin(record: Record<string, unknown>, issues: ConfigIssue[]): { x: number; y: number } | null {
+  const value = requireObject(record, 'keepOrigin', issues)
+  if (!value) return null
+  rejectUnknown(value, ['x', 'y'], issues, 'keepOrigin')
+  const x = requireNumber(value, 'x', issues, { integer: true, min: CONFIG_LIMITS.origin.min, max: CONFIG_LIMITS.origin.max }, 'keepOrigin')
+  const y = requireNumber(value, 'y', issues, { integer: true, min: CONFIG_LIMITS.origin.min, max: CONFIG_LIMITS.origin.max }, 'keepOrigin')
+  if (x === null || y === null) return null
+  return { x, y }
+}
+
+function readShop(record: Record<string, unknown>, issues: ConfigIssue[]): void {
+  const value = requireObject(record, 'shop', issues)
+  if (!value) return
+  rejectUnknown(value, ['moveFeeFraction'], issues, 'shop')
+  requireNumber(
+    value,
+    'moveFeeFraction',
+    issues,
+    { min: CONFIG_LIMITS.fraction.min, max: CONFIG_LIMITS.fraction.max },
+    'shop',
+  )
+}
+
+function readFight(
+  record: Record<string, unknown>,
+  issues: ConfigIssue[],
+): { breakCost: number; smash: number } | null {
+  const value = requireObject(record, 'fight', issues)
+  if (!value) return null
+  rejectUnknown(value, FIGHT_KEYS, issues, 'fight')
+  const step = { min: CONFIG_LIMITS.stepCost.min, max: CONFIG_LIMITS.stepCost.max }
+  const distance = { exclusiveMin: true, min: CONFIG_LIMITS.distance.minExclusive, max: CONFIG_LIMITS.distance.max }
+  const breakCost = requireNumber(value, 'breakCost', issues, step, 'fight')
+  const smash = requireNumber(value, 'smashBreakCost', issues, step, 'fight')
+  requireNumber(value, 'avoidBreakCost', issues, step, 'fight')
+  requireNumber(value, 'tick', issues, { exclusiveMin: true, min: CONFIG_LIMITS.tick.minExclusive, max: CONFIG_LIMITS.tick.max }, 'fight')
+  requireNumber(
+    value,
+    'duration',
+    issues,
+    { exclusiveMin: true, min: CONFIG_LIMITS.duration.minExclusive, max: CONFIG_LIMITS.duration.max },
+    'fight',
+  )
+  requireNumber(value, 'neutralTiles', issues, { integer: true, min: CONFIG_LIMITS.neutralTiles.min, max: CONFIG_LIMITS.neutralTiles.max }, 'fight')
+  requireNumber(
+    value,
+    'unitSize',
+    issues,
+    { exclusiveMin: true, min: CONFIG_LIMITS.unitSize.minExclusive, max: CONFIG_LIMITS.unitSize.max },
+    'fight',
+  )
+  requireNumber(value, 'engageRange', issues, distance, 'fight')
+  requireNumber(value, 'rangedEngageRange', issues, distance, 'fight')
+  requireNumber(value, 'meleeRange', issues, distance, 'fight')
+  requireNumber(value, 'towerNeutralReach', issues, { min: CONFIG_LIMITS.reach.min, max: CONFIG_LIMITS.reach.max }, 'fight')
+  if (breakCost === null || smash === null) return null
+  return { breakCost, smash }
+}
+
+function readUnits(record: Record<string, unknown>, issues: ConfigIssue[]): ReadonlySet<string> | null {
+  const value = requireObject(record, 'units', issues)
+  if (!value) return null
+  const ids = new Set<string>()
+  for (const id of Object.keys(value)) {
+    const path = `units.${id}`
+    if (!IDENTIFIER.test(id)) {
+      issues.push({
+        code: 'type',
+        path,
+        message: `${path} must use an identifier of letters and digits, starting with a letter.`,
+      })
+      continue
+    }
+    const spec = value[id]
+    if (!isPlainObject(spec)) {
+      issues.push({ code: 'type', path, message: `${path} must be an object.` })
+      continue
+    }
+    ids.add(id)
+    rejectUnknown(spec, UNIT_KEYS, issues, path)
+    requireNumber(spec, 'hp', issues, { exclusiveMin: true, min: CONFIG_LIMITS.hp.minExclusive, max: CONFIG_LIMITS.hp.max }, path)
+    requireNumber(spec, 'damage', issues, { min: CONFIG_LIMITS.stat.min, max: CONFIG_LIMITS.stat.max }, path)
+    requireNumber(
+      spec,
+      'interval',
+      issues,
+      { exclusiveMin: true, min: CONFIG_LIMITS.interval.minExclusive, max: CONFIG_LIMITS.interval.max },
+      path,
+    )
+    requireNumber(spec, 'speed', issues, { exclusiveMin: true, min: CONFIG_LIMITS.speed.minExclusive, max: CONFIG_LIMITS.speed.max }, path)
+    requireEnum(spec, 'role', issues, UNIT_ROLES, path)
+    requireEnum(spec, 'order', issues, UNIT_ORDERS, path)
+    requireBoolean(spec, 'peelToUnits', issues, path)
+    requireBoolean(spec, 'attackBuildings', issues, path)
+    requireLabel(spec, 'label', issues, path)
+  }
+  return ids
+}
+
+function readBuildings(
+  record: Record<string, unknown>,
+  issues: ConfigIssue[],
+  grid: number | null,
+): ReadonlyMap<string, ParsedBuilding> | null {
+  const value = requireObject(record, 'buildings', issues)
+  if (!value) return null
+  if (!Object.prototype.hasOwnProperty.call(value, HEADQUARTERS_KIND)) {
+    issues.push({
+      code: 'required',
+      path: `buildings.${HEADQUARTERS_KIND}`,
+      message: `buildings.${HEADQUARTERS_KIND} is required.`,
+    })
+  }
+  const buildings = new Map<string, ParsedBuilding>()
+  for (const id of Object.keys(value)) {
+    const path = `buildings.${id}`
+    if (!IDENTIFIER.test(id)) {
+      issues.push({
+        code: 'type',
+        path,
+        message: `${path} must use an identifier of letters and digits, starting with a letter.`,
+      })
+      continue
+    }
+    const spec = value[id]
+    if (!isPlainObject(spec)) {
+      issues.push({ code: 'type', path, message: `${path} must be an object.` })
+      continue
+    }
+    rejectUnknown(spec, BUILDING_KEYS, issues, path)
+    const w = requireNumber(spec, 'w', issues, { integer: true, min: CONFIG_LIMITS.footprint.min, max: CONFIG_LIMITS.footprint.max }, path)
+    const h = requireNumber(spec, 'h', issues, { integer: true, min: CONFIG_LIMITS.footprint.min, max: CONFIG_LIMITS.footprint.max }, path)
+    requireNumber(spec, 'cost', issues, { min: CONFIG_LIMITS.gold.min, max: CONFIG_LIMITS.gold.max }, path)
+    requireNumber(spec, 'hp', issues, { exclusiveMin: true, min: CONFIG_LIMITS.hp.minExclusive, max: CONFIG_LIMITS.hp.max }, path)
+    requireNumber(spec, 'loot', issues, { min: CONFIG_LIMITS.stat.min, max: CONFIG_LIMITS.stat.max }, path)
+    requireShape(spec, issues, path)
+    requireBoolean(spec, 'scars', issues, path)
+    requireLabel(spec, 'label', issues, path)
+    const parsed = readBuildingExtras(spec, issues, path, id, w, h)
+    buildings.set(id, parsed)
+    if (grid !== null && w !== null && h !== null && (w > grid || h > grid)) {
+      issues.push({
+        code: 'contradiction',
+        path,
+        message: `${path} footprint ${w}×${h} does not fit on a grid of ${grid}.`,
+      })
+    }
+  }
+  return buildings
+}
+
+function readBuildingExtras(
+  spec: Record<string, unknown>,
+  issues: ConfigIssue[],
+  path: string,
+  id: string,
+  w: number | null,
+  h: number | null,
+): ParsedBuilding {
+  const hasSpawns = Object.prototype.hasOwnProperty.call(spec, 'spawns')
+  const hasRange = Object.prototype.hasOwnProperty.call(spec, 'range')
+  const hasGold = Object.prototype.hasOwnProperty.call(spec, 'goldPulse')
+  return {
+    id,
+    w,
+    h,
+    hasSpawns,
+    hasRange,
+    hasGold,
+    spawns: hasSpawns ? readMaybeIdent(spec.spawns, `${path}.spawns`, issues) : absent,
+    range: hasRange
+      ? readMaybeNumber(spec.range, `${path}.range`, issues, {
+          exclusiveMin: true,
+          min: CONFIG_LIMITS.distance.minExclusive,
+          max: CONFIG_LIMITS.distance.max,
+        })
+      : absent,
+    goldPulse: hasGold
+      ? readMaybeNumber(spec.goldPulse, `${path}.goldPulse`, issues, { min: CONFIG_LIMITS.stat.min, max: CONFIG_LIMITS.stat.max })
+      : absent,
+    damage: readOptionalNumber(spec, 'damage', path, issues, { min: CONFIG_LIMITS.stat.min, max: CONFIG_LIMITS.stat.max }),
+    upkeep: readOptionalNumber(spec, 'upkeep', path, issues, { min: CONFIG_LIMITS.gold.min, max: CONFIG_LIMITS.gold.max }),
+    interval: readOptionalNumber(spec, 'interval', path, issues, {
+      exclusiveMin: true,
+      min: CONFIG_LIMITS.interval.minExclusive,
+      max: CONFIG_LIMITS.interval.max,
+    }),
+    spawnCount: readOptionalNumber(spec, 'spawnCount', path, issues, {
+      integer: true,
+      min: CONFIG_LIMITS.spawnCount.min,
+      max: CONFIG_LIMITS.spawnCount.max,
+    }),
+    base: readOptionalBoolean(spec, 'base', path, issues),
+    upgradeOf: Object.prototype.hasOwnProperty.call(spec, 'upgradeOf')
+      ? readMaybeIdent(spec.upgradeOf, `${path}.upgradeOf`, issues)
+      : absent,
+  }
+}
+
+function readUpgrades(
+  record: Record<string, unknown>,
+  issues: ConfigIssue[],
+): ReadonlyMap<string, readonly ParsedUpgrade[]> | null {
+  const value = requireObject(record, 'upgrades', issues)
+  if (!value) return null
+  const upgrades = new Map<string, ParsedUpgrade[]>()
+  for (const id of Object.keys(value)) {
+    const path = `upgrades.${id}`
+    if (!IDENTIFIER.test(id)) {
+      issues.push({
+        code: 'type',
+        path,
+        message: `${path} must use an identifier of letters and digits, starting with a letter.`,
+      })
+      continue
+    }
+    const rows = value[id]
+    if (!Array.isArray(rows) || !isDense(rows)) {
+      issues.push({ code: 'type', path, message: `${path} must be an array.` })
+      continue
+    }
+    const parsed: ParsedUpgrade[] = []
+    rows.forEach((row, index) => {
+      const rowPath = `${path}[${index}]`
+      if (!isPlainObject(row)) {
+        issues.push({ code: 'type', path: rowPath, message: `${rowPath} must be an object.` })
+        return
+      }
+      rejectUnknown(row, UPGRADE_KEYS, issues, rowPath)
+      const into = requireIdent(row, 'into', issues, rowPath)
+      const cost = requireNumber(row, 'cost', issues, { min: CONFIG_LIMITS.gold.min, max: CONFIG_LIMITS.gold.max }, rowPath)
+      if (into === null || cost === null) return
+      parsed.push({ into, cost })
+    })
+    upgrades.set(id, parsed)
+  }
+  return upgrades
+}
+
+function readOptionalNumber(
+  record: Record<string, unknown>,
+  key: string,
+  parent: string,
+  issues: ConfigIssue[],
+  rule: NumRule,
+): Maybe<number> {
+  if (!Object.prototype.hasOwnProperty.call(record, key)) return absent
+  return readMaybeNumber(record[key], `${parent}.${key}`, issues, rule)
+}
+
+function readOptionalBoolean(
+  record: Record<string, unknown>,
+  key: string,
+  parent: string,
+  issues: ConfigIssue[],
+): boolean | null {
+  if (!Object.prototype.hasOwnProperty.call(record, key)) return null
+  const path = `${parent}.${key}`
+  if (typeof record[key] !== 'boolean') {
+    issues.push({ code: 'type', path, message: `${path} must be a boolean.` })
+    return null
+  }
+  return record[key]
+}
+
+function readMaybeNumber(value: unknown, path: string, issues: ConfigIssue[], rule: NumRule): Maybe<number> {
+  const parsed = readNumber(value, path, issues, rule)
+  if (parsed === null) return { status: 'invalid' }
+  return { status: 'ok', value: parsed }
+}
+
+function readMaybeIdent(value: unknown, path: string, issues: ConfigIssue[]): Maybe<string> {
+  if (typeof value !== 'string') {
+    issues.push({ code: 'type', path, message: `${path} must be a string.` })
+    return { status: 'invalid' }
+  }
+  if (!IDENTIFIER.test(value)) {
+    issues.push({
+      code: 'type',
+      path,
+      message: `${path} must be an identifier of letters and digits, starting with a letter.`,
+    })
+    return { status: 'invalid' }
+  }
+  return { status: 'ok', value }
+}
+
+function requireObject(
+  record: Record<string, unknown>,
+  key: string,
+  issues: ConfigIssue[],
+): Record<string, unknown> | null {
+  if (!Object.prototype.hasOwnProperty.call(record, key)) {
+    issues.push({ code: 'required', path: key, message: `${key} is required.` })
+    return null
+  }
+  const value = record[key]
+  if (!isPlainObject(value)) {
+    issues.push({ code: 'type', path: key, message: `${key} must be an object.` })
+    return null
+  }
+  return value
+}
+
+function requireNumber(
+  record: Record<string, unknown>,
+  key: string,
+  issues: ConfigIssue[],
+  rule: NumRule,
+  parent = '',
+): number | null {
+  const path = parent ? `${parent}.${key}` : key
+  if (!Object.prototype.hasOwnProperty.call(record, key)) {
+    issues.push({ code: 'required', path, message: `${path} is required.` })
+    return null
+  }
+  return readNumber(record[key], path, issues, rule)
+}
+
+function readNumber(value: unknown, path: string, issues: ConfigIssue[], rule: NumRule): number | null {
+  if (typeof value !== 'number') {
+    issues.push({ code: 'type', path, message: `${path} must be a number.` })
+    return null
+  }
+  if (!Number.isFinite(value)) {
+    issues.push({ code: 'finite', path, message: `${path} must be a finite number.` })
+    return null
+  }
+  let ok = true
+  if (rule.integer && !Number.isSafeInteger(value)) {
+    issues.push({ code: 'integer', path, message: `${path} must be an integer.` })
+    ok = false
+  }
+  const tooLow = rule.min !== undefined && (rule.exclusiveMin ? value <= rule.min : value < rule.min)
+  const tooHigh = rule.max !== undefined && value > rule.max
+  if (tooLow || tooHigh) {
+    issues.push({ code: 'range', path, message: rangeMessage(path, rule) })
+    ok = false
+  }
+  return ok ? value : null
+}
+
+function rangeMessage(path: string, rule: NumRule): string {
+  const low =
+    rule.min === undefined ? null : rule.exclusiveMin ? `greater than ${rule.min}` : `at least ${rule.min}`
+  const high = rule.max === undefined ? null : `at most ${rule.max}`
+  if (low && high) return `${path} must be ${low} and ${high}.`
+  if (low) return `${path} must be ${low}.`
+  if (high) return `${path} must be ${high}.`
+  return `${path} is out of range.`
+}
+
+function requireBoolean(record: Record<string, unknown>, key: string, issues: ConfigIssue[], parent: string): void {
+  const path = `${parent}.${key}`
+  if (!Object.prototype.hasOwnProperty.call(record, key)) {
+    issues.push({ code: 'required', path, message: `${path} is required.` })
+    return
+  }
+  if (typeof record[key] !== 'boolean') {
+    issues.push({ code: 'type', path, message: `${path} must be a boolean.` })
+  }
+}
+
+function requireLabel(record: Record<string, unknown>, key: string, issues: ConfigIssue[], parent: string): void {
+  const path = `${parent}.${key}`
+  if (!Object.prototype.hasOwnProperty.call(record, key)) {
+    issues.push({ code: 'required', path, message: `${path} is required.` })
+    return
+  }
+  const value = record[key]
+  if (typeof value !== 'string') {
+    issues.push({ code: 'type', path, message: `${path} must be a string.` })
+    return
+  }
+  if (value.length < 1 || value.length > CONFIG_LIMITS.label) {
+    issues.push({
+      code: 'range',
+      path,
+      message: `${path} must be 1 to ${CONFIG_LIMITS.label} characters.`,
+    })
+  }
+}
+
+function requireShape(record: Record<string, unknown>, issues: ConfigIssue[], parent: string): void {
+  const path = `${parent}.shape`
+  if (!Object.prototype.hasOwnProperty.call(record, 'shape')) {
+    issues.push({ code: 'required', path, message: `${path} is required.` })
+    return
+  }
+  if (record.shape !== 'rect') {
+    issues.push({ code: 'type', path, message: `${path} must be "rect".` })
+  }
+}
+
+function requireEnum<T extends string>(
+  record: Record<string, unknown>,
+  key: string,
+  issues: ConfigIssue[],
+  allowed: readonly T[],
+  parent: string,
+): void {
+  const path = `${parent}.${key}`
+  if (!Object.prototype.hasOwnProperty.call(record, key)) {
+    issues.push({ code: 'required', path, message: `${path} is required.` })
+    return
+  }
+  const value = record[key]
+  if (typeof value !== 'string' || !allowed.includes(value as T)) {
+    issues.push({ code: 'type', path, message: `${path} must be one of ${allowed.join(', ')}.` })
+  }
+}
+
+function requireIdent(
+  record: Record<string, unknown>,
+  key: string,
+  issues: ConfigIssue[],
+  parent: string,
+): string | null {
+  const path = `${parent}.${key}`
+  if (!Object.prototype.hasOwnProperty.call(record, key)) {
+    issues.push({ code: 'required', path, message: `${path} is required.` })
+    return null
+  }
+  const parsed = readMaybeIdent(record[key], path, issues)
+  return parsed.status === 'ok' ? parsed.value : null
+}
+
+function rejectUnknown(
+  record: Record<string, unknown>,
+  allowed: readonly string[],
+  issues: ConfigIssue[],
+  parent = '',
+): void {
+  for (const key of Object.keys(record)) {
+    if (allowed.includes(key)) continue
+    const path = parent ? `${parent}.${key}` : key
+    issues.push({ code: 'unknown-field', path, message: `${path} is not part of configuration schema 1.` })
+  }
+}
+
+function isDense(value: readonly unknown[]): boolean {
+  return value.every((_, index) => Object.prototype.hasOwnProperty.call(value, index))
+}
