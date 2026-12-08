@@ -1,7 +1,7 @@
 import type { UnitOrder, UnitRole } from '../balance'
 import { isPlainObject } from '../snapshot/canonical'
 import type { ConfigIssue } from './errors'
-import { CONFIG_LIMITS } from './limits'
+import { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
 import { HEADQUARTERS_KIND, WALL_KIND } from './version'
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{0,63}$/
@@ -140,17 +140,21 @@ export function validateConfig(value: unknown): readonly ConfigIssue[] {
   requireNumber(value, 'lossesToEnd', issues, { integer: true, min: CONFIG_LIMITS.caps.min, max: CONFIG_LIMITS.caps.max })
   const origin = readOrigin(value, issues)
   readShop(value, issues)
-  const breakCosts = readFight(value, issues)
+  const fight = readFight(value, issues)
   const units = readUnits(value, issues)
   const buildings = readBuildings(value, issues, grid)
   const upgrades = readUpgrades(value, issues)
-  if (breakCosts !== null && breakCosts.breakCost !== breakCosts.smash) {
+  if (fight.breakCost !== null && fight.smash !== null && fight.breakCost !== fight.smash) {
     issues.push({
       code: 'contradiction',
       path: 'fight.breakCost',
       message: 'fight.breakCost must equal fight.smashBreakCost. breakCost is the unused alias of smashBreakCost.',
     })
   }
+  if (grid !== null && fight.neutral !== null && fight.smash !== null && fight.avoid !== null) {
+    checkFlowDistance(issues, grid, fight.neutral, fight.smash, fight.avoid)
+  }
+  if (fight.duration !== null && fight.tick !== null) checkTickCount(issues, fight.duration, fight.tick)
   relate(issues, grid, origin, units, buildings, upgrades)
   return Object.freeze(issues)
 }
@@ -416,27 +420,22 @@ function readShop(record: Record<string, unknown>, issues: ConfigIssue[]): void 
   )
 }
 
-function readFight(
-  record: Record<string, unknown>,
-  issues: ConfigIssue[],
-): { breakCost: number; smash: number } | null {
+type ParsedFight = {
+  breakCost: number | null
+  smash: number | null
+  avoid: number | null
+  tick: number | null
+  duration: number | null
+  neutral: number | null
+}
+
+function readFight(record: Record<string, unknown>, issues: ConfigIssue[]): ParsedFight {
+  const empty: ParsedFight = { breakCost: null, smash: null, avoid: null, tick: null, duration: null, neutral: null }
   const value = requireObject(record, 'fight', issues)
-  if (!value) return null
+  if (!value) return empty
   rejectUnknown(value, FIGHT_KEYS, issues, 'fight')
-  const step = { min: CONFIG_LIMITS.stepCost.min, max: CONFIG_LIMITS.stepCost.max }
+  const step = { integer: true, min: CONFIG_LIMITS.stepCost.min, max: CONFIG_LIMITS.stepCost.max }
   const distance = { exclusiveMin: true, min: CONFIG_LIMITS.distance.minExclusive, max: CONFIG_LIMITS.distance.max }
-  const breakCost = requireNumber(value, 'breakCost', issues, step, 'fight')
-  const smash = requireNumber(value, 'smashBreakCost', issues, step, 'fight')
-  requireNumber(value, 'avoidBreakCost', issues, step, 'fight')
-  requireNumber(value, 'tick', issues, { exclusiveMin: true, min: CONFIG_LIMITS.tick.minExclusive, max: CONFIG_LIMITS.tick.max }, 'fight')
-  requireNumber(
-    value,
-    'duration',
-    issues,
-    { exclusiveMin: true, min: CONFIG_LIMITS.duration.minExclusive, max: CONFIG_LIMITS.duration.max },
-    'fight',
-  )
-  requireNumber(value, 'neutralTiles', issues, { integer: true, min: CONFIG_LIMITS.neutralTiles.min, max: CONFIG_LIMITS.neutralTiles.max }, 'fight')
   requireNumber(
     value,
     'unitSize',
@@ -448,8 +447,79 @@ function readFight(
   requireNumber(value, 'rangedEngageRange', issues, distance, 'fight')
   requireNumber(value, 'meleeRange', issues, distance, 'fight')
   requireNumber(value, 'towerNeutralReach', issues, { min: CONFIG_LIMITS.reach.min, max: CONFIG_LIMITS.reach.max }, 'fight')
-  if (breakCost === null || smash === null) return null
-  return { breakCost, smash }
+  return {
+    breakCost: requireNumber(value, 'breakCost', issues, step, 'fight'),
+    smash: requireNumber(value, 'smashBreakCost', issues, step, 'fight'),
+    avoid: requireNumber(value, 'avoidBreakCost', issues, step, 'fight'),
+    tick: requireNumber(value, 'tick', issues, { exclusiveMin: true, min: CONFIG_LIMITS.tick.minExclusive }, 'fight'),
+    duration: requireNumber(value, 'duration', issues, { exclusiveMin: true, min: CONFIG_LIMITS.duration.minExclusive }, 'fight'),
+    neutral: requireNumber(
+      value,
+      'neutralTiles',
+      issues,
+      { integer: true, min: CONFIG_LIMITS.neutralTiles.min, max: CONFIG_LIMITS.neutralTiles.max },
+      'fight',
+    ),
+  }
+}
+
+/**
+ * Cells a path can cross on the lane, excluding one goal cell.
+ * Width is city + neutral + city. Height is the city grid.
+ */
+export function lanePathSteps(grid: number, neutralTiles: number): number {
+  return (grid + neutralTiles + grid) * grid - 1
+}
+
+/** Largest positive integer break cost whose worst-case path still fits. */
+export function maxBreakCost(grid: number, neutralTiles: number): number {
+  const steps = lanePathSteps(grid, neutralTiles)
+  const sentinel = Math.floor((FLOW_UNREACHABLE - 1) / steps)
+  const int32 = Math.floor(FLOW_INT32_MAX / steps)
+  return Math.min(sentinel, int32)
+}
+
+/**
+ * True when `steps` edges of `edge` sum to more than `limit`.
+ * `limit` is the largest sum that is still representable.
+ */
+export function accumulatedExceeds(steps: number, edge: number, limit: number): boolean {
+  if (edge > limit) return true
+  if (steps <= 0) return false
+  return steps > Math.floor(limit / edge)
+}
+
+function checkFlowDistance(
+  issues: ConfigIssue[],
+  grid: number,
+  neutral: number,
+  smash: number,
+  avoid: number,
+): void {
+  const steps = lanePathSteps(grid, neutral)
+  const edge = Math.max(OPEN_TILE_COST, smash, avoid)
+  const exceedsSentinel = accumulatedExceeds(steps, edge, FLOW_UNREACHABLE - 1)
+  const exceedsInt32 = accumulatedExceeds(steps, edge, FLOW_INT32_MAX)
+  if (!exceedsSentinel && !exceedsInt32) return
+  const path = avoid > smash ? 'fight.avoidBreakCost' : 'fight.smashBreakCost'
+  const width = grid + neutral + grid
+  issues.push({
+    code: 'contradiction',
+    path,
+    message: `${path} of ${edge} can sum to more than a flow field can store over ${steps} steps on a ${width}×${grid} lane. Distances live in an Int32Array (at most ${FLOW_INT32_MAX}) and a distance of ${FLOW_UNREACHABLE} or more is unreachable.`,
+  })
+}
+
+function checkTickCount(issues: ConfigIssue[], duration: number, tick: number): void {
+  const ratio = duration / tick
+  const ticks = Number.isFinite(ratio) ? Math.round(ratio) : Number.POSITIVE_INFINITY
+  if (Number.isSafeInteger(ticks) && ticks >= 1 && ticks <= MAX_SIM_TICKS) return
+  const shown = Number.isFinite(ticks) ? String(ticks) : 'a non-finite count'
+  issues.push({
+    code: 'contradiction',
+    path: 'fight.duration',
+    message: `fight.duration ${duration} and fight.tick ${tick} round to ${shown} ticks. The fight loop runs Math.round(duration / tick) iterations, from 1 to ${MAX_SIM_TICKS}.`,
+  })
 }
 
 function readUnits(record: Record<string, unknown>, issues: ConfigIssue[]): ReadonlySet<string> | null {

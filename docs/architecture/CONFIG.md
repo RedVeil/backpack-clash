@@ -21,13 +21,13 @@ The wide types in `src/config/types.ts` accept a different catalogue. They are n
 | `scarYield` | 0.75 | Scarred eco gold, tower damage, military spawn charge |
 | `winsToEnd` / `lossesToEnd` | 10 / 3 | Run end. A draw increments neither |
 | `shop.moveFeeFraction` | 0.2 | Fee after a building is locked |
-| `fight.tick` | 0.05 s | Simulation step |
-| `fight.duration` | 75 s | Timeout when `resolveSiege` is not given another duration |
+| `fight.tick` | 0.05 s | Simulation step. The loop count is `Math.round(duration / tick)` |
+| `fight.duration` | 75 s | Timeout when `resolveSiege` is not given another duration. 75 / 0.05 rounds to 1,500 ticks |
 | `fight.neutralTiles` | 8 | Empty columns between the cities |
 | `fight.towerNeutralReach` | 2 | How far towers fire into that gap |
 | `fight.engageRange` / `rangedEngageRange` | 3 / 7 | Peel distance. Only `role: 'ranged'` uses the wider value |
 | `fight.meleeRange` | 2.5 | Strike distance |
-| `fight.smashBreakCost` / `avoidBreakCost` | 4 / 1000 | Flow-field cost to step on an enemy building |
+| `fight.smashBreakCost` / `avoidBreakCost` | 4 / 1000 | Integer flow-field cost to step on an enemy building. An empty tile costs 1, hardcoded in `enemyStepCost` |
 | Building `cost`, `hp`, `w`, `h`, `loot`, `interval`, `goldPulse`, `upkeep`, `spawnCount`, `range`, `damage` | see `balance.ts` | Shop, combat, economy |
 | Unit `hp`, `damage`, `interval`, `speed` | see `balance.ts` | Spawned unit |
 | Upgrade `cost` | 22–40 | One-step specialization |
@@ -152,7 +152,7 @@ Section views (`economySettings`, `worldSettings`, `progressionSettings`) are fr
 | `integer` | A grid, count, or coordinate is not a safe integer |
 | `range` | Outside the safety bounds below |
 | `reference` | `spawns`, an upgrade base, or `into` does not name a unit or building in this document |
-| `contradiction` | The combinations listed in the audit: mixed class markers, keep or wall given a class, footprint mismatch, upgrade graph disagreement, `breakCost !== smashBreakCost`, keep that does not fit on the grid |
+| `contradiction` | Mixed class markers, keep or wall given a class, footprint mismatch, upgrade graph disagreement, `breakCost !== smashBreakCost`, keep that does not fit, a break cost whose worst-case path does not fit in the flow field, or a duration/tick pair whose rounded tick count is outside 1…100,000 |
 | `unknown-field` | A key schema 1 does not define. A typo is not dropped |
 
 The bounds are safety limits, not tuning targets. Today's numbers sit inside them.
@@ -164,9 +164,8 @@ The bounds are safety limits, not tuning targets. Today's numbers sit inside the
 | gold, costs, upkeep | 0–1e9 |
 | `scarYield`, `moveFeeFraction` | 0–1. A scar yield above 1 would increase output |
 | win and loss caps | integers 1–10,000 |
-| `fight.tick` | greater than 0 and at most 60 |
-| `fight.duration` | greater than 0 and at most 3,600 |
-| break costs | 0–1e9. Negative costs break the flow field. `avoidBreakCost` is not required to exceed `smashBreakCost` |
+| `fight.tick`, `fight.duration` | each greater than 0. Together, `Math.round(duration / tick)` must be an integer from 1 to 100,000 |
+| `breakCost`, `smashBreakCost`, `avoidBreakCost` | integers from 1 to 2,147,483,647, and the worst-case lane path must stay below the flow sentinel |
 | `neutralTiles` | integers 0–64 |
 | `unitSize` | greater than 0 and at most 10 |
 | engage, melee, and tower `range` | greater than 0 and at most 10,000 |
@@ -179,6 +178,20 @@ The bounds are safety limits, not tuning targets. Today's numbers sit inside the
 | `spawnCount` | integers 1–100 |
 
 `deserializeConfig` rejects duplicate keys before `JSON.parse`, including keys that differ only by a `\u` escape. `validateConfig` on an object cannot see duplicates `JSON.parse` has already collapsed. Identifiers are the same letter-and-digit pattern the snapshot library uses for building kinds.
+
+### Implementation limitations and design rules
+
+The pathfinder and the tick loop force the joint checks above. They are limits of this prototype's data structures, not GDD battle-length or break-cost targets. A later pathfinder can raise them without a balance change. The shipped numbers are far inside them: break costs 4 and 1,000 on a 68×30 lane, and 1,500 ticks.
+
+| Check | Kind | Why it is here |
+|---|---|---|
+| Break costs are positive integers | Implementation limitation | `dist` is an `Int32Array`. A fractional cost is truncated. `0` is the goal-cell distance, so a free building step is indistinguishable from a goal. A negative step breaks the search. |
+| Worst-case distance `< 1_000_000_000` | Implementation limitation | `fight.ts` fills unvisited cells with `INF = 1_000_000_000` and treats `dist >= INF` as unreachable, including `alt >= dist[ni]` when the cell is still at the sentinel. The worst case is `(lane cells − 1) × max(1, smashBreakCost, avoidBreakCost)`. Lane width is `grid + neutralTiles + grid` and height is `grid`. One empty-tile step costs the hardcoded `1`. |
+| That same sum `<= 2,147,483,647` | Implementation limitation | An `Int32Array` store wraps past this value. A wrapped negative distance compares as reachable. With the current sentinel below this maximum, the sentinel rejects a sum first. The integer check stays so a sentinel change cannot drop the overflow guard. A single cost above 2,147,483,647 is rejected on the field because the array cannot store it. |
+| `tick > 0` and `duration > 0` | Rule of this discrete simulation | The loop divides duration by tick and subtracts tick from cooldowns. Zero or a negative value does not define a fight. The GDD does not fix either number. |
+| Rounded tick count from 1 to 100,000 | Implementation limitation | `maxTicks = Math.round(duration / tick)`, and the `while` loop runs once per tick. 100,000 is about 67 times the shipped 1,500-tick fight. It is not a cap on how long a battle should be. Duration and tick are not given separate upper bounds; a long duration with a matching tick is accepted, and a short tick that would schedule a million iterations is rejected. |
+
+Other schema 1 checks are current prototype rules, and several will change when the GDD system that replaces them lands: scars are a penalty so `scarYield` stays in `[0, 1]`; `shape` is `rect` because placement fills a rectangle; `keep` and `wall` are hardcoded ids; class markers are mutually exclusive because the fight loop checks tower, then eco, then military; specializations keep the base footprint because upgrade swaps kind and does not resize. Those are not permanent content limits. Grid, gold, and label ceilings in the table above are validator safety caps of the same sort.
 
 A version other than 1 is an error. This module does not archive it and does not fill missing keys from today's table.
 
@@ -198,6 +211,8 @@ Two sealed documents do not share objects. Editing a clone does not change the s
 ## Tests
 
 `src/config/config.test.ts` covers the shipped table, canonical equality with `balance`, the envelope round trip, a bare snapshot body, a catalogue with a new unit and without `academy`, missing fields, wrong types, unknown fields, `NaN` and both infinities, range and integer failures, bad unit and building references, repeated and shared upgrade targets, footprint and class contradictions, duplicate JSON keys, and schema 2. It also checks that sealed objects throw on write and that the global `balance` object stays mutable.
+
+Boundary cases for the pathfinder: the largest break cost the shipped lane can store, the next integer, the same pair on a 128×128 city with 64 neutral columns, a zero cost, a fractional cost, a negative cost, and a cost past the Int32 maximum. Tick cases: a pair that rounds to 1, a pair that rounds to 0, exactly 100,000 ticks, 100,001 ticks, a duration and tick that are each modest but schedule 1,000,000 iterations, and a ratio that is not finite. After those drafts, the shipped break costs, tick, duration, canonical JSON, and `fingerprintBalance` are still the original values.
 
 ## Proposed sequence for E01.2b
 

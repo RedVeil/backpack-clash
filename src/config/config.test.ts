@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { balance } from '../balance'
 import { canonicalJson, fingerprintBalance } from '../snapshot'
 import {
+  accumulatedExceeds,
   cloneConfig,
   configFingerprint,
   CONFIG_SCHEMA_VERSION,
   deserializeConfig,
   economySettings,
+  FLOW_INT32_MAX,
+  FLOW_UNREACHABLE,
+  lanePathSteps,
   loadConfig,
   loadCurrentConfig,
+  MAX_SIM_TICKS,
+  maxBreakCost,
   progressionSettings,
   serializeConfig,
   validateConfig,
@@ -275,6 +281,89 @@ describe('configuration schema', () => {
     delete chain.buildings.farm.base
     const chained = validateConfig(chain)
     expectIssue(chained, 'contradiction', 'buildings.farm.upgradeOf')
+  })
+
+  it('accepts break costs and tick counts on the pathfinder boundary and rejects the next value', () => {
+    expect(lanePathSteps(balance.grid, balance.fight.neutralTiles)).toBe(68 * 30 - 1)
+    const cap = maxBreakCost(balance.grid, balance.fight.neutralTiles)
+    const steps = lanePathSteps(balance.grid, balance.fight.neutralTiles)
+    expect(accumulatedExceeds(steps, cap, FLOW_UNREACHABLE - 1)).toBe(false)
+    expect(accumulatedExceeds(steps, cap + 1, FLOW_UNREACHABLE - 1)).toBe(true)
+    expect(accumulatedExceeds(2, 1_000_000_000, FLOW_INT32_MAX)).toBe(false)
+    expect(accumulatedExceeds(2, 1_500_000_000, FLOW_INT32_MAX)).toBe(true)
+    expect(accumulatedExceeds(1, FLOW_UNREACHABLE, FLOW_UNREACHABLE - 1)).toBe(true)
+
+    const atCap = draft()
+    atCap.fight.avoidBreakCost = cap
+    expect(validateConfig(atCap)).toEqual([])
+    atCap.fight.avoidBreakCost = cap + 1
+    expectIssue(validateConfig(atCap), 'contradiction', 'fight.avoidBreakCost')
+
+    const smashCap = draft()
+    smashCap.fight.avoidBreakCost = 1
+    smashCap.fight.smashBreakCost = cap
+    smashCap.fight.breakCost = cap
+    expect(validateConfig(smashCap)).toEqual([])
+    smashCap.fight.smashBreakCost = cap + 1
+    smashCap.fight.breakCost = cap + 1
+    expectIssue(validateConfig(smashCap), 'contradiction', 'fight.smashBreakCost')
+
+    const wide = draft()
+    wide.grid = 128
+    wide.fight.neutralTiles = 64
+    expect(validateConfig(wide)).toEqual([])
+    wide.fight.avoidBreakCost = maxBreakCost(128, 64) + 1
+    expectIssue(validateConfig(wide), 'contradiction', 'fight.avoidBreakCost')
+
+    const zero = draft()
+    zero.fight.avoidBreakCost = 0
+    expectIssue(validateConfig(zero), 'range', 'fight.avoidBreakCost')
+    const fraction = draft()
+    fraction.fight.smashBreakCost = 4.5
+    fraction.fight.breakCost = 4.5
+    expectIssue(validateConfig(fraction), 'integer', 'fight.smashBreakCost')
+    const negative = draft()
+    negative.fight.smashBreakCost = -1
+    negative.fight.breakCost = -1
+    expectIssue(validateConfig(negative), 'range', 'fight.smashBreakCost')
+    const unpacked = draft()
+    unpacked.fight.avoidBreakCost = FLOW_INT32_MAX + 1
+    expectIssue(validateConfig(unpacked), 'range', 'fight.avoidBreakCost')
+
+    const oneTick = draft()
+    oneTick.fight.tick = 1
+    oneTick.fight.duration = 0.5
+    expect(validateConfig(oneTick)).toEqual([])
+    oneTick.fight.duration = 0.49
+    expectIssue(validateConfig(oneTick), 'contradiction', 'fight.duration')
+
+    const tickCap = draft()
+    tickCap.fight.tick = 1
+    tickCap.fight.duration = MAX_SIM_TICKS
+    expect(validateConfig(tickCap)).toEqual([])
+    tickCap.fight.duration = MAX_SIM_TICKS + 1
+    expectIssue(validateConfig(tickCap), 'contradiction', 'fight.duration')
+
+    const fineAlone = draft()
+    fineAlone.fight.tick = 0.001
+    fineAlone.fight.duration = 1000
+    expect(Math.round(1000 / 0.001)).toBe(1_000_000)
+    expectIssue(validateConfig(fineAlone), 'contradiction', 'fight.duration')
+
+    const huge = draft()
+    huge.fight.tick = 1e-308
+    huge.fight.duration = 1e308
+    expectIssue(validateConfig(huge), 'contradiction', 'fight.duration')
+
+    expect(balance.fight.smashBreakCost).toBe(4)
+    expect(balance.fight.avoidBreakCost).toBe(1000)
+    expect(balance.fight.breakCost).toBe(4)
+    expect(balance.fight.tick).toBe(0.05)
+    expect(balance.fight.duration).toBe(75)
+    const shipped = loadCurrentConfig()
+    expect(validateConfig(balance)).toEqual([])
+    expect(canonicalJson(shipped.config)).toBe(canonicalJson(balance))
+    expect(configFingerprint(shipped)).toBe(fingerprintBalance(balance))
   })
 
   it('rejects malformed JSON, duplicate keys, and unsupported schema versions', () => {

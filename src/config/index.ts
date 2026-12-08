@@ -1,6 +1,6 @@
 export { ConfigValidationError } from './errors'
 export type { ConfigIssue, ConfigIssueCode } from './errors'
-export { CONFIG_LIMITS } from './limits'
+export { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
 export {
   cloneConfig,
   configFingerprint,
@@ -24,5 +24,5 @@ export type {
   ValidatedConfig,
   WorldSettings,
 } from './types'
-export { validateConfig } from './validate'
+export { accumulatedExceeds, lanePathSteps, maxBreakCost, validateConfig } from './validate'
 export { CONFIG_SCHEMA_VERSION, HEADQUARTERS_KIND, WALL_KIND } from './version'
