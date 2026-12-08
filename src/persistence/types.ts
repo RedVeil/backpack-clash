@@ -2,6 +2,7 @@ import type { FightOutcome } from '../sim/types'
 import type { ImportIssue } from '../snapshot/errors'
 import type {
   ArchivedRecord,
+  BalanceDocument,
   BattleRecord,
   CitySnapshotContent,
   SnapshotOccurrence,
@@ -18,6 +19,7 @@ export type CommitSnapshotResult = {
   occurrenceId: string
   contentInserted: boolean
   occurrenceInserted: boolean
+  balanceInserted: boolean
 }
 
 export type ImportReport = {
@@ -27,6 +29,8 @@ export type ImportReport = {
   occurrencesReused: number
   battlesInserted: number
   battlesReused: number
+  balancesInserted: number
+  balancesReused: number
   archived: number
   archiveReused: number
 }
@@ -71,15 +75,21 @@ export type SnapshotLibraryFile = {
   contents: ContentEnvelope[]
   occurrences: SnapshotOccurrence[]
   battles: BattleRecord[]
+  balances: BalanceDocument[]
   archive: ArchivedRecord[]
 }
 
 export interface SnapshotLibrary {
-  commitSnapshot(content: CitySnapshotContent, occurrence: SnapshotOccurrence): Promise<CommitSnapshotResult>
+  commitSnapshot(
+    content: CitySnapshotContent,
+    occurrence: SnapshotOccurrence,
+    balanceConfig: unknown,
+  ): Promise<CommitSnapshotResult>
   commitBattle(battle: BattleRecord): Promise<void>
   getContent(contentId: string): Promise<CitySnapshotContent | null>
   getOccurrence(occurrenceId: string): Promise<SnapshotOccurrence | null>
   getBattle(battleId: string): Promise<BattleRecord | null>
+  getBalance(fingerprint: string): Promise<BalanceDocument | null>
   query(filter?: SnapshotQuery): Promise<SnapshotEntry[]>
   queryBattles(filter?: BattleQuery): Promise<BattleRecord[]>
   listArchive(): Promise<ArchivedRecord[]>

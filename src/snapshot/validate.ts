@@ -225,7 +225,6 @@ function parseBuildings(value: unknown): BuildingSnapshot[] {
     seen.add(building.id)
     return building
   })
-  buildings.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
   return buildings
 }
 

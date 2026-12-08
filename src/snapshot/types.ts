@@ -30,11 +30,12 @@ export type BuildingSnapshot = {
 /**
  * Immutable city body. Identical bodies share one content row.
  * Round, wins, losses, and gold are part of the body: the same layout on a later round is a new content.
+ * `buildings` keeps the captured array order. That order is part of the fingerprint.
  */
 export type CitySnapshotContent = {
   schemaVersion: typeof SNAPSHOT_SCHEMA_VERSION
   rulesVersion: string
-  /** Lowercase SHA-256 of the canonical balance JSON. The balance document itself is not stored. */
+  /** Lowercase SHA-256 of the canonical balance document stored under this key. */
   balanceFingerprint: string
   round: number
   wins: number
@@ -42,6 +43,12 @@ export type CitySnapshotContent = {
   gold: number
   nextId: number
   buildings: BuildingSnapshot[]
+}
+
+/** Immutable balance configuration. The fingerprint is the SHA-256 of the canonical config. */
+export type BalanceDocument = {
+  fingerprint: string
+  config: unknown
 }
 
 export type SnapshotOrigin =

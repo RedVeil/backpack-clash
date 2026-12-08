@@ -1,25 +1,41 @@
 import { SnapshotStorageError } from '../snapshot/errors'
+import type { BalanceDocument, BattleRecord, CitySnapshotContent, SnapshotOccurrence } from '../snapshot/types'
+import { requireTimestamp } from '../snapshot/validate'
+import type { Wave } from './batch'
+import { importWave, planImport } from './importLibrary'
 import {
-  commitBattle,
-  commitSnapshot,
+  battleWave,
   exportState,
-  importInto,
   listArchived,
+  prepareBattle,
+  prepareSnapshot,
+  publishBalance,
+  publishBattle,
+  publishContent,
+  publishOccurrence,
   queryBattleRecords,
   querySnapshots,
-  readBattle,
-  readContent,
-  readOccurrence,
+  snapshotWave,
 } from './operations'
 import type { LibraryState } from './state'
 import type { SnapshotLibrary } from './types'
 
 export interface SnapshotDriver {
-  load(): Promise<LibraryState>
-  store(state: LibraryState): Promise<void>
+  /** One exclusive transaction: read `wave.keys`, decide, write only the returned batch. */
+  modify<T>(wave: Wave<T>): Promise<T>
+  getContent(contentId: string): Promise<CitySnapshotContent | null>
+  getOccurrence(occurrenceId: string): Promise<SnapshotOccurrence | null>
+  getBattle(battleId: string): Promise<BattleRecord | null>
+  getBalance(fingerprint: string): Promise<BalanceDocument | null>
+  /** Full read for query and export. Commits do not use this. */
+  scan(): Promise<LibraryState>
   close(): Promise<void>
 }
 
+/**
+ * One instance runs its own calls in order. That queue is not the cross-connection lock.
+ * Two instances share the driver transaction, which reads and writes only the keys it names.
+ */
 export function createLibrary(driver: SnapshotDriver): SnapshotLibrary {
   let closed = false
   let tail: Promise<void> = Promise.resolve()
@@ -37,58 +53,90 @@ export function createLibrary(driver: SnapshotDriver): SnapshotLibrary {
     if (closed) throw new SnapshotStorageError('The snapshot library is closed.')
   }
 
-  async function write<T>(work: (draft: LibraryState) => Promise<T>): Promise<T> {
-    gate()
-    return enqueue(async () => {
-      gate()
-      const draft = await driver.load()
-      const result = await work(draft)
-      await driver.store(draft)
-      return result
-    })
-  }
-
-  async function read<T>(work: (state: LibraryState) => Promise<T> | T): Promise<T> {
-    gate()
-    return enqueue(async () => {
-      gate()
-      const state = await driver.load()
-      return work(state)
-    })
-  }
-
   return {
-    commitSnapshot(content, occurrence) {
-      return write((draft) => commitSnapshot(draft, content, occurrence))
+    commitSnapshot(content, occurrence, balanceConfig) {
+      return enqueue(async () => {
+        gate()
+        const prepared = prepareSnapshot(content, occurrence, balanceConfig)
+        return driver.modify(snapshotWave(prepared))
+      })
     },
     commitBattle(battle) {
-      return write(async (draft) => {
-        await commitBattle(draft, battle)
+      return enqueue(async () => {
+        gate()
+        const prepared = prepareBattle(battle)
+        await driver.modify(battleWave(prepared))
       })
     },
     getContent(contentId) {
-      return read((state) => readContent(state, contentId))
+      return enqueue(async () => {
+        gate()
+        const content = await driver.getContent(contentId)
+        if (!content) return null
+        const balance = await driver.getBalance(content.balanceFingerprint)
+        return publishContent(contentId, content, balance)
+      })
     },
     getOccurrence(occurrenceId) {
-      return read((state) => readOccurrence(state, occurrenceId))
+      return enqueue(async () => {
+        gate()
+        const occurrence = await driver.getOccurrence(occurrenceId)
+        if (!occurrence) return null
+        const content = await driver.getContent(occurrence.contentId)
+        const balance = content ? await driver.getBalance(content.balanceFingerprint) : null
+        return publishOccurrence(occurrence, content, balance)
+      })
     },
     getBattle(battleId) {
-      return read((state) => readBattle(state, battleId))
+      return enqueue(async () => {
+        gate()
+        const battle = await driver.getBattle(battleId)
+        if (!battle) return null
+        const player = await driver.getOccurrence(battle.playerOccurrenceId)
+        const enemy = await driver.getOccurrence(battle.enemyOccurrenceId)
+        const playerCity = player ? await driver.getContent(player.contentId) : null
+        const enemyCity = enemy ? await driver.getContent(enemy.contentId) : null
+        const playerBalance = playerCity ? await driver.getBalance(playerCity.balanceFingerprint) : null
+        const enemyBalance = enemyCity ? await driver.getBalance(enemyCity.balanceFingerprint) : null
+        return publishBattle(battle, player, enemy, playerCity, enemyCity, playerBalance, enemyBalance)
+      })
+    },
+    getBalance(fingerprint) {
+      return enqueue(async () => {
+        gate()
+        return publishBalance(fingerprint, await driver.getBalance(fingerprint))
+      })
     },
     query(filter) {
-      return read((state) => querySnapshots(state, filter))
+      return enqueue(async () => {
+        gate()
+        return querySnapshots(await driver.scan(), filter)
+      })
     },
     queryBattles(filter) {
-      return read((state) => queryBattleRecords(state, filter))
+      return enqueue(async () => {
+        gate()
+        return queryBattleRecords(await driver.scan(), filter)
+      })
     },
     listArchive() {
-      return read((state) => listArchived(state))
+      return enqueue(async () => {
+        gate()
+        return listArchived(await driver.scan())
+      })
     },
     exportLibrary(meta) {
-      return read((state) => exportState(state, meta))
+      return enqueue(async () => {
+        gate()
+        return exportState(await driver.scan(), meta)
+      })
     },
     importLibrary(data, meta) {
-      return write((draft) => importInto(draft, data, meta.storedAt))
+      return enqueue(async () => {
+        gate()
+        requireTimestamp(meta.storedAt, 'storedAt')
+        return driver.modify(importWave(planImport(data, meta.storedAt)))
+      })
     },
     close() {
       return enqueue(async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SnapshotConflictError, SnapshotStorageError } from '../snapshot/errors'
 import { captureCityContent, RULES_VERSION } from '../snapshot/index'
 import type { CitySnapshotContent } from '../snapshot/types'
-import { resolveContentWrite, resolveRecordWrite } from './dedupe'
+import { resolveBalanceWrite, resolveContentWrite, resolveRecordWrite } from './dedupe'
 
 const BALANCE = 'a'.repeat(64)
 
@@ -50,6 +50,23 @@ describe('content dedupe', () => {
     expect(resolveRecordWrite(null, { id: 'a' }, 'Occurrence a')).toBe('insert')
     expect(resolveRecordWrite({ id: 'a' }, { id: 'a' }, 'Occurrence a')).toBe('reuse')
     expect(() => resolveRecordWrite({ id: 'a', run: 1 }, { id: 'a', run: 2 }, 'Occurrence a')).toThrow(SnapshotConflictError)
+  })
+
+  it('reuses an equal balance document and leaves a corrupted one in place', () => {
+    const fingerprint = 'ab'.repeat(32)
+    const document = { fingerprint, config: { stipend: 12 } }
+    expect(resolveBalanceWrite({ existing: null, storedHash: null, incoming: document })).toBe('insert')
+    expect(resolveBalanceWrite({ existing: document, storedHash: fingerprint, incoming: { ...document } })).toBe('reuse')
+    expect(() =>
+      resolveBalanceWrite({ existing: document, storedHash: 'cd'.repeat(32), incoming: { fingerprint, config: { stipend: 1 } } }),
+    ).toThrow(SnapshotStorageError)
+    expect(() =>
+      resolveBalanceWrite({
+        existing: document,
+        storedHash: fingerprint,
+        incoming: { fingerprint, config: { stipend: 1 } },
+      }),
+    ).toThrow(SnapshotConflictError)
   })
 })
 

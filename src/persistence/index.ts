@@ -1,8 +1,9 @@
-export { resolveContentWrite, resolveRecordWrite, assertBattleRules } from './dedupe'
+export { assertBattleRules, resolveBalanceWrite, resolveContentWrite, resolveRecordWrite } from './dedupe'
 export { openIndexedDbLibrary } from './indexeddb'
 export type { IndexedDbLibraryOptions } from './indexeddb'
 export { createLibrary } from './library'
 export { createMemoryDatabase, openMemoryLibrary } from './memory'
+export type { MemoryDatabase } from './memory'
 export { parseLibraryJson, serializeLibraryFile } from './operations'
 export type { LibraryState } from './state'
 export type {

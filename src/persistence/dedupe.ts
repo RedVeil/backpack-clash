@@ -1,6 +1,6 @@
 import { canonicalEqual } from '../snapshot/canonical'
 import { SnapshotConflictError, SnapshotStorageError, SnapshotValidationError } from '../snapshot/errors'
-import type { BattleRecord, CitySnapshotContent } from '../snapshot/types'
+import type { BalanceDocument, BattleRecord, CitySnapshotContent } from '../snapshot/types'
 
 export type WriteDecision = 'insert' | 'reuse'
 
@@ -44,6 +44,28 @@ export function assertBattleRules(battle: BattleRecord, player: CitySnapshotCont
   ) {
     throw new SnapshotValidationError('Battle balance fingerprint must match both cities.')
   }
+}
+
+/**
+ * Balance documents are immutable and keyed by their fingerprint.
+ * A stored document that does not hash to that key is left in place.
+ * A different body under the same fingerprint is a collision and is not written.
+ */
+export function resolveBalanceWrite(input: {
+  existing: BalanceDocument | null
+  storedHash: string | null
+  incoming: BalanceDocument
+}): WriteDecision {
+  if (input.existing === null) return 'insert'
+  if (input.storedHash !== input.existing.fingerprint) {
+    throw new SnapshotStorageError(
+      `Stored balance ${input.existing.fingerprint} does not match its saved document and was left unchanged.`,
+    )
+  }
+  if (input.existing.fingerprint === input.incoming.fingerprint && canonicalEqual(input.existing.config, input.incoming.config)) {
+    return 'reuse'
+  }
+  throw new SnapshotConflictError(`Balance ${input.incoming.fingerprint} already stores a different configuration.`)
 }
 
 export function resolveRecordWrite<T>(existing: T | null, incoming: T, label: string): WriteDecision {

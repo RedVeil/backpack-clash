@@ -2,48 +2,63 @@ import { canonicalEqual, canonicalJson, isPlainObject } from '../snapshot/canoni
 import { ImportRejectedError, SnapshotConflictError, SnapshotValidationError, type ImportIssue } from '../snapshot/errors'
 import { contentFingerprint } from '../snapshot/fingerprint'
 import { sha256Hex } from '../snapshot/hash'
-import type { ArchivedRecord, ArchiveReason, CitySnapshotContent, SnapshotOccurrence } from '../snapshot/types'
+import type { ArchivedRecord, ArchiveReason, BalanceDocument, BattleRecord, CitySnapshotContent, SnapshotOccurrence } from '../snapshot/types'
 import { LIBRARY_FORMAT_VERSION, SNAPSHOT_SCHEMA_VERSION } from '../snapshot/version'
 import { parseBattleRecord, parseCityContent, parseOccurrence, requireTimestamp } from '../snapshot/validate'
-import { assertBattleRules, resolveContentWrite, resolveRecordWrite } from './dedupe'
-import type { LibraryState } from './state'
+import type { KeySet, RecordView, Wave, WriteBatch } from './batch'
+import { emptyBatch, uniqueIds } from './batch'
+import { assertBattleRules, resolveBalanceWrite, resolveContentWrite, resolveRecordWrite } from './dedupe'
 import type { ImportReport } from './types'
 
-const FILE_KEYS = ['appVersion', 'archive', 'battles', 'contents', 'exportedAt', 'formatVersion', 'occurrences'] as const
-const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._+:@-]{0,63}$/
+const FILE_KEYS = ['appVersion', 'archive', 'balances', 'battles', 'contents', 'exportedAt', 'formatVersion', 'occurrences'] as const
 const FILE_KEY_SET = new Set<string>(FILE_KEYS)
+const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._+:@-]{0,63}$/
+const BALANCE_KEYS = ['config', 'fingerprint']
+const ARCHIVE_KEYS = ['archiveId', 'payload', 'reason', 'schemaVersion', 'storedAt']
+
+type PlannedRecords = {
+  kind: 'records'
+  contents: { contentId: string; content: CitySnapshotContent }[]
+  contentArchives: ArchivedRecord[]
+  occurrences: SnapshotOccurrence[]
+  occurrenceArchives: ArchivedRecord[]
+  battles: BattleRecord[]
+  battleArchives: ArchivedRecord[]
+  balances: BalanceDocument[]
+  archive: ArchivedRecord[]
+}
+
+type PlannedFormat = {
+  kind: 'format'
+  archive: ArchivedRecord
+}
+
+export type PlannedImport = PlannedFormat | PlannedRecords
 
 /**
- * Merges a library file into `next`.
- * On any malformed record or id conflict, throws and leaves the caller's previous state unused.
- * Unsupported city schemas and unsupported file formats are archived instead of loaded.
+ * Validates a library file. This does not read the database.
+ * Unsupported city schemas and file formats become archive records.
+ * A malformed record or a fingerprint mismatch rejects the file before any write.
  */
-export async function fillImport(next: LibraryState, data: unknown, storedAt: string): Promise<ImportReport> {
+export function planImport(data: unknown, storedAt: string): PlannedImport {
   if (!isPlainObject(data)) {
     throw new ImportRejectedError([{ code: 'malformed', path: '', message: 'A library file must be an object.' }])
   }
   const formatVersion = positiveInteger(data.formatVersion)
   if (formatVersion !== null && formatVersion !== LIBRARY_FORMAT_VERSION) {
-    const report = emptyReport()
-    const issues: ImportIssue[] = []
-    await putArchive(next, 'unsupported-format', null, data, storedAt, report, issues, '')
-    if (issues.length > 0) throw new ImportRejectedError(issues)
-    return report
+    return { kind: 'format', archive: archiveRecord('unsupported-format', null, canonicalPayload(data, ''), storedAt) }
   }
   const issues: ImportIssue[] = []
   if (data.formatVersion !== LIBRARY_FORMAT_VERSION) {
     issues.push({ code: 'malformed', path: 'formatVersion', message: 'formatVersion must be 1.' })
   }
   for (const key of Object.keys(data)) {
-    if (!FILE_KEY_SET.has(key)) {
-      issues.push({ code: 'malformed', path: key, message: `${key} is not part of library format 1.` })
-    }
-  }
-  if (!issues.some((issue) => issue.path === 'formatVersion') && typeof data.appVersion === 'string' && !TOKEN.test(data.appVersion)) {
-    issues.push({ code: 'malformed', path: 'appVersion', message: 'appVersion must be a short token.' })
+    if (!FILE_KEY_SET.has(key)) issues.push({ code: 'malformed', path: key, message: `${key} is not part of library format 1.` })
   }
   if (typeof data.appVersion !== 'string') {
     issues.push({ code: 'malformed', path: 'appVersion', message: 'appVersion is required.' })
+  } else if (!issues.some((issue) => issue.path === 'formatVersion') && !TOKEN.test(data.appVersion)) {
+    issues.push({ code: 'malformed', path: 'appVersion', message: 'appVersion must be a short token.' })
   }
   try {
     if ('exportedAt' in data) requireTimestamp(data.exportedAt, 'exportedAt')
@@ -55,45 +70,160 @@ export async function fillImport(next: LibraryState, data: unknown, storedAt: st
       throw error
     }
   }
-  const report = emptyReport()
-  if (!Array.isArray(data.contents) || !Array.isArray(data.occurrences) || !Array.isArray(data.battles) || !Array.isArray(data.archive)) {
+  if (
+    !Array.isArray(data.contents) ||
+    !Array.isArray(data.occurrences) ||
+    !Array.isArray(data.battles) ||
+    !Array.isArray(data.balances) ||
+    !Array.isArray(data.archive)
+  ) {
     issues.push({
       code: 'malformed',
       path: '',
-      message: 'contents, occurrences, battles, and archive must be arrays.',
+      message: 'contents, occurrences, battles, balances, and archive must be arrays.',
     })
     throw new ImportRejectedError(issues)
   }
   if (issues.length > 0) throw new ImportRejectedError(issues)
 
+  const planned: PlannedRecords = {
+    kind: 'records',
+    contents: [],
+    contentArchives: [],
+    occurrences: [],
+    occurrenceArchives: [],
+    battles: [],
+    battleArchives: [],
+    balances: [],
+    archive: [],
+  }
   const blockedContent = new Set<string>()
   const blockedOccurrence = new Set<string>()
-
+  for (let index = 0; index < data.balances.length; index += 1) stageBalance(planned, data.balances[index], index, issues)
   for (let index = 0; index < data.contents.length; index += 1) {
-    await stageContent(next, data.contents[index], index, storedAt, report, issues, blockedContent)
+    stageContent(planned, data.contents[index], index, storedAt, issues, blockedContent)
   }
   for (let index = 0; index < data.occurrences.length; index += 1) {
-    await stageOccurrence(next, data.occurrences[index], index, storedAt, report, issues, blockedContent, blockedOccurrence)
+    stageOccurrence(planned, data.occurrences[index], index, storedAt, issues, blockedContent, blockedOccurrence)
   }
   for (let index = 0; index < data.battles.length; index += 1) {
-    await stageBattle(next, data.battles[index], index, storedAt, report, issues, blockedOccurrence)
+    stageBattle(planned, data.battles[index], index, storedAt, issues, blockedOccurrence)
   }
-  for (let index = 0; index < data.archive.length; index += 1) {
-    await stageArchiveEntry(next, data.archive[index], index, report, issues)
-  }
+  for (let index = 0; index < data.archive.length; index += 1) stageArchiveEntry(planned, data.archive[index], index, issues)
   if (issues.length > 0) throw new ImportRejectedError(issues)
-  return report
+  return planned
 }
 
-async function stageContent(
-  state: LibraryState,
+/** Reads the ids this file mentions, then inserts only rows that are not already stored. */
+export function importWave(planned: PlannedImport): Wave<ImportReport> {
+  return {
+    keys: keysFor(planned),
+    next(view) {
+      const batch = emptyBatch()
+      const report = emptyReport()
+      const issues: ImportIssue[] = []
+      if (planned.kind === 'format') {
+        putArchive(view, batch, planned.archive, report, issues, '')
+      } else {
+        mergeRecords(view, batch, planned, report, issues)
+      }
+      if (issues.length > 0) throw new ImportRejectedError(issues)
+      return { value: report, batch }
+    },
+  }
+}
+
+function keysFor(planned: PlannedImport): KeySet {
+  if (planned.kind === 'format') return { archive: [planned.archive.archiveId] }
+  return {
+    contents: uniqueIds([...planned.contents.map((item) => item.contentId), ...planned.occurrences.map((item) => item.contentId)]),
+    occurrences: uniqueIds([
+      ...planned.occurrences.map((item) => item.occurrenceId),
+      ...planned.battles.flatMap((item) => [item.playerOccurrenceId, item.enemyOccurrenceId]),
+    ]),
+    battles: uniqueIds(planned.battles.map((item) => item.battleId)),
+    balances: uniqueIds([
+      ...planned.balances.map((item) => item.fingerprint),
+      ...planned.contents.map((item) => item.content.balanceFingerprint),
+    ]),
+    archive: uniqueIds([
+      ...planned.contentArchives.map((item) => item.archiveId),
+      ...planned.occurrenceArchives.map((item) => item.archiveId),
+      ...planned.battleArchives.map((item) => item.archiveId),
+      ...planned.archive.map((item) => item.archiveId),
+    ]),
+  }
+}
+
+function mergeRecords(
+  view: RecordView,
+  batch: WriteBatch,
+  planned: PlannedRecords,
+  report: ImportReport,
+  issues: ImportIssue[],
+): void {
+  planned.contents.forEach((item, index) => stageContentWrite(view, batch, item, index, report, issues))
+  planned.balances.forEach((item, index) => stageBalanceWrite(view, batch, item, index, report, issues))
+  for (const item of planned.contents) {
+    const balance = batch.balances.get(item.content.balanceFingerprint) ?? view.balance(item.content.balanceFingerprint)
+    if (!balance) {
+      issues.push({
+        code: 'missing-reference',
+        path: 'balances',
+        message: `Snapshot ${item.contentId} requires balance ${item.content.balanceFingerprint}.`,
+      })
+    }
+  }
+  planned.occurrences.forEach((item, index) => stageOccurrenceWrite(view, batch, item, index, report, issues))
+  planned.battles.forEach((item, index) => stageBattleWrite(view, batch, item, index, report, issues))
+  for (const record of [
+    ...planned.contentArchives,
+    ...planned.occurrenceArchives,
+    ...planned.battleArchives,
+    ...planned.archive,
+  ]) {
+    putArchive(view, batch, record, report, issues, record.archiveId)
+  }
+}
+
+function stageBalance(planned: PlannedRecords, entry: unknown, index: number, issues: ImportIssue[]): void {
+  const path = `balances[${index}]`
+  if (!isPlainObject(entry)) {
+    issues.push({ code: 'malformed', path, message: `${path} must be an object.` })
+    return
+  }
+  for (const key of Object.keys(entry)) {
+    if (!BALANCE_KEYS.includes(key)) {
+      issues.push({ code: 'malformed', path: `${path}.${key}`, message: `${path}.${key} is not part of a balance document.` })
+      return
+    }
+  }
+  if (!Object.prototype.hasOwnProperty.call(entry, 'fingerprint') || !Object.prototype.hasOwnProperty.call(entry, 'config')) {
+    issues.push({ code: 'malformed', path, message: `${path} requires fingerprint and config.` })
+    return
+  }
+  const config = canonicalPayload(entry.config, `${path}.config`, issues)
+  if (config === undefined) return
+  const fingerprint = sha256Hex(canonicalJson(config))
+  if (entry.fingerprint !== fingerprint) {
+    issues.push({
+      code: 'fingerprint-mismatch',
+      path: `${path}.fingerprint`,
+      message: `${path}.fingerprint does not match the balance document.`,
+    })
+    return
+  }
+  planned.balances.push({ fingerprint, config })
+}
+
+function stageContent(
+  planned: PlannedRecords,
   entry: unknown,
   index: number,
   storedAt: string,
-  report: ImportReport,
   issues: ImportIssue[],
   blockedContent: Set<string>,
-): Promise<void> {
+): void {
   const path = `contents[${index}]`
   if (!isPlainObject(entry) || !isPlainObject(entry.content)) {
     issues.push({ code: 'malformed', path, message: `${path} must wrap a content object.` })
@@ -105,7 +235,9 @@ async function stageContent(
     return
   }
   if (version !== SNAPSHOT_SCHEMA_VERSION) {
-    await putArchive(state, 'unsupported-schema', version, entry, storedAt, report, issues, path)
+    const payload = canonicalPayload(entry, path, issues)
+    if (payload === undefined) return
+    planned.contentArchives.push(archiveRecord('unsupported-schema', version, payload, storedAt))
     if (typeof entry.contentId === 'string' && entry.contentId.length > 0) blockedContent.add(entry.contentId)
     return
   }
@@ -119,7 +251,7 @@ async function stageContent(
     }
     throw error
   }
-  const actualId = await contentFingerprint(content)
+  const actualId = contentFingerprint(content)
   if (typeof entry.contentId !== 'string' || entry.contentId !== actualId) {
     issues.push({
       code: 'fingerprint-mismatch',
@@ -128,44 +260,27 @@ async function stageContent(
     })
     return
   }
-  try {
-    const existing = state.contents.get(actualId) ?? null
-    const storedHash = existing ? await contentFingerprint(existing) : null
-    const decision = resolveContentWrite({
-      existing,
-      storedId: existing ? actualId : null,
-      storedHash,
-      incoming: content,
-      incomingId: actualId,
-    })
-    if (decision === 'insert') {
-      state.contents.set(actualId, content)
-      report.contentsInserted += 1
-    } else {
-      report.contentsReused += 1
-    }
-  } catch (error) {
-    remember(error, issues, path)
-  }
+  planned.contents.push({ contentId: actualId, content })
 }
 
-async function stageOccurrence(
-  state: LibraryState,
+function stageOccurrence(
+  planned: PlannedRecords,
   entry: unknown,
   index: number,
   storedAt: string,
-  report: ImportReport,
   issues: ImportIssue[],
   blockedContent: Set<string>,
   blockedOccurrence: Set<string>,
-): Promise<void> {
+): void {
   const path = `occurrences[${index}]`
   if (!isPlainObject(entry)) {
     issues.push({ code: 'malformed', path, message: `${path} must be an object.` })
     return
   }
   if (typeof entry.contentId === 'string' && blockedContent.has(entry.contentId)) {
-    await putArchive(state, 'unsupported-schema', null, entry, storedAt, report, issues, path)
+    const payload = canonicalPayload(entry, path, issues)
+    if (payload === undefined) return
+    planned.occurrenceArchives.push(archiveRecord('unsupported-schema', null, payload, storedAt))
     if (typeof entry.occurrenceId === 'string' && entry.occurrenceId.length > 0) blockedOccurrence.add(entry.occurrenceId)
     return
   }
@@ -179,40 +294,17 @@ async function stageOccurrence(
     }
     throw error
   }
-  if (!state.contents.has(occurrence.contentId)) {
-    issues.push({
-      code: 'missing-reference',
-      path,
-      message: `${path} references missing snapshot ${occurrence.contentId}.`,
-    })
-    return
-  }
-  try {
-    const decision = resolveRecordWrite(
-      state.occurrences.get(occurrence.occurrenceId) ?? null,
-      occurrence,
-      `Occurrence ${occurrence.occurrenceId}`,
-    )
-    if (decision === 'insert') {
-      state.occurrences.set(occurrence.occurrenceId, occurrence)
-      report.occurrencesInserted += 1
-    } else {
-      report.occurrencesReused += 1
-    }
-  } catch (error) {
-    remember(error, issues, path)
-  }
+  planned.occurrences.push(occurrence)
 }
 
-async function stageBattle(
-  state: LibraryState,
+function stageBattle(
+  planned: PlannedRecords,
   entry: unknown,
   index: number,
   storedAt: string,
-  report: ImportReport,
   issues: ImportIssue[],
   blockedOccurrence: Set<string>,
-): Promise<void> {
+): void {
   const path = `battles[${index}]`
   if (!isPlainObject(entry)) {
     issues.push({ code: 'malformed', path, message: `${path} must be an object.` })
@@ -224,12 +316,13 @@ async function stageBattle(
     (typeof playerId === 'string' && blockedOccurrence.has(playerId)) ||
     (typeof enemyId === 'string' && blockedOccurrence.has(enemyId))
   ) {
-    await putArchive(state, 'unsupported-schema', null, entry, storedAt, report, issues, path)
+    const payload = canonicalPayload(entry, path, issues)
+    if (payload === undefined) return
+    planned.battleArchives.push(archiveRecord('unsupported-schema', null, payload, storedAt))
     return
   }
-  let battle
   try {
-    battle = structuredClone(parseBattleRecord(entry))
+    planned.battles.push(structuredClone(parseBattleRecord(entry)))
   } catch (error) {
     if (error instanceof SnapshotValidationError) {
       issues.push({ code: 'malformed', path, message: error.message })
@@ -237,53 +330,21 @@ async function stageBattle(
     }
     throw error
   }
-  const player = state.occurrences.get(battle.playerOccurrenceId)
-  const enemy = state.occurrences.get(battle.enemyOccurrenceId)
-  if (!player || !enemy) {
-    const missing = !player ? battle.playerOccurrenceId : battle.enemyOccurrenceId
-    issues.push({ code: 'missing-reference', path, message: `${path} references missing occurrence ${missing}.` })
-    return
-  }
-  const playerCity = state.contents.get(player.contentId)
-  const enemyCity = state.contents.get(enemy.contentId)
-  if (!playerCity || !enemyCity) {
-    issues.push({ code: 'missing-reference', path, message: `${path} references a snapshot that is not in this library.` })
-    return
-  }
-  try {
-    assertBattleRules(battle, playerCity, enemyCity)
-    const decision = resolveRecordWrite(state.battles.get(battle.battleId) ?? null, battle, `Battle ${battle.battleId}`)
-    if (decision === 'insert') {
-      state.battles.set(battle.battleId, battle)
-      report.battlesInserted += 1
-    } else {
-      report.battlesReused += 1
-    }
-  } catch (error) {
-    remember(error, issues, path)
-  }
 }
 
-async function stageArchiveEntry(
-  state: LibraryState,
-  entry: unknown,
-  index: number,
-  report: ImportReport,
-  issues: ImportIssue[],
-): Promise<void> {
+function stageArchiveEntry(planned: PlannedRecords, entry: unknown, index: number, issues: ImportIssue[]): void {
   const path = `archive[${index}]`
   if (!isPlainObject(entry)) {
     issues.push({ code: 'malformed', path, message: `${path} must be an object.` })
     return
   }
-  const keys = ['archiveId', 'payload', 'reason', 'schemaVersion', 'storedAt']
   for (const key of Object.keys(entry)) {
-    if (!keys.includes(key)) {
+    if (!ARCHIVE_KEYS.includes(key)) {
       issues.push({ code: 'malformed', path: `${path}.${key}`, message: `${path}.${key} is not part of an archive record.` })
       return
     }
   }
-  for (const key of keys) {
+  for (const key of ARCHIVE_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(entry, key)) {
       issues.push({ code: 'malformed', path: `${path}.${key}`, message: `${path}.${key} is required.` })
       return
@@ -294,7 +355,11 @@ async function stageArchiveEntry(
     return
   }
   if (entry.schemaVersion !== null && positiveInteger(entry.schemaVersion) === null) {
-    issues.push({ code: 'malformed', path: `${path}.schemaVersion`, message: `${path}.schemaVersion must be null or a positive integer.` })
+    issues.push({
+      code: 'malformed',
+      path: `${path}.schemaVersion`,
+      message: `${path}.schemaVersion must be null or a positive integer.`,
+    })
     return
   }
   try {
@@ -306,20 +371,11 @@ async function stageArchiveEntry(
     }
     throw error
   }
-  let payload: unknown
-  try {
-    payload = JSON.parse(canonicalJson(entry.payload)) as unknown
-  } catch (error) {
-    if (error instanceof SnapshotValidationError) {
-      issues.push({ code: 'malformed', path: `${path}.payload`, message: error.message })
-      return
-    }
-    throw error
-  }
-  const reason = entry.reason
+  const payload = canonicalPayload(entry.payload, `${path}.payload`, issues)
+  if (payload === undefined) return
   const schemaVersion = entry.schemaVersion === null ? null : positiveInteger(entry.schemaVersion)
-  const archiveId = await archiveIdentity(reason, schemaVersion, payload)
-  if (entry.archiveId !== archiveId) {
+  const record = archiveRecord(entry.reason, schemaVersion, payload, String(entry.storedAt))
+  if (entry.archiveId !== record.archiveId) {
     issues.push({
       code: 'fingerprint-mismatch',
       path: `${path}.archiveId`,
@@ -327,52 +383,190 @@ async function stageArchiveEntry(
     })
     return
   }
-  await putArchive(state, reason, schemaVersion, payload, String(entry.storedAt), report, issues, path)
+  planned.archive.push(record)
 }
 
-async function putArchive(
-  state: LibraryState,
+function stageContentWrite(
+  view: RecordView,
+  batch: WriteBatch,
+  item: { contentId: string; content: CitySnapshotContent },
+  index: number,
+  report: ImportReport,
+  issues: ImportIssue[],
+): void {
+  const existing = batch.contents.get(item.contentId) ?? view.content(item.contentId)
+  try {
+    const decision = resolveContentWrite({
+      existing,
+      storedId: existing ? item.contentId : null,
+      storedHash: existing ? sha256Hex(canonicalJson(existing)) : null,
+      incoming: item.content,
+      incomingId: item.contentId,
+    })
+    if (decision === 'insert') {
+      batch.contents.set(item.contentId, item.content)
+      report.contentsInserted += 1
+    } else {
+      report.contentsReused += 1
+    }
+  } catch (error) {
+    remember(error, issues, `contents[${index}]`)
+  }
+}
+
+function stageBalanceWrite(
+  view: RecordView,
+  batch: WriteBatch,
+  document: BalanceDocument,
+  index: number,
+  report: ImportReport,
+  issues: ImportIssue[],
+): void {
+  const existing = batch.balances.get(document.fingerprint) ?? view.balance(document.fingerprint)
+  try {
+    const decision = resolveBalanceWrite({
+      existing,
+      storedHash: existing ? sha256Hex(canonicalJson(existing.config)) : null,
+      incoming: document,
+    })
+    if (decision === 'insert') {
+      batch.balances.set(document.fingerprint, document)
+      report.balancesInserted += 1
+    } else {
+      report.balancesReused += 1
+    }
+  } catch (error) {
+    remember(error, issues, `balances[${index}]`)
+  }
+}
+
+function stageOccurrenceWrite(
+  view: RecordView,
+  batch: WriteBatch,
+  occurrence: SnapshotOccurrence,
+  index: number,
+  report: ImportReport,
+  issues: ImportIssue[],
+): void {
+  const path = `occurrences[${index}]`
+  if (!(batch.contents.get(occurrence.contentId) ?? view.content(occurrence.contentId))) {
+    issues.push({
+      code: 'missing-reference',
+      path,
+      message: `${path} references missing snapshot ${occurrence.contentId}.`,
+    })
+    return
+  }
+  try {
+    const decision = resolveRecordWrite(
+      batch.occurrences.get(occurrence.occurrenceId) ?? view.occurrence(occurrence.occurrenceId),
+      occurrence,
+      `Occurrence ${occurrence.occurrenceId}`,
+    )
+    if (decision === 'insert') {
+      batch.occurrences.set(occurrence.occurrenceId, occurrence)
+      report.occurrencesInserted += 1
+    } else {
+      report.occurrencesReused += 1
+    }
+  } catch (error) {
+    remember(error, issues, path)
+  }
+}
+
+function stageBattleWrite(
+  view: RecordView,
+  batch: WriteBatch,
+  battle: BattleRecord,
+  index: number,
+  report: ImportReport,
+  issues: ImportIssue[],
+): void {
+  const path = `battles[${index}]`
+  const player = batch.occurrences.get(battle.playerOccurrenceId) ?? view.occurrence(battle.playerOccurrenceId)
+  const enemy = batch.occurrences.get(battle.enemyOccurrenceId) ?? view.occurrence(battle.enemyOccurrenceId)
+  if (!player || !enemy) {
+    const missing = !player ? battle.playerOccurrenceId : battle.enemyOccurrenceId
+    issues.push({ code: 'missing-reference', path, message: `${path} references missing occurrence ${missing}.` })
+    return
+  }
+  const playerCity = batch.contents.get(player.contentId) ?? view.content(player.contentId)
+  const enemyCity = batch.contents.get(enemy.contentId) ?? view.content(enemy.contentId)
+  if (!playerCity || !enemyCity) {
+    issues.push({ code: 'missing-reference', path, message: `${path} references a snapshot that is not in this library.` })
+    return
+  }
+  try {
+    assertBattleRules(battle, playerCity, enemyCity)
+    const decision = resolveRecordWrite(
+      batch.battles.get(battle.battleId) ?? view.battle(battle.battleId),
+      battle,
+      `Battle ${battle.battleId}`,
+    )
+    if (decision === 'insert') {
+      batch.battles.set(battle.battleId, battle)
+      report.battlesInserted += 1
+    } else {
+      report.battlesReused += 1
+    }
+  } catch (error) {
+    remember(error, issues, path)
+  }
+}
+
+function putArchive(
+  view: RecordView,
+  batch: WriteBatch,
+  record: ArchivedRecord,
+  report: ImportReport,
+  issues: ImportIssue[],
+  path: string,
+): void {
+  const existing = batch.archive.get(record.archiveId) ?? view.archive(record.archiveId)
+  if (!existing) {
+    batch.archive.set(record.archiveId, record)
+    report.archived += 1
+    return
+  }
+  if (
+    existing.reason === record.reason &&
+    existing.schemaVersion === record.schemaVersion &&
+    canonicalEqual(existing.payload, record.payload)
+  ) {
+    report.archiveReused += 1
+    return
+  }
+  issues.push({ code: 'conflict', path, message: `Archive ${record.archiveId} already stores a different payload.` })
+}
+
+function archiveRecord(
   reason: ArchiveReason,
   schemaVersion: number | null,
   payload: unknown,
   storedAt: string,
-  report: ImportReport,
-  issues: ImportIssue[],
-  path: string,
-): Promise<void> {
-  let canonicalPayload: unknown
-  try {
-    canonicalPayload = JSON.parse(canonicalJson(payload)) as unknown
-  } catch (error) {
-    if (error instanceof SnapshotValidationError) {
-      issues.push({ code: 'malformed', path, message: error.message })
-      return
-    }
-    throw error
-  }
-  const archiveId = await archiveIdentity(reason, schemaVersion, canonicalPayload)
-  const record: ArchivedRecord = {
-    archiveId,
+): ArchivedRecord {
+  return {
+    archiveId: sha256Hex(canonicalJson({ payload, reason, schemaVersion })),
     reason,
     schemaVersion,
     storedAt,
-    payload: canonicalPayload,
+    payload,
   }
-  const existing = state.archive.get(archiveId)
-  if (!existing) {
-    state.archive.set(archiveId, record)
-    report.archived += 1
-    return
-  }
-  if (existing.reason === reason && existing.schemaVersion === schemaVersion && canonicalEqual(existing.payload, canonicalPayload)) {
-    report.archiveReused += 1
-    return
-  }
-  issues.push({ code: 'conflict', path, message: `Archive ${archiveId} already stores a different payload.` })
 }
 
-async function archiveIdentity(reason: ArchiveReason, schemaVersion: number | null, payload: unknown): Promise<string> {
-  return sha256Hex(canonicalJson({ payload, reason, schemaVersion }))
+function canonicalPayload(value: unknown, path: string, issues?: ImportIssue[]): unknown {
+  try {
+    return JSON.parse(canonicalJson(value)) as unknown
+  } catch (error) {
+    if (error instanceof SnapshotValidationError && issues) {
+      issues.push({ code: 'malformed', path, message: error.message })
+      return undefined
+    }
+    if (error instanceof SnapshotValidationError) {
+      throw new ImportRejectedError([{ code: 'malformed', path, message: error.message }])
+    }
+    throw error
+  }
 }
 
 function remember(error: unknown, issues: ImportIssue[], path: string): void {
@@ -384,6 +578,7 @@ function remember(error: unknown, issues: ImportIssue[], path: string): void {
     issues.push({ code: 'malformed', path, message: error.message })
     return
   }
+  if (error instanceof ImportRejectedError) throw error
   throw error
 }
 
@@ -400,6 +595,8 @@ function emptyReport(): ImportReport {
     occurrencesReused: 0,
     battlesInserted: 0,
     battlesReused: 0,
+    balancesInserted: 0,
+    balancesReused: 0,
     archived: 0,
     archiveReused: 0,
   }

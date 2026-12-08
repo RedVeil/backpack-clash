@@ -61,7 +61,7 @@ describe('snapshot schema', () => {
     }).toThrow()
   })
 
-  it('fingerprints the same city once, whatever building order it was captured in', async () => {
+  it('keeps captured building order in the city and in its fingerprint', async () => {
     const left = building('a', 0)
     const right = building('b', 4)
     const captured = {
@@ -79,8 +79,14 @@ describe('snapshot schema', () => {
       city: { gold: 40, nextId: 8, buildings: [right, left] },
       ...captured,
     })
-    expect(forward.buildings.map((building) => building.id)).toEqual(['a', 'b'])
-    expect(await contentFingerprint(forward)).toBe(await contentFingerprint(backward))
+    const again = captureCityContent({
+      city: { gold: 40, nextId: 8, buildings: [left, right] },
+      ...captured,
+    })
+    expect(forward.buildings.map((item) => item.id)).toEqual(['a', 'b'])
+    expect(backward.buildings.map((item) => item.id)).toEqual(['b', 'a'])
+    expect(await contentFingerprint(forward)).toBe(await contentFingerprint(again))
+    expect(await contentFingerprint(forward)).not.toBe(await contentFingerprint(backward))
     const moved = captureCityContent({
       city: { ...sampleCity('a', 'b'), gold: sampleCity().gold + 1 },
       round: 1,

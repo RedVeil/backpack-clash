@@ -8,6 +8,7 @@ export { parseBattleRecord, parseCityContent, parseOccurrence } from './validate
 export type {
   ArchivedRecord,
   ArchiveReason,
+  BalanceDocument,
   BattleRecord,
   BuildingSnapshot,
   CitySnapshotContent,

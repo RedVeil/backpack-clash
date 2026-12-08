@@ -6,13 +6,16 @@ import {
   captureCityContent,
   contentFingerprint,
   createOccurrence,
+  fingerprintBalance,
   RULES_VERSION,
 } from '../snapshot/index'
 import type { CitySnapshotContent, SnapshotOrigin } from '../snapshot/types'
 import { parseLibraryJson, serializeLibraryFile, type SnapshotLibrary } from './index'
 
-const BALANCE_A = 'a'.repeat(64)
-const BALANCE_B = 'b'.repeat(64)
+const CONFIG_A = { id: 'balance-a', stipend: 12 }
+const CONFIG_B = { id: 'balance-b', stipend: 40 }
+const BALANCE_A = fingerprintBalance(CONFIG_A)
+const BALANCE_B = fingerprintBalance(CONFIG_B)
 const APP = '0.0.1'
 const EXPORTED_AT = '2026-12-07T12:00:00Z'
 const STORED_AT = '2026-12-07T13:00:00Z'
@@ -32,9 +35,11 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         const content = city({ gold: 10 })
         const human = await save(library, content, 'occ-human', { type: 'human' }, 'run-1')
         const scripted = await save(library, content, 'occ-scripted', { type: 'scripted', agent: 'rival-0' }, 'run-1')
-        const repeat = await library.commitSnapshot(content, human.occurrence)
+        const repeat = await library.commitSnapshot(content, human.occurrence, CONFIG_A)
         expect(human.result.contentInserted).toBe(true)
+        expect(human.result.balanceInserted).toBe(true)
         expect(scripted.result.contentInserted).toBe(false)
+        expect(scripted.result.balanceInserted).toBe(false)
         expect(scripted.result.occurrenceInserted).toBe(true)
         expect(scripted.result.contentId).toBe(human.result.contentId)
         expect(repeat.occurrenceInserted).toBe(false)
@@ -125,11 +130,14 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         expect(report.contentsInserted).toBe(3)
         expect(report.occurrencesInserted).toBe(4)
         expect(report.battlesInserted).toBe(2)
+        expect(report.balancesInserted).toBe(2)
         expect(serializeLibraryFile(await other.exportLibrary(META))).toBe(text)
         const again = await other.importLibrary(parseLibraryJson(text), { storedAt: '2026-12-08T00:00:00Z' })
         expect(again.contentsInserted).toBe(0)
         expect(again.occurrencesInserted).toBe(0)
         expect(again.battlesInserted).toBe(0)
+        expect(again.balancesInserted).toBe(0)
+        expect(again.balancesReused).toBe(2)
         expect(again.contentsReused).toBe(3)
         expect(serializeLibraryFile(await other.exportLibrary(META))).toBe(text)
         const exported = await library.exportLibrary(META)
@@ -215,6 +223,7 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
           contents: [{ contentId: 'future-city', content: { schemaVersion: 2, parcels: [{ id: 'p1' }] } }],
           occurrences: [{ occurrenceId: 'future-occ', contentId: 'future-city', note: 'keep me' }],
           battles: [{ battleId: 'future-battle', playerOccurrenceId: 'future-occ', enemyOccurrenceId: 'future-occ' }],
+          balances: [],
           archive: [],
         }
         const report = await library.importLibrary(future, { storedAt: STORED_AT })
@@ -307,7 +316,7 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         })
         const extra = city({ gold: 15, round: 3 })
         const [conflicted, added] = await Promise.allSettled([
-          library.commitSnapshot(content, changed),
+          library.commitSnapshot(content, changed, CONFIG_A),
           save(library, extra, 'occ-extra', { type: 'ai', profile: 'generalist' }, 'run-9'),
         ])
         expect(conflicted.status).toBe('rejected')
@@ -316,6 +325,126 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         expect(await library.getOccurrence('occ-extra')).not.toBeNull()
       } finally {
         await library.close()
+      }
+    })
+
+    it('keeps each city associated with the balance document it was captured with', async () => {
+      const harness = createHarness()
+      const library = await harness.open()
+      const empty = await createHarness().open()
+      try {
+        await seed(library)
+        expect(await library.getBalance(BALANCE_A)).toMatchObject({ fingerprint: BALANCE_A, config: CONFIG_A })
+        expect(await library.getBalance(BALANCE_B)).toMatchObject({ fingerprint: BALANCE_B, config: CONFIG_B })
+        const content = city({ gold: 10 })
+        const contentId = await contentFingerprint(content)
+        const mismatch = createOccurrence({
+          occurrenceId: 'occ-mismatch',
+          contentId,
+          runId: 'run-1',
+          capturedAt: EXPORTED_AT,
+          origin: { type: 'human' },
+          appVersion: APP,
+        })
+        await expect(library.commitSnapshot(content, mismatch, CONFIG_B)).rejects.toMatchObject({ code: 'validation' })
+        expect(await library.getOccurrence('occ-mismatch')).toBeNull()
+        expect(await library.getBalance(BALANCE_A)).toMatchObject({ config: CONFIG_A })
+        const file = await library.exportLibrary(META)
+        const omitted = structuredClone(file)
+        omitted.balances = []
+        await expect(empty.importLibrary(omitted, { storedAt: STORED_AT })).rejects.toMatchObject({ code: 'import-rejected' })
+        expect(await empty.query()).toEqual([])
+        const tampered = structuredClone(file)
+        tampered.balances[0]!.config = { id: 'tampered', stipend: 1 }
+        await expect(empty.importLibrary(tampered, { storedAt: STORED_AT })).rejects.toMatchObject({ code: 'import-rejected' })
+        expect(await empty.getBalance(BALANCE_A)).toBeNull()
+      } finally {
+        await library.close()
+        await empty.close()
+      }
+    })
+
+    it('keeps captured building order through storage and export', async () => {
+      const harness = createHarness()
+      const library = await harness.open()
+      const copy = await createHarness().open()
+      try {
+        const first = placed('b', 0)
+        const second = placed('a', 4)
+        const content = captureCityContent({
+          city: { gold: 10, nextId: 4, buildings: [first, second] },
+          round: 1,
+          wins: 0,
+          losses: 0,
+          rulesVersion: RULES_VERSION,
+          balanceFingerprint: BALANCE_A,
+        })
+        const swapped = captureCityContent({
+          city: { gold: 10, nextId: 4, buildings: [second, first] },
+          round: 1,
+          wins: 0,
+          losses: 0,
+          rulesVersion: RULES_VERSION,
+          balanceFingerprint: BALANCE_A,
+        })
+        expect(content.buildings.map((building) => building.id)).toEqual(['b', 'a'])
+        expect(await contentFingerprint(content)).not.toBe(await contentFingerprint(swapped))
+        const saved = await save(library, content, 'occ-order', { type: 'human' }, 'run-1')
+        expect((await library.getContent(saved.contentId))?.buildings.map((building) => building.id)).toEqual(['b', 'a'])
+        const text = serializeLibraryFile(await library.exportLibrary(META))
+        expect(text.indexOf('"id":"b"')).toBeLessThan(text.indexOf('"id":"a"'))
+        await copy.importLibrary(parseLibraryJson(text), { storedAt: STORED_AT })
+        expect((await copy.getContent(saved.contentId))?.buildings.map((building) => building.id)).toEqual(['b', 'a'])
+        await save(library, swapped, 'occ-swapped', { type: 'scripted', agent: 'rival-0' }, 'run-1')
+        expect((await library.exportLibrary(META)).contents).toHaveLength(2)
+      } finally {
+        await library.close()
+        await copy.close()
+      }
+    })
+
+    it('keeps commits from two connections on the same database', async () => {
+      const harness = createHarness()
+      const left = await harness.open()
+      const right = await harness.open()
+      const reader = await harness.open()
+      try {
+        const shared = city({ gold: 10 })
+        const other = city({ gold: 20, round: 2 })
+        await Promise.all([
+          save(left, shared, 'occ-a', { type: 'human' }, 'run-a'),
+          save(right, other, 'occ-b', { type: 'ai', agent: 'heuristic-v1' }, 'run-b'),
+        ])
+        expect(ids(await reader.query()).sort()).toEqual(['occ-a', 'occ-b'])
+        await Promise.all([
+          save(left, shared, 'occ-a2', { type: 'scripted', agent: 'rival-1' }, 'run-a'),
+          save(right, shared, 'occ-a3', { type: 'scripted', agent: 'rival-2' }, 'run-a'),
+        ])
+        const exported = await reader.exportLibrary(META)
+        expect(exported.contents.filter((item) => item.content.gold === 10)).toHaveLength(1)
+        expect(exported.occurrences.map((item) => item.occurrenceId).sort()).toEqual(['occ-a', 'occ-a2', 'occ-a3', 'occ-b'])
+        const contentId = await contentFingerprint(shared)
+        const clash = createOccurrence({
+          occurrenceId: 'occ-a',
+          contentId,
+          runId: 'run-other',
+          capturedAt: EXPORTED_AT,
+          origin: { type: 'human' },
+          appVersion: APP,
+        })
+        const [rejected, added] = await Promise.allSettled([
+          left.commitSnapshot(shared, clash, CONFIG_A),
+          save(right, city({ gold: 30, round: 3 }), 'occ-c', { type: 'human' }, 'run-c'),
+        ])
+        expect(rejected.status).toBe('rejected')
+        expect(added.status).toBe('fulfilled')
+        expect((await reader.getOccurrence('occ-a'))?.runId).toBe('run-a')
+        expect(await reader.getOccurrence('occ-c')).not.toBeNull()
+        expect(await reader.getOccurrence('occ-b')).not.toBeNull()
+      } finally {
+        await left.close()
+        await right.close()
+        await reader.close()
       }
     })
   })
@@ -362,8 +491,14 @@ async function save(
     origin,
     appVersion: APP,
   })
-  const result = await library.commitSnapshot(content, occurrence)
+  const result = await library.commitSnapshot(content, occurrence, configFor(content.balanceFingerprint))
   return { contentId, occurrence, result }
+}
+
+function configFor(fingerprint: string): unknown {
+  if (fingerprint === BALANCE_A) return CONFIG_A
+  if (fingerprint === BALANCE_B) return CONFIG_B
+  throw new Error(`No balance config is registered for ${fingerprint}.`)
 }
 
 function city(options: {
