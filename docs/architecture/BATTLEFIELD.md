@@ -67,6 +67,8 @@ The three packages can test against base grass or authored neutral assignments. 
 
 ## Legacy audit and E02.5e integration
 
+E02.5e.1 exposes the assembled and generated battlefield through [battle preparation](BATTLE_PREPARATION.md). That document records the current consumer audit and the handoff for E02.5e.2.
+
 | Current assumption or seam | Integration requirement |
 |---|---|
 | `SimRules.geometry` in `src/sim/rules.ts` derives `grid + neutral + grid`, height `grid`, enemy origin and tower reach from one config. `src/sim/world.ts` fixes the player's origin and y, and mirrors the enemy with the same grid width. `MAP_*` and `LANE_*` name the shipped lane. | Build one battlefield per procedural matchup from both cities and validated explicit parameters. Pass that instance to combat, inspection and playback. Derive the tower frontage lines from the two city bounds when applying any approved tower policy. Keep the existing configuration-driven lane for legacy fights. |

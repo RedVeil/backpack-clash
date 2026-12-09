@@ -18,7 +18,7 @@ Status: planned; issue IDs are stable epic identifiers, not GitHub numbers. Each
 | E12 | Playtesting and refinement | E09–E11 |
 
 First tasks: E00.1 documentation/setup (this PR); E00.2 baseline validation and architecture map (run npm test/build, document existing rules, identify migration seams, no redesign). E01.1 capture current pre-battle snapshots immediately with durable local export/import and version metadata; E01.1a is the schema and persistence library ([SNAPSHOTS](../architecture/SNAPSHOTS.md)), E01.1b wires capture into the pre-battle commit, and E01.1c is the Snapshot Explorer over that library. E01.2 is validated configuration and deterministic seed contracts. E01.2a is the schema and validators ([CONFIG](../architecture/CONFIG.md)); E01.2b injects that config and adds the `mulberry32-1` seed ([INJECTION](../architecture/INJECTION.md)). Preserve recordings across later schema changes. A historical battle seed stays null.
-E02 slices: E02.1 territory foundation and design spec ([TERRITORY](../architecture/TERRITORY.md); pure model and validation, no gameplay change); E02.2 seeded starting territory and parcel generation; E02.3 land market, pricing and acquisition commands; E02.4 terrain properties and construction validation; E02.5 battlefield assembly and terrain-aware combat; E02.6 integrated territory UI and playtesting. E02.2 to E02.4 are parallel, each in its own new directory. An integration slice (unnumbered, E02.I) between E02.4 and E02.5 changes `RunState`, the configuration schema, the snapshot schema and the commands in one reviewed PR. **E02.I is implemented**: territory, the land market, terrain-aware construction and snapshot schema 2 are integrated headlessly, the playable game stays legacy, and procedural combat is guarded off. **E02.F is implemented**: building footprints are occupied cells, with rectangular shorthand, 90° rotation, authored military output and a compact development catalogue ([FOOTPRINTS](../architecture/FOOTPRINTS.md)). Remaining for E02.6: the playable territory and market UI, procedural rivals, and playtesting. Parent issue: #4.
+E02 slices: E02.1 territory foundation and design spec ([TERRITORY](../architecture/TERRITORY.md); pure model and validation, no gameplay change); E02.2 seeded starting territory and parcel generation; E02.3 land market, pricing and acquisition commands; E02.4 terrain properties and construction validation; E02.5 battlefield assembly and terrain-aware combat; E02.6 integrated territory UI and playtesting. E02.2 to E02.4 are parallel, each in its own new directory. An integration slice (unnumbered, E02.I) between E02.4 and E02.5 changes `RunState`, the configuration schema, the snapshot schema and the commands in one reviewed PR. **E02.I is implemented**: territory, the land market, terrain-aware construction and snapshot schema 2 are integrated headlessly, the playable game stays legacy, and procedural combat is guarded off. **E02.F is implemented**: building footprints are occupied cells, with rectangular shorthand, 90° rotation, authored military output and a compact development catalogue ([FOOTPRINTS](../architecture/FOOTPRINTS.md)). Remaining for E02.6: the playable territory and market UI, procedural rival selection for gameplay, and playtesting. Parent issue: #4.
 
 
 ### E02.5 battlefield slices
@@ -26,10 +26,12 @@ E02 slices: E02.1 territory foundation and design spec ([TERRITORY](../architect
 | Slice | Status and scope | Depends on |
 |---|---|---|
 | E02.5a | Implemented. Pure battlefield assembly, neutral gap fill, transforms and the [shared contract](../architecture/BATTLEFIELD.md). | E02.I, E02.F |
-| E02.5b | Planned. Seeded neutral terrain with frontage and route guarantees. | E02.5a |
-| E02.5c | Planned. Terrain-aware movement and pathfinding. | E02.5a |
-| E02.5d | Planned. Terrain-aware ranged combat and line of sight. | E02.5a |
-| E02.5e | Planned. Wire the battlefield and adapters into combat, replay and configuration. Replace the procedural combat guard once the integration passes. | E02.5b, E02.5c, E02.5d |
+| E02.5b | Implemented. Seeded neutral terrain with frontage and route guarantees. | E02.5a |
+| E02.5c | Implemented headlessly. Terrain-aware movement and pathfinding. | E02.5a |
+| E02.5d | Implemented headlessly. Terrain-aware ranged line of sight. | E02.5a |
+| E02.5e.1 | Implemented headlessly. [Battlefield and deployment preparation](../architecture/BATTLE_PREPARATION.md), settings, permanent-terrain route guarantees and procedural opponent fixtures. | E02.5a, E02.5b |
+| E02.5e.2 | Planned. Wire prepared geometry, deployment and terrain movement into the resolver and inspection. Verify variable-size topology, costs, demolition routes, side swaps and legacy regressions. | E02.5e.1, E02.5c |
+| E02.5e | Remaining integration includes ranged eligibility, provenance and replay. Replace the procedural combat guard once those consumers and the resolver are ready. | E02.5d, E02.5e.2 |
 
 E02.5b, E02.5c and E02.5d own different directories and can proceed in parallel against the E02.5a contract.
 

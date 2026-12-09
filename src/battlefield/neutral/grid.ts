@@ -33,12 +33,9 @@ function invalid(message: string): InputFailure {
   return { ok: false, code: 'invalid-route-input', message }
 }
 
-function defaultFronts(battlefield: Battlefield): BySide<Coord> {
-  function edge(side: 0 | 1): Coord[] {
-    const { x, y, w, h } = battlefield.cities[side].worldBounds
-    return Array.from({ length: h }, (_, row) => ({ x: side === 0 ? x + w - 1 : x, y: y + row }))
-  }
-  return [edge(0), edge(1)]
+export function battlefieldFrontage(battlefield: Battlefield, side: 0 | 1): Coord[] {
+  const { x, y, w, h } = battlefield.cities[side].worldBounds
+  return Array.from({ length: h }, (_, row) => ({ x: side === 0 ? x + w - 1 : x, y: y + row }))
 }
 
 export function makeRouteGrid(
@@ -75,7 +72,7 @@ export function makeRouteGrid(
     ownedBlock[i] = 1
     features[i] |= 16
   }
-  const fronts = inputs.frontage ?? defaultFronts(battlefield)
+  const fronts = inputs.frontage ?? [battlefieldFrontage(battlefield, 0), battlefieldFrontage(battlefield, 1)]
   const ends = inputs.endpoints ?? [[], []]
   for (const side of [0, 1] as const) {
     for (const [points, flag] of [[fronts[side], 1], [ends[side], 4]] as const) {

@@ -52,8 +52,18 @@ export function buildingOutput(
   building: { kind: string; rot: 0 | 1 | 2 | 3; cells: readonly Cell[]; facing: Facing },
   rules?: SimRules,
 ): Cell | null {
+  return resolvedOutput(building, rules)?.cell ?? null
+}
+
+/** Resolve both pose components in the city's coordinate system. */
+export function resolvedOutput(
+  building: { kind: string; rot: 0 | 1 | 2 | 3; cells: readonly Cell[]; facing: Facing },
+  rules?: SimRules,
+): { cell: Cell; facing: Facing } | null {
   const authored = authoredOutput(building, rules)
-  return authored ? authored.cell : outputCell(building)
+  if (authored) return authored
+  const cell = outputCell(building)
+  return cell ? { cell, facing: building.facing } : null
 }
 
 /**

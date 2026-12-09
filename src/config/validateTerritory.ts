@@ -9,11 +9,12 @@ import { TERRAIN_KINDS } from '../territory/types'
 import type { TerrainKind, TerritoryLimits } from '../territory/types'
 import { validateApprovedTerrainRules } from '../terrain/approved'
 import type { TerrainTable } from '../terrain/types'
+import { validateBattlefieldSection } from './battlefieldRules'
 import type { ConfigIssue } from './errors'
 import { buildableTerrains, MARKET_PARCEL_PLACEHOLDER_ID, STARTING_PARCEL_ID } from './territoryRules'
 import { HEADQUARTERS_KIND } from './version'
 
-const SECTION_KEYS = ['constructionRules', 'limits', 'market', 'mode', 'parcel', 'pricing', 'starting', 'terrain'] as const
+const SECTION_KEYS = ['battlefield', 'constructionRules', 'limits', 'market', 'mode', 'parcel', 'pricing', 'starting', 'terrain'] as const
 const MARKET_KEYS = ['maxGenerationAttempts', 'offerCount', 'refresh', 'reroll'] as const
 const REFRESH_POLICIES = ['each-build-phase', 'manual'] as const
 const STARTING_KEYS = ['acceptance', 'buildable', 'maxAttempts', 'shape', 'terrain', 'tileCount', 'tileRange'] as const
@@ -69,6 +70,7 @@ export function validateTerritorySection(
   readStarting(value, limits, table, keep, issues)
   readParcel(value, table, issues)
   readConstructionRules(value, buildings, issues)
+  if (has(value, 'battlefield')) validateBattlefieldSection(value.battlefield, issues)
 }
 
 function readLimits(section: Record<string, unknown>, issues: ConfigIssue[]): TerritoryLimits | null {

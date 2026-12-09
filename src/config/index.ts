@@ -1,3 +1,4 @@
+export { PROVISIONAL_PROCEDURAL_BATTLEFIELD, type ProceduralBattlefieldConfig } from './battlefieldRules'
 export { ConfigValidationError } from './errors'
 export type { ConfigIssue, ConfigIssueCode } from './errors'
 export { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'

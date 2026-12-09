@@ -4,10 +4,8 @@ import type { City } from './types'
 
 /**
  * Raised when a battle is requested on land the combat code cannot handle.
- * Combat assumes a square lane with every tile open. A procedural territory has
- * a ragged edge and blocked terrain, and no battlefield or terrain-aware
- * movement exists for it yet (E02.5). Refusing here means no result, replay or
- * record is ever produced from a battle that did not model the land.
+ * The resolver still uses the legacy lane. Procedural preparation is available
+ * headlessly while terrain-aware movement, combat and replay are integrated.
  */
 export class UnsupportedBattleModeError extends Error {
   readonly code = 'unsupported-battle-mode'
@@ -20,8 +18,7 @@ export class UnsupportedBattleModeError extends Error {
 /**
  * Whether the combat code can fight on these rules and cities. True only for
  * the legacy rectangular mode with a square, all-grass, fully owned territory.
- * E02.5 replaces this check with battlefield generation and terrain-aware
- * movement, and then removes it.
+ * Activation requires the assembled field to reach all combat and replay consumers.
  */
 export function battleModeSupported(rules: SimRules, ...cities: readonly City[]): boolean {
   if (rules.territory.mode !== 'legacy') return false

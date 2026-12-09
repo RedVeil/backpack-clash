@@ -6,6 +6,7 @@ import type { ParcelParams, StartingTerritoryParams } from '../territory/generat
 import type { ConstructionRequirements } from '../terrain/construction'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 import type { TerrainTable } from '../terrain/types'
+import { PROVISIONAL_PROCEDURAL_BATTLEFIELD, type ProceduralBattlefieldConfig } from './battlefieldRules'
 import type { GameConfig, MarketRefreshPolicy, ParcelGenerationConfig } from './types'
 
 /** Id of the starting parcel of a procedural territory. */
@@ -19,6 +20,7 @@ export type ProceduralRules = {
   readonly starting: StartingTerritoryParams
   /** Ready for `generateParcel`. The id is a placeholder; the market names offers. */
   readonly parcel: ParcelParams
+  readonly battlefield: ProceduralBattlefieldConfig
   readonly pricing: PricingParams
   readonly market: MarketConfig
   readonly refresh: MarketRefreshPolicy
@@ -98,6 +100,7 @@ export function prepareTerritoryRules(config: GameConfig): TerritoryRules {
         buildable: { ...section.starting.buildable, terrains },
       },
       parcel: parcelRules(section.parcel, terrains),
+      battlefield: section.battlefield ? structuredClone(section.battlefield) : PROVISIONAL_PROCEDURAL_BATTLEFIELD,
       pricing: structuredClone(section.pricing),
       market,
       refresh: section.market.refresh,

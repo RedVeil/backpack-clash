@@ -12,8 +12,10 @@ import { traceRoutes, type RouteDiagnostics } from './routes'
 
 export { PROVISIONAL_NEUTRAL_TERRAIN_PARAMS, validateNeutralTerrainParams } from './params'
 export type { NeutralTerrainParams, NeutralRegion, TerrainRule } from './params'
-export type { NeutralRouteInputs } from './grid'
+export { battlefieldFrontage, type NeutralRouteInputs } from './grid'
 export { checkNeutralRoutes, type RouteDiagnostics } from './routes'
+
+export const NEUTRAL_TERRAIN_VERSION = 'neutral-terrain:v1' as const
 
 export type NeutralTerrainComposition = Readonly<{
   tileCount: number
@@ -176,7 +178,7 @@ export function generateNeutralTerrain(
   if (!prepared.ok) return { ...prepared, attempts: 0 }
   const { grid } = prepared
   const open = grid.open.map((value, i) => value | grid.eligible[i])
-  const stream = rng.derive('neutral-terrain:v1')
+  const stream = rng.derive(NEUTRAL_TERRAIN_VERSION)
   const order = [0, 1, 2, 3, 4, 5, 6, 7]
   shuffle(stream.derive('route-order'), order)
   const baseline = traceRoutes(grid, open, params.minRoutes, order[0])
