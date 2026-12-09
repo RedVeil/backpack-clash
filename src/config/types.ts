@@ -4,13 +4,14 @@ import type { TerrainKind, TerritoryLimits } from '../territory/types'
 import type { TerrainTable } from '../terrain/types'
 import type { ParcelBuildableParams, ParcelParams, StartingBuildableParams, StartingTerritoryParams } from '../territory/generate/types'
 import type { ConfigSchemaVersion } from './version'
+import type { ProceduralBattlefieldConfig } from './battlefieldRules'
 
 /**
  * Wide configuration types. Identifiers are strings, not the current catalogue,
  * so a later document can add or remove kinds without a type change.
  * Roles, orders, and `shape` stay closed: the simulation branches on them.
  * Optional building fields are the ones the current catalogue already uses.
- * Adding a new field is a schema version bump.
+ * Incompatible changes to documents require a schema version bump.
  */
 export type UnitConfig = {
   readonly hp: number
@@ -137,6 +138,7 @@ export type ProceduralTerritoryConfig = {
   readonly terrain: TerrainTable
   readonly pricing: PricingParams
   readonly market: MarketSettings
+  readonly battlefield?: ProceduralBattlefieldConfig
   readonly constructionRules?: { readonly [buildingId: string]: BuildingTerrainRule }
 }
 

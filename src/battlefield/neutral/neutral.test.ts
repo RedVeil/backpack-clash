@@ -141,6 +141,53 @@ it('diagnoses fixed obstructions, endpoints and the attempt bound', () => {
   expect(withApproach.battlefield.cellAt(approach)?.terrain).toMatch(/grass|forest/)
 })
 
+it('reserves a bridge from military outputs to the opposing HQ when the composition can fit it', () => {
+  const split = city(Array.from({ length: 28 }, (_, i) => ({
+    x: i % 4, y: Math.floor(i / 4), terrain: Math.floor(i / 4) === 3 ? 'rock' : 'grass',
+  })))
+  const map = assemble(split, split, 1)
+  const north = { x: 3, y: 1 }
+  const south = { x: 5, y: 5 }
+  const routes: NeutralRouteInputs = {
+    endpoints: [[north], [south]],
+    headquartersRoutes: { outputs: [[north], []], approaches: [[], [south]] },
+  }
+  const splitField = map.withNeutralTerrain(Array.from({ length: 7 }, (_, y) => ({
+    index: map.indexOf({ x: 4, y })!, terrain: y === 1 || y === 5 ? 'grass' : 'rock',
+  })))
+  assert(splitField.ok)
+  expect(checkNeutralRoutes(splitField.battlefield, table, 2, { endpoints: routes.endpoints }))
+    .toMatchObject({ ok: true, connectivity: { viable: true, routesFound: 2 } })
+  expect(checkNeutralRoutes(splitField.battlefield, table, 2, routes)).toMatchObject({
+    ok: true, connectivity: {
+      viable: false, routesFound: 2, unreachableEndpoints: [],
+      outputsWithoutHeadquartersRoute: [{ side: 0, cell: north }],
+    },
+  })
+  expect(checkNeutralRoutes(splitField.battlefield, table, 2, {
+    headquartersRoutes: {
+      outputs: [[north, { x: 3, y: 5 }], []],
+      approaches: [[], [south, { x: 5, y: 1 }]],
+    },
+  })).toMatchObject({ ok: true, connectivity: { viable: true, outputsWithoutHeadquartersRoute: [] } })
+
+  const constrained = params({ terrain: fixedTerrain(2 / 7, 0), minTraversableFraction: 2 / 7 })
+  expect(generateNeutralTerrain(map, rng(5), constrained, table, routes))
+    .toMatchObject({ ok: false, code: 'attempts-exhausted', attempts: constrained.maxAttempts })
+
+  const result = generate(map, 5, defaults, routes)
+  expect(result.battlefield.cellAt({ x: 4, y: 3 })?.terrain).toMatch(/grass|forest/)
+  expect(result.connectivity).toMatchObject({ viable: true, routesFound: 2, outputsWithoutHeadquartersRoute: [] })
+
+  const swapped = generate(map, 5, defaults, {
+    endpoints: [[mirror(map, south)], [mirror(map, north)]],
+    headquartersRoutes: { outputs: [[], [mirror(map, north)]], approaches: [[mirror(map, south)], []] },
+  })
+  for (const { index, terrain } of result.assignments) {
+    expect(swapped.battlefield.cellAt(mirror(map, map.coordinateAt(index)!))?.terrain).toBe(terrain)
+  }
+})
+
 it('rejects a single blocking choke despite high traversable fraction', () => {
   const map = assemble(rectangle(2, 5), rectangle(2, 5), 9)
   const blocked = map.withNeutralTerrain([0, 1, 3, 4].map(y => ({

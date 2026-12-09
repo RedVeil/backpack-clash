@@ -22,7 +22,11 @@ export type CreateRunOptions = {
 }
 
 export function createRun(options?: CreateRunOptions): RunState {
-  const rules = rulesFor(options?.config)
+  return createRunWithRules(prepareRules(options?.config ?? balance), options)
+}
+
+/** Create another run under the same validated, immutable rules. */
+export function createRunWithRules(rules: SimRules, options?: Omit<CreateRunOptions, 'config'>): RunState {
   const seed = formatSeed(parseSeedState(options?.seed ?? DEFAULT_RUN_SEED))
   const runKey = options?.runKey ?? seed
   if (!isRunKey(runKey)) throw new Error('Run key must be a non-empty string without control characters.')
@@ -127,8 +131,4 @@ export function applyFightResult(run: RunState, fight: FightResult): RunState {
 
 export function settleFight(run: RunState, fight: FightResult): RunState {
   return beginBuildPhase(applyFightResult(run, fight))
-}
-
-function rulesFor(config: GameConfig | undefined): SimRules {
-  return prepareRules(config ?? balance)
 }

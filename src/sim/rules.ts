@@ -36,6 +36,7 @@ export type SimRules = {
   readonly config: GameConfig
   /** Prepared once from the document. Legacy documents get rules derived from `grid`. */
   readonly territory: TerritoryRules
+  /** Legacy lane and its square-city settings. Procedural geometry is prepared per matchup. */
   readonly geometry: LaneGeometry
   readonly tick: number
   readonly duration: number

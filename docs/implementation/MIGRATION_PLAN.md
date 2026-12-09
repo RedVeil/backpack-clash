@@ -81,6 +81,12 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 - **Combat guard.** `src/sim/battleMode.ts` refuses procedural combat at every simulation entry point. E02.5e replaces the restriction after integrating the [assembled battlefield and combat adapters](../architecture/BATTLEFIELD.md#legacy-audit-and-e025e-integration). Legacy regression references continue to verify the shipped lane.
 - **Open from the integration:** all provisional values listed in the [GDD](../design/GDD.md) implementation status are still awaiting owner decisions.
 
+## Resolved for E02.5e.1
+
+- `prepareBattle` assembles and freezes the geometry, deployment and neutral field for a matchup. Its terrain route guarantees evaluate permanent terrain. Destructible building obstruction and reduced redundancy are deployment diagnostics. See [BATTLE_PREPARATION](../architecture/BATTLE_PREPARATION.md).
+- `territory.battlefield` is optional for procedural schema 2 documents. Runtime defaults are resolved in `SimRules`. Stored documents, fingerprints, historical null battle seeds, and config, snapshot and rules versions are preserved.
+- The resolver, Ready flow, recording gate and replay still consume the legacy lane. E02.5e.2 adopts the prepared world for terrain movement and inspection. Ranged eligibility, recording provenance and replay remain activation gates.
+
 ## Resolved for E01.1
 - Scripted rival cities are recorded as `origin: 'scripted'` snapshots. Battle records cite those occurrence ids. A layout index is not a participant.
 - E01.1 browser storage is IndexedDB plus JSON import/export. See [SNAPSHOTS](../architecture/SNAPSHOTS.md).

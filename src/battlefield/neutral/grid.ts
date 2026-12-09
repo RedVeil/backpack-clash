@@ -10,6 +10,8 @@ export type NeutralRouteInputs = Readonly<{
   frontage?: BySide<Coord>
   /** Eligible outputs and required approaches, which may be in neutral space. */
   endpoints?: BySide<Coord>
+  /** Require a route from each output to any approach in the opposing headquarters' set. */
+  headquartersRoutes?: Readonly<{ outputs: BySide<Coord>; approaches: BySide<Coord> }>
   /** Projected, occupied city footprint cells. */
   occupied?: readonly Coord[]
 }>
@@ -25,7 +27,12 @@ export type RouteGrid = {
   ownedBlock: Uint8Array
   fronts: [number[], number[]]
   ends: [number[], number[]]
+  headquarters?: { outputs: [number[], number[]]; approaches: [number[], number[]] }
 }
+
+const FEATURE = { frontage: 1, endpoint: 4, occupied: 16, output: 32, approach: 128 } as const
+const LEFT_FEATURES = FEATURE.frontage | FEATURE.endpoint | FEATURE.output | FEATURE.approach
+const RIGHT_FEATURES = LEFT_FEATURES << 1
 
 const REGION_CODE = { 'owned-city': 0, 'city-gap': 1, 'central-neutral': 2, 'extra-neutral': 3 } as const
 
@@ -33,12 +40,9 @@ function invalid(message: string): InputFailure {
   return { ok: false, code: 'invalid-route-input', message }
 }
 
-function defaultFronts(battlefield: Battlefield): BySide<Coord> {
-  function edge(side: 0 | 1): Coord[] {
-    const { x, y, w, h } = battlefield.cities[side].worldBounds
-    return Array.from({ length: h }, (_, row) => ({ x: side === 0 ? x + w - 1 : x, y: y + row }))
-  }
-  return [edge(0), edge(1)]
+export function battlefieldFrontage(battlefield: Battlefield, side: 0 | 1): Coord[] {
+  const { x, y, w, h } = battlefield.cities[side].worldBounds
+  return Array.from({ length: h }, (_, row) => ({ x: side === 0 ? x + w - 1 : x, y: y + row }))
 }
 
 export function makeRouteGrid(
@@ -52,7 +56,7 @@ export function makeRouteGrid(
   const size = width * height
   const reflect = (i: number) => i - i % width + reflectCell(i % width, width)
   const location = new Uint8Array(size)
-  const features = new Uint8Array(size)
+  const features = new Uint16Array(size)
   const open = new Uint8Array(size)
   const eligible = new Uint8Array(size)
   const ownedBlock = new Uint8Array(size)
@@ -73,19 +77,26 @@ export function makeRouteGrid(
     }
     open[i] = 0
     ownedBlock[i] = 1
-    features[i] |= 16
+    features[i] |= FEATURE.occupied
   }
-  const fronts = inputs.frontage ?? defaultFronts(battlefield)
+  const fronts = inputs.frontage ?? [battlefieldFrontage(battlefield, 0), battlefieldFrontage(battlefield, 1)]
   const ends = inputs.endpoints ?? [[], []]
-  for (const side of [0, 1] as const) {
-    for (const [points, flag] of [[fronts[side], 1], [ends[side], 4]] as const) {
-      if (!Array.isArray(points)) return invalid('Frontage and endpoints must be supplied for both sides.')
+  const groups: (readonly [BySide<Coord>, number])[] = [[fronts, FEATURE.frontage], [ends, FEATURE.endpoint]]
+  if (inputs.headquartersRoutes) {
+    groups.push(
+      [inputs.headquartersRoutes.outputs, FEATURE.output], [inputs.headquartersRoutes.approaches, FEATURE.approach],
+    )
+  }
+  for (const [bySide, flag] of groups) {
+    for (const side of [0, 1] as const) {
+      const points = bySide?.[side]
+      if (!Array.isArray(points)) return invalid('Frontage and route endpoints must be supplied for both sides.')
       for (const coord of points) {
         const i = coord ? battlefield.indexOf(coord) : undefined
         const cell = i === undefined ? undefined : battlefield.cellAt(coord)
         if (i === undefined || !cell) return invalid('Frontage and endpoints must lie on the battlefield.')
         const cellSide = cell.region === 'owned-city' ? cell.owner : cell.region === 'city-gap' ? cell.city : null
-        if (cellSide !== side && (flag === 1 || cellSide !== null)) {
+        if (cellSide !== side && (flag === FEATURE.frontage || cellSide !== null)) {
           return invalid('Frontage must lie inside its city. Endpoints may also lie in neutral space.')
         }
         features[i] |= flag << side
@@ -100,8 +111,8 @@ export function makeRouteGrid(
     const reflectedRegion = location[mirror] >> 4
     const reflectedLocation = reflectedRegion === REGION_CODE['central-neutral'] ? location[mirror] : location[mirror] ^ 8
     const flags = features[mirror]
-    const reflectedFlags = ((flags & 5) << 1) | ((flags & 10) >> 1) | (flags & 16)
-    comparison = 32 * (location[i] - reflectedLocation) + features[i] - reflectedFlags
+    const reflectedFlags = ((flags & LEFT_FEATURES) << 1) | ((flags & RIGHT_FEATURES) >> 1) | (flags & FEATURE.occupied)
+    comparison = location[i] - reflectedLocation || features[i] - reflectedFlags
   }
   const flipped = comparison > 0
   const toWorld = flipped ? reflect : (index: number) => index
@@ -110,6 +121,7 @@ export function makeRouteGrid(
     eligible: new Uint8Array(size), open: new Uint8Array(size), ownedBlock: new Uint8Array(size),
     fronts: [[], []], ends: [[], []],
   }
+  if (inputs.headquartersRoutes) grid.headquarters = { outputs: [[], []], approaches: [[], []] }
   for (let i = 0; i < size; i++) {
     const world = toWorld(i)
     grid.eligible[i] = eligible[world]
@@ -117,8 +129,11 @@ export function makeRouteGrid(
     grid.ownedBlock[i] = ownedBlock[world]
     for (const side of [0, 1] as const) {
       const worldSide = flipped ? 1 - side : side
-      if (features[world] & (1 << worldSide)) grid.fronts[side].push(i)
-      if (features[world] & (4 << worldSide)) grid.ends[side].push(i)
+      const flags = features[world] >> worldSide
+      if (flags & FEATURE.frontage) grid.fronts[side].push(i)
+      if (flags & FEATURE.endpoint) grid.ends[side].push(i)
+      if (flags & FEATURE.output) grid.headquarters?.outputs[side].push(i)
+      if (flags & FEATURE.approach) grid.headquarters?.approaches[side].push(i)
     }
   }
   return { ok: true, grid }
