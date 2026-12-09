@@ -39,4 +39,20 @@ describe('integrated territory scenario', () => {
     expect(new Set(reports.map((report) => report.contentId)).size).toBe(SEEDS.length)
     expect(new Set(reports.map((report) => report.configFingerprint)).size).toBe(1)
   })
+
+  it('also runs on the small-start configuration, and round-trips its exact territory', async () => {
+    // Only these seeds leave the scenario's own preconditions (a free 2x2 beside the parcel, a forest tile with a
+    // buildable neighbourhood, rock and water) after a 7x6 headquarters takes most of a 48..64 tile start.
+    const seeds = ['mulberry32-1:3', 'mulberry32-1:4', 'mulberry32-1:6', 'mulberry32-1:13', 'mulberry32-1:29']
+    const reports = []
+    for (const seed of seeds) reports.push(await playTerritoryScenario({ seed, profile: 'small-start' }))
+    for (const report of reports) {
+      expect(report.startingTiles).toBeGreaterThanOrEqual(48)
+      expect(report.startingTiles).toBeLessThanOrEqual(64)
+      expect(report.finalTiles).toBeGreaterThan(report.startingTiles)
+    }
+    expect(new Set(reports.map((report) => report.configFingerprint)).size).toBe(1)
+    expect(reports[0]!.configFingerprint).not.toBe((await playTerritoryScenario({ seed: seeds[0]! })).configFingerprint)
+    expect(await playTerritoryScenario({ seed: seeds[0]!, profile: 'small-start' })).toEqual(reports[0])
+  })
 })

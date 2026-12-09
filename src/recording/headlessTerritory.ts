@@ -1,4 +1,4 @@
-import { configFingerprint, loadConfig, proceduralDevelopmentConfig } from '../config'
+import { configFingerprint, loadConfig, proceduralDevelopmentConfig, smallStartDevelopmentConfig } from '../config'
 import { evaluateOffers } from '../market'
 import { createMemoryDatabase, openMemoryLibrary, parseLibraryJson, serializeLibraryFile } from '../persistence/index'
 import { executeCommand, type GameplayCommand, type RejectionCode } from '../sim/commands'
@@ -14,6 +14,8 @@ import type { Clock } from './clock'
 export type TerritoryScenarioOptions = {
   seed: string
   runKey?: string
+  /** `integration` is the 320 tile fixture and the default; `small-start` is the 48..64 tile constrained configuration. */
+  profile?: 'integration' | 'small-start'
 }
 
 export type TerritoryScenarioStep = { step: string; detail: Record<string, unknown> }
@@ -45,7 +47,8 @@ export async function playTerritoryScenario(options: TerritoryScenarioOptions): 
   const steps: TerritoryScenarioStep[] = []
   const log = (step: string, detail: Record<string, unknown> = {}) => steps.push({ step, detail })
 
-  const doc = loadConfig(proceduralDevelopmentConfig({ startGold: SCENARIO_GOLD, offerCount: 4 }))
+  const build = options.profile === 'small-start' ? smallStartDevelopmentConfig : proceduralDevelopmentConfig
+  const doc = loadConfig(build({ startGold: SCENARIO_GOLD, offerCount: 4 }))
   let run = createRun({ config: doc.config, seed: options.seed, runKey: options.runKey ?? 'scenario' })
 
   // 1-3. Run, territory, headquarters.
