@@ -49,6 +49,8 @@ export type FightMeter = {
   /** Tower target picks plus unit nearest-foe searches. Excludes attack-slot scans. */
   targetingMs: number
   targetingCalls: number
+  /** Movement planning and resolution, including engagement queries and strikes. */
+  movementMs: number
   /** Tick-loop assignAttackSlots only. Replay snapshots are not included. */
   attackSlotsMs: number
   attackSlotsCalls: number
@@ -95,6 +97,8 @@ export type UnitMarkSample = {
   nextY: number
   /** -1 when the tile has no finite flow distance. */
   dist: number
+  /** Normal-speed tile budget, sampled by the prepared movement harness. */
+  moveBudget?: number
 }
 
 export type TickSample = {
@@ -113,6 +117,7 @@ export type TickSample = {
 
 export type FightObservation = {
   meter: FightMeter
+  geometry: { width: number; height: number; costScale: number }
   /** [player, enemy] fight gold after the last tick. */
   endGold: [number, number]
   deaths: BuildingDeath[]
@@ -147,6 +152,7 @@ export function emptyMeter(): FightMeter {
     },
     targetingMs: 0,
     targetingCalls: 0,
+    movementMs: 0,
     attackSlotsMs: 0,
     attackSlotsCalls: 0,
     cacheCheckMs: 0,
@@ -162,6 +168,7 @@ export function createProbe(): Probe {
   return {
     observation: {
       meter: emptyMeter(),
+      geometry: { width: 0, height: 0, costScale: 1 },
       endGold: [0, 0],
       deaths: [],
       samples: [],

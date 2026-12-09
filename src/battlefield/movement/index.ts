@@ -1,6 +1,6 @@
 import { FLOW_UNREACHABLE, OPEN_TILE_COST } from '../../config/limits'
 import { traversalStepCost, type StepBuilding } from '../../sim/flowSearch'
-import type { FlowKind } from '../../sim/observe'
+import type { FlowKind, InvalidationReason } from '../../sim/observe'
 import { movementSpeedModifier, type TerrainTable } from '../../terrain'
 import { TERRAIN_KINDS } from '../../territory'
 import { BATTLEFIELD_LIMITS, type Battlefield } from '../assembly'
@@ -78,6 +78,7 @@ export function createTerrainMovement(
   battlefield: Battlefield,
   table: TerrainTable,
   { smashBreakCost, avoidBreakCost }: BuildingCosts,
+  onBuild?: (kind: FlowKind, side: BattlefieldSide, ms: number, reason: InvalidationReason) => void,
 ) {
   if (!Number.isSafeInteger(smashBreakCost) || smashBreakCost < OPEN_TILE_COST ||
       !Number.isSafeInteger(avoidBreakCost) || avoidBreakCost < OPEN_TILE_COST) {
@@ -155,6 +156,17 @@ export function createTerrainMovement(
     return costs
   }
 
+  function build(slot: FieldSlot, kind: FlowKind, side: BattlefieldSide, mask?: Uint8Array) {
+    const started = onBuild ? performance.now() : 0
+    search.build(slot.field, side, costsFor(kind, side), occupied, mask)
+    if (onBuild) {
+      const previous = mask ? Math.max(slot.revision, clean.smash[side]?.revision ?? NEW_SLOT_REVISION) : slot.revision
+      const reason = previous < 0 ? 'cold' : previous === revision ? 'contact-mask' : 'topology'
+      onBuild(kind, side, performance.now() - started, reason)
+    }
+    slot.revision = revision
+  }
+
   /** Only Smash and its Loot alias use the caller's optional contact mask. */
   function flow(kind: FlowKind, side: BattlefieldSide, contactMask?: Uint8Array): FlowField {
     const goalSide = side === 0 ? 1 : 0
@@ -170,15 +182,13 @@ export function createTerrainMovement(
           mask: new Uint8Array(cells),
         }
         for (let index = 0; index < cells; index++) slot.mask[index] = Number(contactMask[index] !== 0)
-        search.build(slot.field, side, costsFor(kind, side), occupied, slot.mask)
-        slot.revision = revision
+        build(slot, kind, side, slot.mask)
         return slot.field
       }
     }
     const slot = clean[kind][side] ??= { revision: NEW_SLOT_REVISION, field: createField(cells) }
     if (slot.revision !== revision) {
-      search.build(slot.field, side, costsFor(kind, side), occupied)
-      slot.revision = revision
+      build(slot, kind, side)
     }
     return slot.field
   }

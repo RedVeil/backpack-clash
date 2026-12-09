@@ -1,6 +1,6 @@
 # Battlefield and deployment preparation · E02.5e.1
 
-The headless preparation entry point accepts two cities after opponent selection and produces one immutable battle context. The shipped Ready flow, resolver, recording and replay still run the legacy lane. Procedural preparation is available for inspection under the existing combat guard. [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
+The headless preparation entry point accepts two cities after opponent selection and produces one immutable battle context. The shipped Ready flow, resolver, recording and replay still run the legacy lane. The development harness can resolve prepared movement under the existing gameplay guard. [Prepared combat movement](TERRAIN_COMBAT.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Interfaces
 
@@ -68,6 +68,8 @@ After generation, preparation checks the actual footprint occupancy in a separat
 | `route-inspection-failed` | The post-generation occupancy query rejected its inputs. Includes the route query's cause. |
 
 ## Integration audit and handoff
+
+The audit below records the E02.5e.1 baseline. The [E02.5e.2 integration](TERRAIN_COMBAT.md) adopts prepared geometry, deployment and movement in the development harness.
 
 | Seam | E02.5e.1 and remaining assumptions |
 |---|---|

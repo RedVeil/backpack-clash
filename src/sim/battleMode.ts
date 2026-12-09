@@ -2,10 +2,12 @@ import { isLegacySquare } from '../territory/legacy'
 import type { SimRules } from './rules'
 import type { City } from './types'
 
+type BattleTerritory = Pick<City, 'territory'>
+
 /**
  * Raised when a battle is requested on land the combat code cannot handle.
- * The resolver still uses the legacy lane. Procedural preparation is available
- * headlessly while terrain-aware movement, combat and replay are integrated.
+ * Gameplay uses the legacy lane. Prepared procedural movement has a separate
+ * development harness while ranged eligibility and replay are integrated.
  */
 export class UnsupportedBattleModeError extends Error {
   readonly code = 'unsupported-battle-mode'
@@ -20,12 +22,12 @@ export class UnsupportedBattleModeError extends Error {
  * the legacy rectangular mode with a square, all-grass, fully owned territory.
  * Activation requires the assembled field to reach all combat and replay consumers.
  */
-export function battleModeSupported(rules: SimRules, ...cities: readonly City[]): boolean {
+export function battleModeSupported(rules: SimRules, ...cities: readonly BattleTerritory[]): boolean {
   if (rules.territory.mode !== 'legacy') return false
   return cities.every((city) => isLegacySquare(city.territory, rules.config.grid))
 }
 
-export function assertBattleSupported(rules: SimRules, ...cities: readonly City[]): void {
+export function assertBattleSupported(rules: SimRules, ...cities: readonly BattleTerritory[]): void {
   if (rules.territory.mode !== 'legacy') {
     throw new UnsupportedBattleModeError(
       'Battles are not available in procedural territory mode. Variable battlefields and terrain-aware combat arrive with E02.5.',
