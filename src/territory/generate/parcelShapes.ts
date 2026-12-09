@@ -1,6 +1,7 @@
 import type { Rng } from '../../sim/rng'
 import type { Coord } from '../types'
 import { carveBox } from './carve'
+import { parcelCountOk, parcelRectFor } from './parcelConstraints'
 import { randomInt } from './random'
 import type { ParcelParams, ParcelShapeKind } from './types'
 
@@ -22,7 +23,9 @@ export function rectanglePairsFor(kind: 'rectangle' | 'elongated', n: number, pa
     const long = Math.max(w, h)
     const short = Math.min(w, h)
     const ok = kind === 'rectangle' ? long <= shape.compactMaxAspect * short : long >= shape.elongatedMinAspect * short
-    if (ok) out.push([w, h])
+    const rect = parcelRectFor(params, n)
+    const holds = !rect || (w >= rect.width && h >= rect.height) || (w >= rect.height && h >= rect.width)
+    if (ok && holds) out.push([w, h])
   }
   return out
 }
@@ -96,14 +99,14 @@ export function sampleShape(rng: Rng, kind: ParcelShapeKind, params: ParcelParam
   switch (kind) {
     case 'rectangle':
     case 'elongated': {
-      const n = chooseCount(rng, minTiles, maxTiles, (c) => rectanglePairsFor(kind, c, params).length > 0)
+      const n = chooseCount(rng, minTiles, maxTiles, (c) => parcelCountOk(params, c) && rectanglePairsFor(kind, c, params).length > 0)
       if (n === null) return null
       const pairs = rectanglePairsFor(kind, n, params)
       const [w, h] = pairs[randomInt(rng, pairs.length)]
       return box(w, h)
     }
     case 'lShaped': {
-      const n = chooseCount(rng, minTiles, maxTiles, (c) => lSolutionsFor(c, params, 1).length > 0)
+      const n = chooseCount(rng, minTiles, maxTiles, (c) => parcelCountOk(params, c) && lSolutionsFor(c, params, 1).length > 0)
       if (n === null) return null
       const options = lSolutionsFor(n, params)
       const { w, h, a, b } = options[randomInt(rng, options.length)]
@@ -113,7 +116,7 @@ export function sampleShape(rng: Rng, kind: ParcelShapeKind, params: ParcelParam
       return box(w, h).filter((t) => !(t.x >= xs[0] && t.x < xs[1] && t.y >= ys[0] && t.y < ys[1]))
     }
     case 'stepped': {
-      const n = chooseCount(rng, minTiles, maxTiles, (c) => steppedBoxesFor(c, params).length > 0)
+      const n = chooseCount(rng, minTiles, maxTiles, (c) => parcelCountOk(params, c) && steppedBoxesFor(c, params).length > 0)
       if (n === null) return null
       const boxes = steppedBoxesFor(n, params)
       for (let attempt = 0; attempt < STEPPED_ATTEMPTS && boxes.length > 0; attempt++) {

@@ -7,7 +7,9 @@ import { carveBox } from './carve'
 import { rasterize, rectanglePositions } from './grid'
 import { measureTerritory } from './metrics'
 import type { TerritoryMetrics } from './metrics'
-import { validateStartingParams, startingBoxes } from './params'
+import { feasibleStartingSizes, startingBoxes, startingBuildableNeed, startingIsConstrained, validateStartingParams } from './params'
+import { assignCounted, buildCountConstraints, compositionViolations, sampleTargetCounts, solveCounts } from './composition'
+import type { CountConstraints } from './composition'
 import { randomInt, shuffle, takeStream } from './random'
 import { assignTerrain, baseWeights, buildableWeights, drawTerrain, resolveWeights } from './terrain'
 import { DEFAULT_MAX_ATTEMPTS, TerritoryGenerationError } from './types'
@@ -24,7 +26,7 @@ export type StartingTerritoryResult = {
  * One deterministic starting territory.
  *
  * The result is one `committed` parcel at (0, 0), rotation 0, with exactly
- * `params.tileCount` tiles, `startingTileCount` equal to that count, and it
+ * `tileCount` tiles (or a count drawn from `tileRange`), `startingTileCount` equal to that count, and it
  * has passed `validateTerritory` with `params.limits`.
  *
  * Draws exactly one value from `rng`. Two callers that start from equal seeds
@@ -40,25 +42,31 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
   const check = validateStartingParams(params)
   if (!check.ok) throw new TerritoryGenerationError(check.code, check.message)
 
-  const boxes = startingBoxes(params)
   const root = takeStream(rng)
   const maxAttempts = params.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
-  const { tileCount, buildable } = params
+  const { buildable } = params
+  const constrained = startingIsConstrained(params)
+  const sizes = feasibleStartingSizes(params)
+  const pools = new Map(sizes.map((n) => [n, startingBoxes(params, n)]))
+  const countConstraints = new Map<number, CountConstraints>()
   let lastReason = 'no attempt ran'
   let made = 0
 
-  for (let attempt = 0; attempt < maxAttempts && boxes.length > 0; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts && sizes.length > 0; attempt++) {
     made++
     const stream = root.derive(`attempt:${attempt}`)
     const shapeRng = stream.derive('shape')
     const terrainRng = stream.derive('terrain')
 
+    const tileCount = params.tileRange ? sizes[randomInt(stream.derive('size'), sizes.length)] : sizes[0]
+    const boxes = pools.get(tileCount) as Array<[number, number]>
     const pick = randomInt(shapeRng, boxes.length)
     const [w, h] = boxes[pick]
     const carved = carveBox(shapeRng, w, h, w * h - tileCount, params.shape.minThickness)
     if (!carved) {
       boxes.splice(pick, 1)
       lastReason = `a ${w}x${h} box could not be carved down to ${tileCount} tiles with thickness ${params.shape.minThickness}`
+      if (boxes.length === 0) sizes.splice(sizes.indexOf(tileCount), 1)
       continue
     }
     const coords = normalizeShape(carved)
@@ -75,17 +83,35 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
       continue
     }
 
-    const weights = resolveWeights(terrainRng, params.terrain)
-    const forBuildable = buildableWeights(weights, baseWeights(params.terrain), buildable.terrains)
-    const tiles = assignTerrain(terrainRng, coords, weights, params.terrain.clustering)
-
-    const spot = spots[randomInt(terrainRng, spots.length)]
-    for (const t of tiles) {
-      if (t.x >= spot.x && t.x < spot.x + spot.w && t.y >= spot.y && t.y < spot.y + spot.h) {
-        t.terrain = drawTerrain(terrainRng, forBuildable)
+    let tiles: ParcelTile[]
+    if (constrained) {
+      let cc = countConstraints.get(tileCount)
+      if (!cc) {
+        cc = buildCountConstraints(tileCount, params.terrain, startingBuildableNeed(params))
+        countConstraints.set(tileCount, cc)
       }
+      const solved = solveCounts(cc, sampleTargetCounts(terrainRng, params.terrain, tileCount))
+      if (!solved.ok) {
+        lastReason = solved.reason
+        continue
+      }
+      const spot = spots[randomInt(terrainRng, spots.length)]
+      tiles = assignCounted(terrainRng, coords, solved.counts, params.terrain.clustering, { rect: spot, kinds: buildable.terrains })
+      const broken = compositionViolations(tiles, cc)
+      if (broken.length > 0) throw new TerritoryGenerationError('internal-invalid', `Generated composition broke its constraints: ${broken.join('; ')}`)
+    } else {
+      const weights = resolveWeights(terrainRng, params.terrain)
+      const forBuildable = buildableWeights(weights, baseWeights(params.terrain), buildable.terrains)
+      tiles = assignTerrain(terrainRng, coords, weights, params.terrain.clustering)
+
+      const spot = spots[randomInt(terrainRng, spots.length)]
+      for (const t of tiles) {
+        if (t.x >= spot.x && t.x < spot.x + spot.w && t.y >= spot.y && t.y < spot.y + spot.h) {
+          t.terrain = drawTerrain(terrainRng, forBuildable)
+        }
+      }
+      topUpBuildable(terrainRng, tiles, buildable.terrains, buildable.minTiles, forBuildable)
     }
-    topUpBuildable(terrainRng, tiles, buildable.terrains, buildable.minTiles, forBuildable)
 
     const parcel: Parcel = { id: params.parcelId ?? 'starting', tiles, x: 0, y: 0, rot: 0, status: 'committed' }
     const territory: Territory = { startingTileCount: tileCount, parcels: [parcel] }
