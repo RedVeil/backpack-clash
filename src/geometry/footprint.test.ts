@@ -8,8 +8,10 @@ import {
   footprintDistance,
   footprintIssues,
   footprintsAdjacent,
+  INFLUENCE_RADIUS_LIMIT,
   influenceArea,
   influences,
+  isSolidRectangle,
   nextRotation,
   occupiedCells,
   outputIssue,
@@ -352,9 +354,22 @@ describe('influence areas', () => {
     expect(influences(cells, 1, [{ x: 14, y: 10 }])).toBe(false)
   })
 
-  it('rejects an invalid radius', () => {
+  it('rejects an invalid radius and refuses to materialize one past the technical limit', () => {
     expect(() => influenceArea([{ x: 0, y: 0 }], -1)).toThrow()
     expect(() => influenceArea([{ x: 0, y: 0 }], 1.5)).toThrow()
+    expect(() => influenceArea([{ x: 0, y: 0 }], INFLUENCE_RADIUS_LIMIT + 1)).toThrow(/32/)
+    const edge = influenceArea([{ x: 0, y: 0 }], INFLUENCE_RADIUS_LIMIT)
+    const span = INFLUENCE_RADIUS_LIMIT * 2 + 1
+    expect(edge).toHaveLength(span * span)
+    expect(edge[0]).toEqual({ x: -INFLUENCE_RADIUS_LIMIT, y: -INFLUENCE_RADIUS_LIMIT })
+    expect(influences([{ x: 0, y: 0 }], 10_000, [{ x: 9_000, y: 0 }])).toBe(true)
+    expect(influences([{ x: 0, y: 0 }], 10_000, [{ x: 10_001, y: 0 }])).toBe(false)
+  })
+
+  it('treats a filled box as a rectangle and a missing corner as irregular', () => {
+    expect(isSolidRectangle(rectFootprint(2, 3))).toBe(true)
+    expect(isSolidRectangle(cellsFootprint(rectFootprint(2, 2).cells))).toBe(true)
+    expect(isSolidRectangle(cellsFootprint(cellsOf(SHAPES.L)))).toBe(false)
   })
 })
 

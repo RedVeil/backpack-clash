@@ -75,4 +75,34 @@ describe('explicit footprints in configuration', () => {
     const disconnected = { ...base, buildings: { ...base.buildings, wall: { ...wall, shape: 'cells', cells: [{ x: 0, y: 0 }, { x: 2, y: 0 }] } } }
     expect(issues(disconnected).some((issue) => issue.message.includes('connected'))).toBe(true)
   })
+
+  it('requires an authored output on an irregular military footprint and keeps the midpoint for a filled rectangle', () => {
+    const base = structuredClone(compactDevelopmentConfig()) as GameConfig
+    const barracks = { ...(base.buildings.barracks as Record<string, unknown>) }
+    delete barracks.output
+    const missing = { ...base, buildings: { ...base.buildings, barracks } }
+    expect(
+      issues(missing).some(
+        (issue) => issue.path === 'buildings.barracks.output' && issue.code === 'required' && issue.message.includes('irregular'),
+      ),
+    ).toBe(true)
+
+    const cells = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+    ]
+    const filled: Record<string, unknown> = {}
+    for (const kind of ['barracks', 'guardhouse', 'raiderCamp', 'pikemenCamp']) {
+      const spec = { ...(base.buildings[kind as keyof typeof base.buildings] as Record<string, unknown>) }
+      delete spec.output
+      filled[kind] = { ...spec, cells }
+    }
+    expect(issues({ ...base, buildings: { ...base.buildings, ...filled } })).toEqual([])
+    expect(loadConfig(compactDevelopmentConfig()).config.buildings.barracks).toMatchObject({
+      output: { x: 2, y: 2, facing: 0 },
+    })
+    expect(fingerprintBalance(balance)).toBe(fingerprintBalance(loadConfig(balance).config))
+  })
 })

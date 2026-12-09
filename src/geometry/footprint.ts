@@ -40,6 +40,14 @@ export type Footprint = {
 /** Reasonable technical limits for an explicit footprint. A rectangle keeps its own, older limit. */
 export const FOOTPRINT_LIMITS = { maxDimension: 16, maxTiles: 128 } as const
 
+/**
+ * Largest radius `influenceArea` will write out. 32 is wider than the shipped
+ * city, and the square around one cell is 65 by 65. A membership test that
+ * does not need the tile list uses `influences`, which compares distances and
+ * does not allocate the neighbourhood.
+ */
+export const INFLUENCE_RADIUS_LIMIT = 32
+
 /** Largest distance an authored output tile may lie from the origin of its footprint. */
 export const OUTPUT_ANCHOR_LIMIT = FOOTPRINT_LIMITS.maxDimension
 
@@ -214,10 +222,14 @@ export function footprintsAdjacent(a: readonly Cell[], b: readonly Cell[]): bool
  * cells themselves are part of the area. It is the union of one square
  * neighbourhood per occupied cell, not the bounding rectangle grown by the
  * radius: an empty corner of the bounding rectangle is in the area only when
- * some occupied cell is within the radius of it.
+ * some occupied cell is within the radius of it. `radius` stops at
+ * `INFLUENCE_RADIUS_LIMIT`. A larger query uses `influences` instead of
+ * materializing the tiles.
  */
 export function influenceArea(cells: readonly Cell[], radius: number): Cell[] {
-  if (!Number.isSafeInteger(radius) || radius < 0) throw new Error('Influence radius must be a non-negative integer.')
+  if (!Number.isSafeInteger(radius) || radius < 0 || radius > INFLUENCE_RADIUS_LIMIT) {
+    throw new Error(`Influence radius must be an integer from 0 to ${INFLUENCE_RADIUS_LIMIT}.`)
+  }
   const seen = new Map<string, Cell>()
   for (const cell of cells) {
     for (let y = cell.y - radius; y <= cell.y + radius; y++) {
@@ -230,10 +242,19 @@ export function influenceArea(cells: readonly Cell[], radius: number): Cell[] {
   return [...seen.values()].sort(compareCoords)
 }
 
-/** True when any cell of `target` lies in the influence area of `source`. One overlapping tile qualifies. */
+/**
+ * True when any cell of `target` lies within Chebyshev `radius` of `source`.
+ * One overlapping tile qualifies. This does not build the neighbourhood, so a
+ * large radius stays a distance comparison.
+ */
 export function influences(source: readonly Cell[], radius: number, target: readonly Cell[]): boolean {
   if (!Number.isSafeInteger(radius) || radius < 0) throw new Error('Influence radius must be a non-negative integer.')
   return footprintDistance(source, target, 'chebyshev') <= radius
+}
+
+/** Every tile of the bounding box is occupied. Rectangular shorthand always qualifies. */
+export function isSolidRectangle(footprint: Footprint): boolean {
+  return footprint.cells.length === footprint.w * footprint.h
 }
 
 export function sameFootprint(a: Footprint, b: Footprint): boolean {

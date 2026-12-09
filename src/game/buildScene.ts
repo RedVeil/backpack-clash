@@ -3,6 +3,7 @@ import type { BuildingKind, Facing, ShopKind } from '../balance'
 import { RIVAL_COUNT } from '../content/rivals'
 import { isMilitaryKind, requireBuilding } from '../sim/catalog'
 import { canAffordShopPrice, evaluateCommand, executeCommand, type CommandPreview } from '../sim/commands'
+import { developmentConfig } from './devCatalogue'
 import { freshRunSeed } from './runSeed'
 import { buildingOutput, facingLabel, hasAuthoredOutput, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
 import { resolveSiege } from '../sim/fight'
@@ -68,7 +69,17 @@ export class BuildScene extends Phaser.Scene {
       this.controller.reset()
       this.failure = ''
       this.runId = crypto.randomUUID()
-      const started = executeCommand(this.run, { type: 'startRun', seed: freshRunSeed(), runKey: this.runId })
+      const devConfig = typeof window === 'undefined' ? undefined : developmentConfig(window.location.search)
+      const started = executeCommand(this.run, {
+        type: 'startRun',
+        seed: freshRunSeed(),
+        runKey: this.runId,
+        ...(devConfig ? { config: devConfig } : {}),
+      })
+      if (devConfig) {
+        document.documentElement.dataset.catalogue = 'compact'
+        Object.assign(globalThis, { __clashScene: this })
+      }
       if (!started.ok) throw new Error(started.message)
       this.run = started.run
     } else {

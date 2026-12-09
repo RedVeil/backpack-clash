@@ -10,6 +10,8 @@ Rotation is clockwise, matching territory shapes: `(x, y)` becomes `(-y, x)`, th
 
 Validation of an explicit footprint rejects an empty list, a non-integer coordinate, a duplicate, an origin other than `(0, 0)`, a diagonal-only connection, an enclosed hole, and a span above 16 or a count above 128. Concave shapes are legal. The territory rule that every row and column is one solid run does not apply to buildings. An authored output must sit outside the cells, within 16 of the origin, and the tile behind it (opposite its facing) must be occupied, so the anchor is on an exposed edge and agrees with its direction.
 
+A military building whose occupied cells do not fill the bounding box must author that output. A complete rectangle, whether written as `rect` or as an explicit cell list that fills the box, may omit it and keep the calculated midpoint. The shipped catalogue is all rectangles, so its fingerprints are unchanged. The compact catalogue already authors the L and T outputs.
+
 `PlacedBuilding.cells` is the authoritative occupancy. `x`, `y`, `w` and `h` are the bounding box of those cells. Empty cells inside that box are not part of the building: another building may stand there, and a unit may walk there.
 
 ## Where rectangles were assumed
@@ -28,7 +30,7 @@ Validation of an explicit footprint rejects an empty list, a non-integer coordin
 | Snapshots | `cells` plus a recorded box | No schema change. `buildingFootprintIssue` reports a box that is not the bounding box of `cells`. Import still accepts the record and rebuilds from `cells` |
 | Explorer | Midpoint output, one rectangle per captured cell | Captured cells were already per tile. An authored output from the stored document is rotated by the stored `rot` |
 | Rendering | A stroke around the bounding box | A fill per occupied cell and an outline of the exposed edges. Hit tests use `buildingAt` on cells |
-| Influence | Not implemented | `influenceArea` is the union of Chebyshev neighbourhoods of the occupied cells. It does not fill an empty corner unless a real cell is within the radius. No food or synergy effect calls it |
+| Influence | Not implemented | `influenceArea` is the union of Chebyshev neighbourhoods of the occupied cells, for a radius of 0 through 32. It does not fill an empty corner unless a real cell is within the radius. `influences` answers the same distance without allocating the neighbourhood. No food or synergy effect calls either |
 
 ## Commands
 
@@ -50,7 +52,7 @@ E02.5 still has to:
 
 ## Compact catalogue and the small start
 
-`compactDevelopmentConfig()` is the shipped effects and numbers with smaller footprints, plus `territory: { mode: 'legacy' }` so the document is schema 2. `smallStartDevelopmentConfig()` uses that catalogue on the 48–64 tile procedural start. Neither document is the shipped game.
+`compactDevelopmentConfig()` is the shipped effects and numbers with smaller footprints, plus `territory: { mode: 'legacy' }` so the document is schema 2. `smallStartDevelopmentConfig()` uses that catalogue on the 48–64 tile procedural start. Neither document is the shipped game. The build scene loads the compact document only at `?catalogue=compact`. Any other address keeps the shipped catalogue, and that page stays a legacy square, so procedural combat stays off.
 
 Provisional assignment, 30 of 43 kinds rectangular (about 70%):
 

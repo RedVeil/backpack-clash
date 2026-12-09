@@ -1,5 +1,5 @@
 import type { UnitOrder, UnitRole } from '../balance'
-import { cellsFootprint, sameFootprint, footprintIssues, outputIssue, rectFootprint } from '../geometry/footprint'
+import { cellsFootprint, isSolidRectangle, sameFootprint, footprintIssues, outputIssue, rectFootprint } from '../geometry/footprint'
 import type { Footprint } from '../geometry/footprint'
 import { isPlainObject } from '../snapshot/canonical'
 import type { ConfigIssue } from './errors'
@@ -288,6 +288,18 @@ function checkClass(issues: ConfigIssue[], id: string, building: ParsedBuilding,
       code: 'contradiction',
       path: `buildings.${id}.output`,
       message: `buildings.${id}.output needs spawns. Only a military building has an output tile.`,
+    })
+  }
+  if (
+    building.hasSpawns &&
+    !building.hasOutput &&
+    building.footprint &&
+    !isSolidRectangle(building.footprint)
+  ) {
+    issues.push({
+      code: 'required',
+      path: `buildings.${id}.output`,
+      message: `buildings.${id}.output is required. An irregular military footprint has no midpoint to calculate.`,
     })
   }
   if (id === HEADQUARTERS_KIND && markers > 0) {

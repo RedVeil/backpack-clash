@@ -30,7 +30,8 @@ export type FootprintCellConfig = { readonly x: number; readonly y: number }
 /**
  * Where units appear, relative to the canonical (unrotated) footprint, and the
  * direction they leave in: 0 east, 1 south, 2 west, 3 north. Military only.
- * A military building without one keeps the calculated output of the legacy rule.
+ * A complete rectangle may omit it and keep the calculated midpoint. An
+ * irregular military footprint must state one: there is no midpoint to use.
  */
 export type OutputAnchorConfig = { readonly x: number; readonly y: number; readonly facing: 0 | 1 | 2 | 3 }
 
