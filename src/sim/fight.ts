@@ -19,6 +19,7 @@ import {
   towerDamage,
   towerRange,
 } from './economy'
+import { assertBattleSupported } from './battleMode'
 import { shippedRules, type SimRules } from './rules'
 import { outputCell } from './facing'
 import type {
@@ -533,6 +534,7 @@ function pulseEco(rules: SimRules, building: SimBuilding, gold: [number, number]
 }
 
 function runSiege(player: City, enemy: City, options: RunOptions, rules: SimRules): FightResult {
+  assertBattleSupported(rules, player, enemy)
   const tick = rules.tick
   const duration = options.duration ?? rules.duration
   const replay = options.replay ?? false
@@ -707,6 +709,7 @@ export function computeKeepFlowFields(
   enemyHp: readonly number[],
   rules: SimRules = shippedRules(),
 ): KeepFlowView {
+  assertBattleSupported(rules, player, enemy)
   const buildings = [...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)]
   for (let i = 0; i < player.buildings.length; i++) {
     const building = buildings[i]!
@@ -1192,6 +1195,7 @@ function expendShot(unit: Unit, tick: number): boolean {
  * Used by the symmetry diagnostics. Returns the first disagreeing ray.
  */
 export function mirroredSightMismatch(player: City, enemy: City, rules: SimRules = shippedRules()): string | null {
+  assertBattleSupported(rules, player, enemy)
   const grid = makeGrid([...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)], rules)
   paint(grid)
   const rays: [number, number, number, number][] = []

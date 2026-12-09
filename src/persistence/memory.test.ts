@@ -3,6 +3,7 @@ import { SnapshotStorageError } from '../snapshot/errors'
 import { captureCityContent, contentFingerprint, createOccurrence, fingerprintBalance, RULES_VERSION } from '../snapshot/index'
 import { bindSnapshotLibraryContract } from './library.contract'
 import { createMemoryDatabase, openMemoryLibrary } from './index'
+import { legacySquareTerritory } from '../territory/legacy'
 
 const CONFIG = { id: 'balance-a', stipend: 12 }
 const BALANCE = fingerprintBalance(CONFIG)
@@ -24,6 +25,7 @@ describe('memory database corruption', () => {
     const library = openMemoryLibrary(database)
     const content = captureCityContent({
       city: {
+        territory: legacySquareTerritory(30),
         gold: 10,
         nextId: 2,
         buildings: [
@@ -88,6 +90,7 @@ describe('memory database corruption', () => {
 async function save(library: ReturnType<typeof openMemoryLibrary>, gold: number, occurrenceId: string) {
   const content = captureCityContent({
     city: {
+      territory: legacySquareTerritory(30),
       gold,
       nextId: 2,
       buildings: [

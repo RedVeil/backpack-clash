@@ -2,6 +2,7 @@ import { balance } from '../balance'
 import { loadConfig } from '../config'
 import { isPlainObject } from '../snapshot/canonical'
 import type { GameConfig } from '../config/types'
+import { prepareTerritoryRules, type TerritoryRules } from '../config/territoryRules'
 
 /**
  * Parameters that are real rules and are not schema 1 fields.
@@ -33,6 +34,8 @@ export type LaneGeometry = {
  */
 export type SimRules = {
   readonly config: GameConfig
+  /** Prepared once from the document. Legacy documents get rules derived from `grid`. */
+  readonly territory: TerritoryRules
   readonly geometry: LaneGeometry
   readonly tick: number
   readonly duration: number
@@ -78,6 +81,7 @@ export function prepareRules(config: GameConfig): SimRules {
   const fight = owned.fight
   return Object.freeze({
     config: owned,
+    territory: prepareTerritoryRules(owned),
     geometry: Object.freeze(laneGeometry(owned)),
     tick: fight.tick,
     duration: fight.duration,

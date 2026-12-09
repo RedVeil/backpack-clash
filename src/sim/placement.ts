@@ -1,10 +1,13 @@
 import type { BuildingKind, Facing, ShopKind } from '../balance'
 import { requireBuilding } from './catalog'
+import type { Territory } from '../territory/types'
+import { constructionBlock, type LandBlockCode } from './landCheck'
 import type { SimRules } from './rules'
 import { ZERO_COST_MOVE_BASIS, shippedRules } from './rules'
 import type { Cell, City, PlacedBuilding } from './types'
 
-export type PlaceReason = 'bounds' | 'overlap' | 'gold' | 'footprint'
+/** `LandBlockCode` reasons occur only in procedural territory mode. */
+export type PlaceReason = 'bounds' | 'overlap' | 'gold' | 'footprint' | LandBlockCode
 
 export type PlaceResult =
   | { ok: true; city: City }
@@ -117,14 +120,26 @@ export function moveFee(kind: BuildingKind, rules?: SimRules): number {
   return Math.ceil(priced * active.moveFeeFraction)
 }
 
-/** Bounds, then the first overlapping building in array order. `ignoreId` is the building being moved. */
+/** The land a building would stand on, and what kind of building it is. */
+export type BuildSite = { territory: Territory; kind: string }
+
+/**
+ * Bounds, then the first overlapping building in array order. `ignoreId` is the
+ * building being moved. Legacy rules check the square grid. Procedural rules
+ * check ownership and terrain on `site` instead, which they therefore require.
+ */
 export function footprintIssue(
   buildings: readonly PlacedBuilding[],
   cells: readonly Cell[],
   rules: SimRules,
   ignoreId?: string,
-): 'bounds' | 'overlap' | null {
-  if (!inBoundsCells(cells, rules)) return 'bounds'
+  site?: BuildSite,
+): 'bounds' | 'overlap' | LandBlockCode | null {
+  if (rules.territory.mode === 'procedural') {
+    if (!site) throw new Error('Procedural territory rules need the land to check a footprint.')
+    const block = constructionBlock(site.territory, site.kind, cells, rules)
+    if (block) return block.code
+  } else if (!inBoundsCells(cells, rules)) return 'bounds'
   for (const other of buildings) {
     if (other.id === ignoreId) continue
     if (cellsOverlap(cells, other.cells)) return 'overlap'
@@ -145,7 +160,7 @@ export function placeBuilding(
   const cost = requireBuilding(active, kind).cost
   if (city.gold < cost) return { ok: false, reason: 'gold' }
   const cells = cellsFor(kind, x, y, rot, active)
-  const blocked = footprintIssue(city.buildings, cells, active)
+  const blocked = footprintIssue(city.buildings, cells, active, undefined, { territory: city.territory, kind })
   if (blocked) return { ok: false, reason: blocked }
   const box = boundsOf(cells)
   const building: PlacedBuilding = {
@@ -184,7 +199,7 @@ export function moveBuilding(
   const current = city.buildings.find((b) => b.id === id)
   if (!current) return { ok: false, reason: 'footprint' }
   const cells = cellsFor(current.kind, x, y, rot, active)
-  const blocked = footprintIssue(city.buildings, cells, active, id)
+  const blocked = footprintIssue(city.buildings, cells, active, id, { territory: city.territory, kind: current.kind })
   if (blocked) return { ok: false, reason: blocked }
   const fee = current.locked ? moveFee(current.kind, active) : 0
   if (city.gold < fee) return { ok: false, reason: 'gold' }

@@ -11,6 +11,7 @@ import {
 } from '../snapshot/index'
 import type { CitySnapshotContent, SnapshotOrigin } from '../snapshot/types'
 import { parseLibraryJson, serializeLibraryFile, type SnapshotLibrary } from './index'
+import { legacySquareTerritory } from '../territory/legacy'
 
 const CONFIG_A = { id: 'balance-a', stipend: 12 }
 const CONFIG_B = { id: 'balance-b', stipend: 40 }
@@ -372,7 +373,7 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         const first = placed('b', 0)
         const second = placed('a', 4)
         const content = captureCityContent({
-          city: { gold: 10, nextId: 4, buildings: [first, second] },
+          city: { gold: 10, nextId: 4, buildings: [first, second], territory: legacySquareTerritory(30) },
           round: 1,
           wins: 0,
           losses: 0,
@@ -380,7 +381,7 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
           balanceFingerprint: BALANCE_A,
         })
         const swapped = captureCityContent({
-          city: { gold: 10, nextId: 4, buildings: [second, first] },
+          city: { gold: 10, nextId: 4, buildings: [second, first], territory: legacySquareTerritory(30) },
           round: 1,
           wins: 0,
           losses: 0,
@@ -514,6 +515,7 @@ function city(options: {
   const x = options.round ?? 1
   return captureCityContent({
     city: {
+      territory: legacySquareTerritory(30),
       gold: options.gold ?? 10,
       nextId: 4,
       buildings: [placed('keep-1', x)],

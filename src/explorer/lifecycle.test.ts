@@ -13,6 +13,7 @@ import type { City, FightResult, PlacedBuilding } from '../sim/types'
 import { createExplorerOpener } from './gameEntry'
 import { createMiniRoot, type MiniEl } from './miniDom'
 import { mountSnapshotExplorer } from './mount'
+import { legacySquareTerritory } from '../territory/legacy'
 
 const APP = '0.0.1'
 const EXPORTED_AT = '2026-12-08T12:00:00.000Z'
@@ -308,7 +309,7 @@ function city(gold: number): City {
     scarred: false,
     locked: false,
   }
-  return { gold, nextId: 2, buildings: [building] }
+  return { gold, nextId: 2, buildings: [building], territory: legacySquareTerritory(30) }
 }
 
 function fight(): FightResult {
