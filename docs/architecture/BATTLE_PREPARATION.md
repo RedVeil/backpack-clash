@@ -109,4 +109,4 @@ Run the repeatable sample with `npm test -- src/sim/battlePreparationSample.test
 | Preparation latency p50 / p95 / max | 1.230 / 1.873 / 11.399 ms |
 | Sample wall time | 15.101 s |
 
-The latency samples cover original-order preparation calls, including assembly, generation, route diagnostics and freezing. The wall clock includes fixture construction, expansions and swap checks. Measurements used Node 24.22.3 on an AMD EPYC 9V74 Codex Cloud host. This is headless evidence. Manual gameplay was outside this slice.
+The latency samples cover original-order preparation calls, including assembly, generation, route diagnostics and freezing. The wall clock includes fixture construction, expansions and swap checks. Measurements used Node 24.22.3 on an AMD EPYC 9V74 Codex Cloud host. Verification was headless. `npm test` passed with 868 tests and 3 skipped. The dedicated combat regression and symmetry run passed all 44 checks against the locked references. `npm run build` passed with the Vite chunk-size advisory.
