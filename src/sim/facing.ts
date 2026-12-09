@@ -1,8 +1,9 @@
 import { FACE_DELTA, type BuildingKind, type Facing } from '../balance'
+import { footprintBounds, placedOutput, quadrant } from '../geometry/footprint'
 import { isMilitaryKind } from './catalog'
 import type { Cell, City, PlacedBuilding } from './types'
 import { outputLandIssue } from './landCheck'
-import { buildingAt, footprint, inBoundsCells } from './placement'
+import { buildingAt, footprint, footprintFor, inBoundsCells } from './placement'
 import type { SimRules } from './rules'
 
 /** Pick the outward cell in `facing` from the building's front-most edge. */
@@ -19,6 +20,40 @@ export function outputCell(building: { cells: readonly Cell[]; facing: Facing })
   if (candidates.length === 0) return null
   candidates.sort((a, b) => a.y - b.y || a.x - b.x)
   return candidates[Math.floor(candidates.length / 2)]!
+}
+
+/**
+ * The authored output of a building: the tile units appear on and the direction they leave in,
+ * from the kind's footprint turned to the building's rotation. Null for a kind that authors
+ * none, which keeps the calculated `outputCell` rule, and when no rules are given.
+ */
+export function authoredOutput(
+  building: { kind: string; rot: 0 | 1 | 2 | 3; cells: readonly Cell[] },
+  rules?: SimRules,
+): { cell: Cell; facing: Facing } | null {
+  if (!rules || !rules.config.buildings[building.kind]) return null
+  const footprintOfKind = footprintFor(building.kind, rules)
+  if (!footprintOfKind.output) return null
+  const origin = footprintBounds(building.cells)
+  const placed = placedOutput(footprintOfKind, building.rot, origin.x, origin.y)
+  return placed ? { cell: placed.cell, facing: quadrant(placed.facing) as Facing } : null
+}
+
+/** True when this kind authors its output, so its facing follows its rotation and cannot be set. */
+export function hasAuthoredOutput(kind: string, rules: SimRules): boolean {
+  return rules.config.buildings[kind] !== undefined && footprintFor(kind, rules).output !== null
+}
+
+/**
+ * The tile a military building spawns units on. An authored output wins. Otherwise it is
+ * the calculated midpoint in front of the building's `facing`.
+ */
+export function buildingOutput(
+  building: { kind: string; rot: 0 | 1 | 2 | 3; cells: readonly Cell[]; facing: Facing },
+  rules?: SimRules,
+): Cell | null {
+  const authored = authoredOutput(building, rules)
+  return authored ? authored.cell : outputCell(building)
 }
 
 /**
@@ -55,7 +90,8 @@ export function facingIssue(
   facing: Facing,
   rules?: SimRules,
 ): FacingIssue | null {
-  const probe = outputCell({ cells: building.cells, facing })
+  const authored = authoredOutput(building, rules)
+  const probe = authored ? authored.cell : outputCell({ cells: building.cells, facing })
   if (!probe) return 'bounds'
   if (rules?.territory.mode === 'procedural') {
     const land = outputLandIssue(city.territory, probe, rules)

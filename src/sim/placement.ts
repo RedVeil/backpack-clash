@@ -1,4 +1,6 @@
 import type { BuildingKind, Facing, ShopKind } from '../balance'
+import { footprintBounds, nextRotation, placeCells, quadrant, resolveFootprint, rotateFootprint } from '../geometry/footprint'
+import type { Footprint } from '../geometry/footprint'
 import { requireBuilding } from './catalog'
 import type { Territory } from '../territory/types'
 import { constructionBlock, type LandBlockCode } from './landCheck'
@@ -17,13 +19,14 @@ function use(rules?: SimRules): SimRules {
   return rules ?? shippedRules()
 }
 
+/** The canonical footprint of a kind: normalized cells, derived bounding size and authored output. */
+export function footprintFor(kind: BuildingKind | string, rules?: SimRules): Footprint {
+  return resolveFootprint(requireBuilding(use(rules), kind))
+}
+
+/** Occupied cells in local coordinates for a rotation, row-major. A rectangle is the same set of tiles as before. */
 export function shapeCells(kind: BuildingKind, rot: 0 | 1 | 2 | 3, rules?: SimRules): Cell[] {
-  const size = footprint(kind, rot % 2 === 1, rules)
-  const cells: Cell[] = []
-  for (let y = 0; y < size.h; y++) {
-    for (let x = 0; x < size.w; x++) cells.push({ x, y })
-  }
-  return cells
+  return rotateFootprint(footprintFor(kind, rules), rot).cells.map((cell) => ({ x: cell.x, y: cell.y }))
 }
 
 export function cellsFor(
@@ -33,33 +36,31 @@ export function cellsFor(
   rot: 0 | 1 | 2 | 3,
   rules?: SimRules,
 ): Cell[] {
-  return shapeCells(kind, rot, rules).map((cell) => ({ x: originX + cell.x, y: originY + cell.y }))
+  return placeCells(rotateFootprint(footprintFor(kind, rules), rot).cells, originX, originY)
 }
 
 export function boundsOf(cells: readonly Cell[]): { x: number; y: number; w: number; h: number } {
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const cell of cells) {
-    minX = Math.min(minX, cell.x)
-    minY = Math.min(minY, cell.y)
-    maxX = Math.max(maxX, cell.x)
-    maxY = Math.max(maxY, cell.y)
-  }
-  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
+  return footprintBounds(cells)
 }
 
+/** Bounding width and height after a quarter turn (`turned`) or none. Derived from the footprint. */
 export function footprint(kind: BuildingKind, turned: boolean, rules?: SimRules): { w: number; h: number } {
-  const spec = requireBuilding(use(rules), kind)
-  if (turned && spec.w !== spec.h) return { w: spec.h, h: spec.w }
-  return { w: spec.w, h: spec.h }
+  const oriented = rotateFootprint(footprintFor(kind, rules), turned ? 1 : 0)
+  return { w: oriented.w, h: oriented.h }
 }
 
 export function nextRot(kind: BuildingKind, rot: 0 | 1 | 2 | 3, rules?: SimRules): 0 | 1 | 2 | 3 {
-  const spec = requireBuilding(use(rules), kind)
-  if (spec.w !== spec.h) return rot % 2 === 0 ? 1 : 0
-  return rot
+  return nextRotation(footprintFor(kind, rules), rot)
+}
+
+/**
+ * The facing a building of `kind` has at `rot`. A kind with an authored output turns
+ * its facing with the footprint, so the requested facing is ignored. Any other kind
+ * keeps the requested one.
+ */
+export function facingAt(kind: BuildingKind | string, rot: 0 | 1 | 2 | 3, requested: Facing, rules?: SimRules): Facing {
+  const authored = footprintFor(kind, rules).output
+  return authored ? (quadrant(authored.facing + rot) as Facing) : requested
 }
 
 export function rectsOverlap(
@@ -171,7 +172,7 @@ export function placeBuilding(
     w: box.w,
     h: box.h,
     rot,
-    facing,
+    facing: facingAt(kind, rot, facing, active),
     cells,
     scarred: false,
     locked: false,
@@ -218,6 +219,7 @@ export function moveBuilding(
               w: box.w,
               h: box.h,
               rot,
+              facing: facingAt(current.kind, rot, b.facing, active),
               cells,
             }
           : b,
@@ -261,7 +263,7 @@ export function makeBuilding(
     w: box.w,
     h: box.h,
     rot,
-    facing: extras.facing ?? 0,
+    facing: facingAt(kind, rot, extras.facing ?? 0, rules),
     cells,
     scarred: extras.scarred ?? false,
     locked: extras.locked ?? true,

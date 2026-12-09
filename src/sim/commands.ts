@@ -3,13 +3,15 @@ import { validateConfig } from '../config/validate'
 import type { GameConfig } from '../config/types'
 import { commitParcels } from '../territory'
 import { isHeadquartersKind, isMilitaryKind, requireBuilding } from './catalog'
-import { facingIssue, firstOutputIssue, outputCell, type FacingIssue } from './facing'
+import { authoredOutput, buildingOutput, facingIssue, firstOutputIssue, hasAuthoredOutput, outputCell, type FacingIssue } from './facing'
 import { RunCreationError } from './land'
 import { constructionBlock, type LandBlockCode } from './landCheck'
 import { isLandCommand, landParameterIssue, runLandCommand } from './landCommands'
 import type { LandCommand, LandRejectionCode } from './landCommands'
 import {
+  boundsOf,
   cellsFor,
+  facingAt,
   footprintIssue,
   lockAllBuildings,
   moveBuilding,
@@ -50,6 +52,8 @@ export type RejectionCode =
   | 'stale-battle'
   | 'invalid-battle'
   | 'output-impassable'
+  | 'output-direction-fixed'
+  | 'footprint-changed'
   | 'unsupported-mode'
   | 'run-creation-failed'
   | LandBlockCode
@@ -323,13 +327,13 @@ function evaluatePlace(run: RunState, command: PlaceBuildingCommand): CommandPre
   const closed = buildClosed(run)
   if (closed) return closed
   const rot = command.rot ?? 0
-  const facing = command.facing ?? 0
   if (!isShopKind(command.kind, run.rules)) {
     return rejection('not-shop-kind', 'Only shop buildings can be bought.', {})
   }
+  const facing = facingAt(command.kind, rot, command.facing ?? 0, run.rules)
   const cost = requireBuilding(run.rules, command.kind).cost
   const cells = cellsFor(command.kind, command.x, command.y, rot, run.rules)
-  const output = militaryOutput(run, command.kind, cells, facing)
+  const output = militaryOutput(run, command.kind, cells, rot, facing)
   const quote: Quote = {
     goldDelta: -cost,
     buildingId: `${command.kind}-${run.city.nextId}`,
@@ -338,7 +342,7 @@ function evaluatePlace(run: RunState, command: PlaceBuildingCommand): CommandPre
   }
   // The build scene checks the output before it calls placeBuilding.
   // placeBuilding itself still accepts a blocked door. Match the scene.
-  const door = doorIssue(run, command.kind, cells, facing)
+  const door = doorIssue(run, command.kind, cells, rot, facing)
   if (door) return rejection(door.code, door.message, quote)
   if (run.city.gold < cost) return rejection('insufficient-gold', 'Not enough gold.', quote)
   return footprintRejection(run, command.kind, cells, undefined, quote)
@@ -350,7 +354,7 @@ function evaluateMove(run: RunState, command: MoveBuildingCommand): CommandPrevi
   const current = findBuilding(run, command.buildingId)
   if (!current) return rejection('unknown-building', `No building has id ${command.buildingId}.`, {})
   const cells = cellsFor(current.kind, command.x, command.y, command.rot, run.rules)
-  const output = militaryOutput(run, current.kind, cells, current.facing)
+  const output = militaryOutput(run, current.kind, cells, command.rot, facingAt(current.kind, command.rot, current.facing, run.rules))
   const fee = current.locked ? moveFee(current.kind, run.rules) : 0
   const quote: Quote = { goldDelta: -fee, buildingId: current.id, footprint: cells, output }
   // The build scene never starts a move on the keep. moveBuilding itself would.
@@ -369,10 +373,14 @@ function evaluateFacing(run: RunState, command: SetOutputDirectionCommand): Comm
   const current = findBuilding(run, command.buildingId)
   if (!current) return rejection('unknown-building', `No building has id ${command.buildingId}.`, {})
   const cells = current.cells
-  const output = outputCell({ cells, facing: command.facing })
+  const authored = authoredOutput(current, run.rules)
+  const output = authored ? authored.cell : outputCell({ cells, facing: command.facing })
   const quote: Quote = { goldDelta: 0, buildingId: current.id, footprint: cells, output }
   if (!isMilitaryKind(run.rules, current.kind)) {
     return rejection('not-military', 'Only military buildings have an output direction.', quote)
+  }
+  if (hasAuthoredOutput(current.kind, run.rules)) {
+    return rejection('output-direction-fixed', 'This building turns its output with its rotation. Rotate the building instead.', quote)
   }
   const issue = facingIssue(run.city, current, command.facing, run.rules)
   if (issue) return facingRejection(issue, quote)
@@ -385,7 +393,7 @@ function evaluateUpgrade(run: RunState, command: UpgradeBuildingCommand): Comman
   const current = findBuilding(run, command.buildingId)
   if (!current) return rejection('unknown-building', `No building has id ${command.buildingId}.`, {})
   const option = upgradeOptions(current.kind, run.rules).find((row) => row.into === command.into)
-  const output = militaryOutput(run, current.kind, current.cells, current.facing)
+  const output = militaryOutput(run, current.kind, current.cells, current.rot, current.facing)
   if (!option) {
     return rejection('unknown-upgrade', 'That building cannot specialize into that kind.', {
       buildingId: current.id,
@@ -398,6 +406,9 @@ function evaluateUpgrade(run: RunState, command: UpgradeBuildingCommand): Comman
     buildingId: current.id,
     footprint: current.cells,
     output,
+  }
+  if (!sameCells(cellsFor(option.into as PlacedBuilding['kind'], current.x, current.y, current.rot, run.rules), current.cells)) {
+    return rejection('footprint-changed', 'A specialization keeps the footprint of the building it replaces.', quote)
   }
   if (run.rules.territory.mode === 'procedural') {
     const block = constructionBlock(run.city.territory, option.into, current.cells, run.rules)
@@ -413,7 +424,7 @@ function evaluateCommit(run: RunState): CommandPreview {
   const issue = firstOutputIssue(run.city, run.rules)
   if (!issue) return legal({ goldDelta: 0 })
   const building = findBuilding(run, issue.buildingId)
-  const output = building ? outputCell(building) : null
+  const output = building ? buildingOutput(building, run.rules) : null
   const quote: Quote = { goldDelta: 0, buildingId: issue.buildingId, output }
   return facingRejection(issue.issue, quote)
 }
@@ -505,17 +516,19 @@ function doorIssue(
   run: RunState,
   kind: string,
   cells: readonly Cell[],
+  rot: 0 | 1 | 2 | 3,
   facing: Facing,
 ): { code: 'output-blocked' | 'output-out-of-bounds' | 'output-impassable'; message: string } | null {
   if (!isMilitaryKind(run.rules, kind)) return null
+  const box = boundsOf(cells)
   const probe: PlacedBuilding = {
     id: 'preview',
     kind: kind as PlacedBuilding['kind'],
-    x: cells[0]?.x ?? 0,
-    y: cells[0]?.y ?? 0,
-    w: 1,
-    h: 1,
-    rot: 0,
+    x: box.x,
+    y: box.y,
+    w: box.w,
+    h: box.h,
+    rot,
     facing,
     cells: [...cells],
     scarred: false,
@@ -525,9 +538,13 @@ function doorIssue(
   return issue ? outputProblem(issue) : null
 }
 
-function militaryOutput(run: RunState, kind: string, cells: readonly Cell[], facing: Facing): Cell | null {
+function militaryOutput(run: RunState, kind: string, cells: readonly Cell[], rot: 0 | 1 | 2 | 3, facing: Facing): Cell | null {
   if (!isMilitaryKind(run.rules, kind)) return null
-  return outputCell({ cells, facing })
+  return buildingOutput({ kind, rot, cells, facing }, run.rules)
+}
+
+function sameCells(a: readonly Cell[], b: readonly Cell[]): boolean {
+  return a.length === b.length && a.every((cell, index) => cell.x === b[index]!.x && cell.y === b[index]!.y)
 }
 
 function findBuilding(run: RunState, id: string): PlacedBuilding | null {

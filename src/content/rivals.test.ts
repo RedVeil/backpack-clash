@@ -10,11 +10,11 @@ import type { City } from '../sim/types'
 import { RIVAL_COUNT, rivalBudget, rivalForWins } from './rivals'
 
 function resize(body: EditableConfig, kind: string, w: number, h: number) {
-  const spec = body.buildings[kind]
+  const spec = body.buildings[kind] as { w: number; h: number } | undefined
   if (!spec) throw new Error(kind)
   spec.w = w
   spec.h = h
-  for (const building of Object.values(body.buildings)) {
+  for (const building of Object.values(body.buildings) as { upgradeOf?: string; w: number; h: number }[]) {
     if (building.upgradeOf === kind) {
       building.w = w
       building.h = h

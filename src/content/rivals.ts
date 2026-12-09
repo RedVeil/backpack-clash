@@ -2,8 +2,9 @@ import type { BuildingKind, ShopKind } from '../balance'
 import { isMilitaryKind, requireBuilding } from '../sim/catalog'
 import { legacySquareTerritory } from '../territory/legacy'
 import { assertBattleSupported } from '../sim/battleMode'
-import { facingIssue, outputCell } from '../sim/facing'
-import { cellsFor, cellsOverlap, footprint, inBoundsCells, makeBuilding, rectsOverlap } from '../sim/placement'
+import { buildingOutput, facingIssue } from '../sim/facing'
+import { resolveFootprint } from '../geometry/footprint'
+import { cellsFor, cellsOverlap, footprint, inBoundsCells, makeBuilding } from '../sim/placement'
 import { RIVAL_FIGHT_GOLD_FLOOR, RIVAL_FIGHT_GOLD_FRACTION, shippedRules, type SimRules } from '../sim/rules'
 import type { Cell, City, PlacedBuilding } from '../sim/types'
 
@@ -200,7 +201,9 @@ function authoredCompatible(rules: SimRules): boolean {
   const config = rules.config
   const same = (kind: string, size: { w: number; h: number; cost: number }) => {
     const spec = config.buildings[kind]
-    return spec?.w === size.w && spec.h === size.h && spec.cost === size.cost
+    if (!spec || spec.cost !== size.cost) return false
+    const shape = resolveFootprint(spec)
+    return shape.w === size.w && shape.h === size.h && shape.cells.length === size.w * size.h && shape.output === null
   }
   return (
     config.grid === AUTHORED.grid &&
@@ -238,12 +241,11 @@ function buildAuthored(layout: Layout, budget: number, rules: SimRules): City {
 
   const wall = requireBuilding(rules, 'wall')
   const wallCost = wall.cost
-  const wallW = wall.w
-  const wallH = wall.h
+  const { w: wallW, h: wallH } = footprint('wall', false, rules)
   for (let x = rules.geometry.grid - wallW; x >= 0 && budget - spent >= wallCost; x -= wallW) {
     for (let y = 0; y <= rules.geometry.grid - wallH && budget - spent >= wallCost; y += wallH) {
-      const spot = { x, y, w: wallW, h: wallH }
-      if (buildings.some((building) => rectsOverlap(building, spot))) continue
+      const spot = cellsFor('wall', x, y, 0, rules)
+      if (buildings.some((building) => cellsOverlap(building.cells, spot))) continue
       tryAdd('wall', x, y)
     }
   }
@@ -287,8 +289,7 @@ function buildLegal(layout: Layout, budget: number, rules: SimRules): City {
 
   const wall = requireBuilding(rules, 'wall')
   const wallCost = wall.cost
-  const wallW = wall.w
-  const wallH = wall.h
+  const { w: wallW, h: wallH } = footprint('wall', false, rules)
   for (let x = rules.geometry.grid - wallW; x >= 0 && budget - spent >= wallCost; x -= wallW) {
     for (let y = 0; y <= rules.geometry.grid - wallH && budget - spent >= wallCost; y += wallH) {
       tryAdd('wall', x, y)
@@ -355,7 +356,7 @@ function coversOutput(buildings: readonly PlacedBuilding[], cells: readonly Cell
   const occupied = new Set(cells.map((cell) => `${cell.x},${cell.y}`))
   for (const building of buildings) {
     if (!isMilitaryKind(rules, building.kind)) continue
-    const output = outputCell(building)
+    const output = buildingOutput(building, rules)
     if (output && occupied.has(`${output.x},${output.y}`)) return true
   }
   return false
