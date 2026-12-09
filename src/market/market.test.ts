@@ -12,6 +12,7 @@ import {
   refreshMarket,
   repositionNewParcel,
   rerollOffers,
+  ParcelGenerationError,
 } from './index'
 import type { GeneratorRng, MarketConfig, MarketContext, ParcelGenerator, PricingParams } from './index'
 import { EXAMPLE_CONFIG, EXAMPLE_LIMITS, EXAMPLE_PRICING, fixtureGenerator, runExample, startingTerritory } from './example'
@@ -111,10 +112,10 @@ describe('offer generation', () => {
     expect(r.market.offers).toHaveLength(2)
     expect(r.report).toMatchObject({ requested: 5, produced: 2, attempts: 4, shortfall: { reason: 'attempts-exhausted' } })
   })
-  it('stops on a full territory after the attempt bound', () => {
+  it('stops at the attempt bound when nothing fits but capacity remains', () => {
     let calls = 0
-    const full = { maxWidth: 2, maxHeight: 2 }
-    const r = refreshMarket(createMarket(), rng(), startingTerritory(), full, cfg(3, 25), () => (calls++, tile()))
+    const square = [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => ({ x, y, terrain: 'grass' as const })))
+    const r = refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 3, maxHeight: 3 }, cfg(3, 25), () => (calls++, square))
     if (!r.ok) throw new Error()
     expect(calls).toBe(25)
     expect(r.market.offers).toEqual([])
@@ -140,12 +141,123 @@ describe('offer generation', () => {
     expect(calls).toBe(0)
     expect(r).toMatchObject({ ok: true, report: { produced: 0 } })
   })
-  it('uses only the supplied rng', () => {
+  it('gives the generator the stream derived from the refresh count and leaves the root untouched', () => {
     const seen: number[] = []
     const g: ParcelGenerator = (r: GeneratorRng) => (seen.push(r.nextUint32()), tile())
-    refreshMarket(createMarket(), rng(5), startingTerritory(), LIMITS, cfg(2), g)
-    const probe = rng(5)
+    const root = rng(5)
+    refreshMarket(createMarket(), root, startingTerritory(), LIMITS, cfg(2), g)
+    const probe = rng(5).derive('market-refresh-0')
     expect(seen).toEqual([probe.nextUint32(), probe.nextUint32()])
+    expect(root.nextUint32()).toBe(rng(5).nextUint32())
+  })
+})
+
+describe('full-capacity territories', () => {
+  it('returns territory-full without calling the generator', () => {
+    let calls = 0
+    const r = refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 2, maxHeight: 2 }, cfg(3, 25), () => (calls++, tile()))
+    expect(calls).toBe(0)
+    expect(r).toMatchObject({ ok: true, report: { produced: 0, attempts: 0, shortfall: { reason: 'territory-full' } } })
+  })
+  it('is not full while a tile of capacity remains', () => {
+    let calls = 0
+    refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 3, maxHeight: 2 }, cfg(1), () => (calls++, tile()))
+    expect(calls).toBe(1)
+  })
+  it('does not report territory-full when no offers are requested', () => {
+    const r = refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 2, maxHeight: 2 }, cfg(0), scripted([tile()]))
+    if (!r.ok) throw new Error()
+    expect(r.report.shortfall).toBeUndefined()
+  })
+  it('rejects a reroll on a full territory without charge', () => {
+    const ctx = { ...marketWith([tile()]), limits: { maxWidth: 2, maxHeight: 2 }, rng: rng(3), generate: fixtureGenerator }
+    expect(rerollOffers({ ...ctx, config: cfg(2, 20, { cost: 10 }) })).toMatchObject({ ok: false, code: 'no-legal-offers' })
+  })
+})
+
+describe('generator failures', () => {
+  it('counts expected failures, keeps going and reports them', () => {
+    const exhausted = { ok: false as const, code: 'exhausted' as const, message: 'out of tries' }
+    let i = 0
+    const g: ParcelGenerator = () => (i++ % 2 === 0 ? exhausted : tile())
+    const r = refreshMarket(createMarket(), rng(), startingTerritory(), LIMITS, cfg(2, 10), g)
+    if (!r.ok) throw new Error()
+    expect(r.market.offers).toHaveLength(2)
+    expect(r.report).toMatchObject({ attempts: 4, failed: 2, produced: 2 })
+  })
+  it('stays bounded when the generator always fails', () => {
+    let calls = 0
+    const g: ParcelGenerator = () => (calls++, { ok: false, code: 'exhausted', message: 'x' })
+    const r = refreshMarket(createMarket(), rng(), startingTerritory(), LIMITS, cfg(3, 7), g)
+    if (!r.ok) throw new Error()
+    expect(calls).toBe(7)
+    expect(r.report).toMatchObject({ failed: 7, produced: 0, shortfall: { reason: 'attempts-exhausted' } })
+  })
+  it('stops at once on impossible constraints, keeping offers already made', () => {
+    let i = 0
+    const g: ParcelGenerator = () => (i++ === 0 ? tile() : { ok: false, code: 'impossible', message: 'no shape satisfies the weights' })
+    const r = refreshMarket(createMarket(), rng(), startingTerritory(), LIMITS, cfg(3, 50), g)
+    if (!r.ok) throw new Error()
+    expect(i).toBe(2)
+    expect(r.market.offers).toHaveLength(1)
+    expect(r.report).toMatchObject({ attempts: 2, failed: 1, shortfall: { reason: 'generator-impossible', message: 'no shape satisfies the weights' } })
+  })
+  it('treats a thrown ParcelGenerationError as an expected failure', () => {
+    const g: ParcelGenerator = () => {
+      throw new ParcelGenerationError('impossible', 'bad params')
+    }
+    const r = refreshMarket(createMarket(), rng(), startingTerritory(), LIMITS, cfg(2), g)
+    expect(r).toMatchObject({ ok: true, report: { attempts: 1, failed: 1, shortfall: { reason: 'generator-impossible' } } })
+  })
+  it('does not swallow programming errors or malformed results', () => {
+    const boom: ParcelGenerator = () => {
+      throw new RangeError('bug')
+    }
+    expect(() => refreshMarket(createMarket(), rng(), startingTerritory(), LIMITS, cfg(1), boom)).toThrow(RangeError)
+    const bad = (() => 42) as unknown as ParcelGenerator
+    expect(() => refreshMarket(createMarket(), rng(), startingTerritory(), LIMITS, cfg(1), bad)).toThrow(TypeError)
+  })
+  it('leaves state unchanged when a reroll fails because the generator cannot produce', () => {
+    const ctx = { ...marketWith([tile()]), rng: rng(3), generate: (() => ({ ok: false, code: 'impossible', message: 'x' })) as ParcelGenerator }
+    expect(rerollOffers({ ...ctx, config: cfg(1, 5, { cost: 10 }) })).toMatchObject({ ok: false, code: 'no-legal-offers' })
+  })
+})
+
+describe('randomness is not altered by rejected operations', () => {
+  const ctx = () => ({ ...marketWith([tile(), tile()]), rng: rng(9), generate: fixtureGenerator })
+  const offersAfter = (rejectFirst: boolean) => {
+    const c = ctx()
+    if (rejectFirst) {
+      expect(rerollOffers({ ...c, gold: 1, config: cfg(3, 20, { cost: 10 }) })).toMatchObject({ code: 'insufficient-gold' })
+      expect(rerollOffers({ ...c, config: cfg(3, 20) })).toMatchObject({ code: 'reroll-disabled' })
+      expect(rerollOffers({ ...c, limits: { maxWidth: 2, maxHeight: 2 }, config: cfg(3, 20, { cost: 10 }) })).toMatchObject({ code: 'no-legal-offers' })
+    }
+    const ok = rerollOffers({ ...c, config: cfg(3, 20, { cost: 10 }) })
+    if (!ok.ok) throw new Error(ok.message)
+    const next = refreshMarket(ok.market, c.rng, c.territory, c.limits, cfg(3, 20), fixtureGenerator)
+    if (!next.ok) throw new Error()
+    return { rerolled: ok.market, refreshed: next.market }
+  }
+  it('gives the same future offers with and without rejected rerolls', () => {
+    expect(offersAfter(true)).toEqual(offersAfter(false))
+  })
+  it('advances the logical sequence only on success', () => {
+    const c = ctx()
+    const before = c.market.refreshCount
+    rerollOffers({ ...c, gold: 0, config: cfg(1, 5, { cost: 10 }) })
+    expect(c.market.refreshCount).toBe(before)
+    const ok = rerollOffers({ ...c, config: cfg(1, 5, { cost: 10 }) })
+    if (!ok.ok) throw new Error()
+    expect(ok.market.refreshCount).toBe(before + 1)
+  })
+  it('uses a different stream for each refresh', () => {
+    const streams: number[] = []
+    const g: ParcelGenerator = (r) => (streams.push(r.nextUint32()), tile())
+    const root = rng(4)
+    const first = refreshMarket(createMarket(), root, startingTerritory(), LIMITS, cfg(1), g)
+    if (!first.ok) throw new Error()
+    refreshMarket(first.market, root, startingTerritory(), LIMITS, cfg(1), g)
+    expect(streams[0]).not.toBe(streams[1])
   })
 })
 

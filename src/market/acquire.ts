@@ -124,6 +124,8 @@ export type RerollInput = MarketContext & { rng: GeneratorRng; config: MarketCon
  * Optional paid reroll, only when `config.reroll` is set. Replaces the
  * offers like `refreshMarket` and charges `reroll.cost`. A reroll that would
  * produce no offer is rejected without charge. Not wired to any gameplay.
+ * `rng` is the root stream. Offers come from a stream derived from the market's
+ * refresh count, so a rejected reroll leaves later offers unchanged.
  */
 export function rerollOffers(input: RerollInput): (AcquisitionResult & { report?: RefreshReport }) {
   const cfg = validateMarketConfig(input.config)

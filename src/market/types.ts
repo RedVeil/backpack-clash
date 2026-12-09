@@ -41,10 +41,32 @@ export const MAX_OFFER_COUNT = 64
 export const MAX_GENERATION_ATTEMPTS = 10_000
 
 /**
- * Injected parcel source. Must draw only from the given RNG. E02.2's
- * `generateParcel(rng, params)` fits as `(rng) => generateParcel(rng, params).tiles`.
+ * Expected generation failure. `exhausted`: the generator gave up on this
+ * draw (its own internal attempts ran out); the market counts it and tries
+ * again. `impossible`: the constraints cannot be met at all; the market stops
+ * at once. A generator reports it by returning this object or by throwing
+ * `ParcelGenerationError`. Every other throw is a programming error and
+ * propagates.
  */
-export type ParcelGenerator = (rng: GeneratorRng) => readonly ParcelTile[]
+export type GenerationFailure = { ok: false; code: 'exhausted' | 'impossible'; message: string }
+
+export class ParcelGenerationError extends Error {
+  readonly failure: GenerationFailure
+  constructor(code: GenerationFailure['code'], message: string) {
+    super(message)
+    this.name = 'ParcelGenerationError'
+    this.failure = { ok: false, code, message }
+  }
+}
+
+/**
+ * Injected parcel source. Receives its own RNG stream and must draw only from
+ * it. Returns the tiles of one parcel, or a `GenerationFailure`. E02.2's
+ * `generateParcel(rng, params): Parcel` fits as
+ * `(rng) => generateParcel(rng, params).tiles`, with its failure mapped to a
+ * `GenerationFailure` (or a thrown `ParcelGenerationError`).
+ */
+export type ParcelGenerator = (rng: GeneratorRng) => readonly ParcelTile[] | GenerationFailure
 export type GeneratorRng = { nextUint32(): number; nextFloat(): number; derive(label: string): GeneratorRng }
 
 export type MarketRejectionCode =
