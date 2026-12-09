@@ -1,6 +1,7 @@
 import { balance, type BuildingKind, type Facing } from '../../balance'
 import { rivalForWins } from '../../content/rivals'
 import { cellsOverlap, inBoundsCells, makeBuilding } from '../placement'
+import { legacySquareTerritory } from '../../territory/legacy'
 import type { City } from '../types'
 
 export type ScenarioCategory =
@@ -48,7 +49,7 @@ export function buildCity(gold: number, spots: readonly Spot[]): City {
     }
     buildings.push(building)
   }
-  return { gold, buildings, nextId: buildings.length + 1 }
+  return { gold, buildings, nextId: buildings.length + 1, territory: legacySquareTerritory(balance.grid) }
 }
 
 function keep(id = 'keep'): Spot {

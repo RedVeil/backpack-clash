@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { captureCityContent, contentFingerprint, createOccurrence, fingerprintBalance, RULES_VERSION } from '../snapshot/index'
 import { createMemoryDatabase, openIndexedDbLibrary, openMemoryLibrary, type SnapshotLibrary } from './index'
+import { legacySquareTerritory } from '../territory/legacy'
 
 const CONFIG = { id: 'scale', stipend: 12 }
 const BALANCE = fingerprintBalance(CONFIG)
@@ -68,6 +69,7 @@ async function measure(adapter: string, count: number, library: SnapshotLibrary)
 function city(gold: number) {
   return captureCityContent({
     city: {
+      territory: legacySquareTerritory(30),
       gold,
       nextId: 2,
       buildings: [

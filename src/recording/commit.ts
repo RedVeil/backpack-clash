@@ -23,7 +23,7 @@ export type CommitResult =
   | { status: 'failed'; run: RunState; attempt: BattleAttempt | null; error: unknown }
   | { status: 'recorded'; run: RunState; attempt: BattleAttempt; fight: FightResult; enemy: City }
   | { status: 'duplicate'; run: RunState }
-  | { status: 'refused'; run: RunState; code: 'run-complete' | 'wrong-phase' | 'stale-battle' }
+  | { status: 'refused'; run: RunState; code: 'run-complete' | 'wrong-phase' | 'stale-battle' | 'unsupported-mode' }
 
 /**
  * One ready action at a time.
@@ -56,6 +56,7 @@ export function createCommitController() {
   }
 
   function refusal(run: RunState): CommitResult | null {
+    if (run.rules.territory.mode !== 'legacy') return { status: 'refused', run, code: 'unsupported-mode' }
     if (run.over) return { status: 'refused', run, code: 'run-complete' }
     if (run.phase !== 'committed' || !run.commitment) return { status: 'refused', run, code: 'wrong-phase' }
     if (attempt) {

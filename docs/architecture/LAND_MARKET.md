@@ -1,6 +1,6 @@
 # Land market — E02.3
 
-Status: a pure, headless land market exists in `src/market/`. Nothing in the game, commands, configuration, snapshots, `RunState`, `City`, UI or combat uses it. The configuration fingerprint, snapshot schema and `RULES_VERSION` are unchanged. Parent issue: #4. Territory contract: [TERRITORY](TERRITORY.md). Design rules: [GDD](../design/GDD.md).
+Status: a pure, headless land market exists in `src/market/`. E02.I wired it into `RunState`, the shared commands, the configuration's `territory` section and snapshot schema 2, for procedural territory only. The shipped game has no market, there is no market UI, and procedural combat is disabled until E02.5. Parent issue: #4. Territory contract: [TERRITORY](TERRITORY.md). Design rules: [GDD](../design/GDD.md).
 
 Evidence tags: **[run]** executed in this slice, **[design]** a plan for later slices.
 
@@ -102,7 +102,7 @@ Buildings: `buildings?: (next, previous) => { ok: true } | { ok: false, message 
 
 Not implemented: removal, selling, refunds.
 
-## Refresh and reroll policy [design]
+## Refresh and reroll policy (E02.I) [run]
 
 `refreshMarket` is the only required primitive; the integration layer decides when to call it and with which config. Nothing is automatic.
 
@@ -111,9 +111,19 @@ Not implemented: removal, selling, refunds.
 - **Paid reroll:** `rerollOffers` works only when `config.reroll = { cost }` is set. It charges `cost` and replaces the offers; it is rejected with `insufficient-gold`, `reroll-disabled` or, when no offer can be generated (full territory, impossible generator), `no-legal-offers` without charge. A rejected reroll leaves market, gold and the random sequence unchanged. No gameplay uses it.
 - **Boons (more offers, discounts):** a boon can pass a larger `offerCount` or wrap `PricingParams` (for instance a lower `baseTilePrice`). Not implemented; no hooks were added.
 
-## Shared command integration [design]
+## Shared command integration (E02.I) [run]
 
-Later (the integration slice): `buyParcel`, `repositionParcel` and `claimRewardParcel` become `GameplayCommand` members that call these functions with `run.territory`, `run.gold` and the configuration's `territory.pricing` and `limits`, pass the codes through, and supply the buildings callback from the city. Human and AI actions use the same functions and `enumeratePlacements`, so neither can skip price or placement. `market` would be a `RunState` field serialized with the run; that schema change is for the integration PR.
+`buyParcel`, `repositionParcel` and `rerollLandMarket` are `GameplayCommand` members ([COMMANDS](COMMANDS.md)). Each calls this module with `run.city.territory`, `run.city.gold`, the territory rules' `limits` and `pricing`, and a buildings callback bound to the city (`buildingCheck`), passes the codes through (the territory codes become `parcel-overlap`, `territory-disconnected`, `territory-limit` and `invalid-parcel`), and returns the same run reference on a rejection. A human and an AI use the same commands and the same `enumeratePlacements`, so neither can skip price or placement. The command carries `expectedPrice`: the price is recomputed at execution and a different value is `stale-price`, so a shown price is a promise.
+
+`RunState.market` is `{ state: MarketState, refreshedRound: number | null }`. `refreshedRound` stops a build phase from refreshing twice.
+
+Randomness: the market root stream is `deriveSeed(run.seed, 'land-market')` (`marketRoot` in `src/sim/land.ts`). `refreshMarket` and `rerollOffers` derive their draws from the root and the market's refresh count, so a rejected command consumes nothing and a later refresh is the same as if the rejected command had never run. The starting territory uses a different stream (`territory:start`). Offers never depend on the starting land stream, the run key or combat.
+
+The generator adapter (`parcelGenerator` in `src/sim/land.ts`) is the mapping this document asked for: it builds `ParcelParams` from the configuration with a placeholder id, calls `generateParcel`, returns its tiles, and maps `TerritoryGenerationError` (`attempts-exhausted` to `exhausted`; `invalid-params` and `unsatisfiable` to `impossible`).
+
+Policy (**provisional**, test values, not approved market rules): `refresh: 'each-build-phase'` replaces the offers when a new build phase opens, so purchased offers become available again only through that refresh. `refresh: 'manual'` keeps the first market and relies on rerolls. Rerolls are disabled unless the configuration has `market.reroll.cost`. The first market is created with the run. Opening the same round again keeps the offers.
+
+`grantRewardParcel(run, { tiles, x, y, rot })` (`src/sim/landCommands.ts`) is the trusted operation for free reward parcels. See [COMMANDS](COMMANDS.md#land-commands-and-territory-runs-e02i).
 
 ## Tests [run]
 
@@ -129,7 +139,7 @@ purchase 2 (offer-1)     price=25  gold=425 additional=7
 quote offer-2            price=41  (0 -> 3 -> 5 -> 7 additional tiles raise the same shape's price)
 ```
 
-`npm test`: 27 files passed, 1 skipped; 331 tests passed, 1 skipped (48 in `src/market`). `npm run build`: passed (existing chunk-size warning only).
+The integrated tests are in `src/sim/territoryRun.test.ts` and `src/recording/headlessTerritory.test.ts`.
 
 ## Open gameplay questions
 

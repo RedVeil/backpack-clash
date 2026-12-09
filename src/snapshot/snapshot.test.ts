@@ -16,6 +16,7 @@ import {
   SNAPSHOT_SCHEMA_VERSION,
   SnapshotValidationError,
 } from './index'
+import { legacySquareTerritory } from '../territory/legacy'
 
 const BALANCE = 'a'.repeat(64)
 
@@ -72,15 +73,15 @@ describe('snapshot schema', () => {
       balanceFingerprint: BALANCE,
     }
     const forward = captureCityContent({
-      city: { gold: 40, nextId: 8, buildings: [left, right] },
+      city: { gold: 40, nextId: 8, buildings: [left, right], territory: legacySquareTerritory(30) },
       ...captured,
     })
     const backward = captureCityContent({
-      city: { gold: 40, nextId: 8, buildings: [right, left] },
+      city: { gold: 40, nextId: 8, buildings: [right, left], territory: legacySquareTerritory(30) },
       ...captured,
     })
     const again = captureCityContent({
-      city: { gold: 40, nextId: 8, buildings: [left, right] },
+      city: { gold: 40, nextId: 8, buildings: [left, right], territory: legacySquareTerritory(30) },
       ...captured,
     })
     expect(forward.buildings.map((item) => item.id)).toEqual(['a', 'b'])
@@ -225,7 +226,7 @@ describe('snapshot schema', () => {
 function sampleCity(first = 'keep-1', second?: string): City {
   const buildings = [building(first, 0)]
   if (second) buildings.push(building(second, 4))
-  return { gold: 40, nextId: 8, buildings }
+  return { gold: 40, nextId: 8, buildings, territory: legacySquareTerritory(30) }
 }
 
 function building(id: string, x: number): PlacedBuilding {

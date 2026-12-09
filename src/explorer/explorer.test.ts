@@ -32,6 +32,7 @@ import {
 } from './model'
 import { renderArchive, renderBrowser, renderBattlePanel, renderCityPanel, renderCitySvg, renderEmptyLibrary, renderOverview, renderRuns } from './render'
 import { describeImportError, importLibraryText, summarizeImport } from './transfer'
+import { legacySquareTerritory } from '../territory/legacy'
 
 const APP = '0.0.1'
 const EXPORTED_AT = '2026-12-08T12:00:00.000Z'
@@ -624,7 +625,7 @@ function configs(): { historical: GameConfig; broken: { id: string } } {
 }
 
 function city(gold: number, buildings: PlacedBuilding[]): City {
-  return { gold, nextId: buildings.length + 1, buildings }
+  return { gold, nextId: buildings.length + 1, buildings, territory: legacySquareTerritory(30) }
 }
 
 function barracks(

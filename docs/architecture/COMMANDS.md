@@ -64,7 +64,13 @@ executeCommand(run, command) => { ok: true, run, preview } | { ok: false, run, c
 | `beginBattle` | optional `recordId` | Phase `battle`. The city is unchanged. Combat is not run. `recordId` must match the commitment, including `null` when nothing was recorded |
 | `applyBattleResult` | `fight`, `battleId` | Scars, gold, wins, losses, round, and `over`, via `applyFightResult`. Phase `settled`. `battleId` must be this commitment |
 | `beginBuildPhase` | — | Phase `build`, buildings locked, shop refreshed, commitment cleared |
-| `startRun` | optional `config`, optional `seed`, optional `runKey` | A new run. The previous run object is left as it was |
+| `startRun` | optional `config`, optional `seed`, optional `runKey` | A new run. The previous run object is left as it was. A configuration whose land cannot be generated is `run-creation-failed` |
+| `buyParcel` | `offerId`, `x`, `y`, `rot`, `expectedPrice` | Procedural only. The parcel joins the territory as `new` under the offer's id, the offer is `purchased`, gold falls by the price |
+| `repositionParcel` | `parcelId`, `x`, `y`, `rot` | Procedural only. A `new` parcel moves. Free. No building moves |
+| `clearTerrain` | `x`, `y` | Procedural only. One owned forest tile becomes grass for the configured cost |
+| `rerollLandMarket` | — | Procedural only, and only when the configuration sets a reroll cost. Offers are replaced, gold falls by the cost |
+
+The four land commands are in [LAND_MARKET](LAND_MARKET.md), [TERRITORY](TERRITORY.md) and [TERRAIN](TERRAIN.md) in detail. They are legal only in `build`, only on a run whose rules are procedural, and a rejection returns the run you passed in, with gold, territory, market, ids and random streams as they were. `commitCity` also commits every parcel in a procedural run, so a committed parcel never moves again.
 
 Omitted `rot` and `facing` match `placeBuilding`'s defaults. A square building can store `rot` 1; the footprint does not change. A non-square building uses `rot % 2` for the footprint and stores the value it was given. The scene only produces 0 and 1, through `nextRot`.
 
@@ -81,6 +87,8 @@ Check order, first match wins:
 - Apply result: `already-settled` if phase is `settled`, then `run-complete`, then phase must be `battle`, then `battleId` must be this commitment and the round and seed must still match, then the fight payload must have an outcome and finite gold, loot, and duration.
 - Begin build: `wrong-phase` during `committed` or `battle`. Legal during `build` (locks again) and `settled`. Also legal when `over`, which is how the ended run reaches the build screen.
 - Start run: always legal.
+- Land commands: parameter shape first (`invalid-coordinate`, `invalid-rotation`, `invalid-price`, an offer or parcel id that is not a string), then `run-complete`, then `wrong-phase` unless `build`, then `not-procedural`, then the command's own checks. Buy: offer exists, offer available, placement legal (rotation, overlap, connectivity, size limit), price equals `expectedPrice`, gold, then every building still legal. Reposition: parcel exists, parcel is `new`, placement legal, every building still legal. Clear: tile owned, tile is clearable forest, gold, no building needs the tile as forest. Reroll: reroll configured, gold, at least one legal offer.
+- In procedural mode `beginBattle` (after `run-complete` and the `committed` phase check) and `applyBattleResult` (after `already-settled` and `run-complete`) return `unsupported-mode` before the commitment checks. See [Combat guard](#combat-guard).
 
 ### Rejection codes
 
@@ -107,6 +115,22 @@ Check order, first match wins:
 | `invalid-run-key` | `startRun` was given an empty run key or one with a control character |
 | `stale-battle` | The battle id or recording id is not the commitment on this run |
 | `invalid-battle` | The fight payload is not a result with finite gold, loot, and duration |
+| `output-impassable` | Procedural only. The output tile is on owned land that units cannot walk on (rock or water) |
+| `not-owned` | Procedural only. A footprint cell, or the cleared tile, is not owned land |
+| `terrain-blocked` | Procedural only. A footprint cell is rock or water |
+| `needs-clearing` | Procedural only. A footprint cell is forest. Clear it first |
+| `terrain-not-allowed` | Procedural only. The building's configured terrain rule does not list a footprint cell's terrain |
+| `not-procedural` | A land command on a legacy run |
+| `unknown-offer` / `offer-unavailable` | The offer id is not in the market, or the offer was already bought |
+| `stale-price` | `expectedPrice` is not the price now. Nothing is charged |
+| `invalid-price` | `expectedPrice` is not a non-negative integer |
+| `parcel-overlap` / `territory-disconnected` / `territory-limit` / `invalid-parcel` | The placement overlaps owned land, leaves the territory in more than one piece (or with a hole), exceeds the configured width or height, or is otherwise not a legal parcel |
+| `building-conflict` | The change would leave a building off owned buildable land, or a military output off owned walkable land |
+| `unknown-parcel` / `committed-parcel` | No parcel has that id, or the parcel is committed |
+| `not-clearable` | The tile is not forest (including a tile already cleared) |
+| `reroll-disabled` / `no-legal-offers` | The configuration offers no reroll, or a reroll could produce no offer. Nothing is charged |
+| `unsupported-mode` | The simulation cannot run combat on this run's territory. See [Combat guard](#combat-guard) |
+| `run-creation-failed` | `startRun` could not build a playable start from a valid document (land generation exhausted its attempts, or no headquarters site) |
 
 Messages are for humans and agents. Branch on `code`.
 
@@ -155,7 +179,7 @@ Future AI should call `evaluateCommand` to rank legal actions and `executeComman
 
 ## Extending the layer
 
-A new action is a new member of `GameplayCommand` plus a branch in `evaluateCommand` and `applyCommand`. Parcels (planned commands and codes: [TERRITORY](TERRITORY.md)), terrain clearing, the land market, food priorities, specializations beyond today's kind swap, and boons are not given types or empty commands in this slice.
+A new action is a new member of `GameplayCommand` plus a branch in `evaluateCommand` and `applyCommand`. Food priorities, specializations beyond today's kind swap, and boons are not given types or empty commands. The land commands arrived with E02.I.
 
 ## What still mutates state outside the commands
 
@@ -170,3 +194,15 @@ A new action is a new member of `GameplayCommand` plus a branch in `evaluateComm
 `src/sim/commands.test.ts` covers every command, the rejection codes, gold and id identity after a rejection, malformed coordinates, rotation, facing, documents, and seeds, locked and unlocked moves, doors, phases, a second settlement, a stale battle id, two sealed configurations, two identical headless sequences, recording refused outside `committed`, a duplicate successful recording, and a failed snapshot retried through the existing controller. `src/game/fightContinue.test.ts` presses Continue twice.
 
 The fight loop was not edited. `npm run bench` was not run. Placement preview no longer copies a legal city on hover; it does not hash, serialize, or validate configuration.
+
+## Land commands and territory runs (E02.I)
+
+`RunState` carries `city.territory` (the only authoritative record of owned land) and `market` (offers, counters, and the round of the last refresh). Legacy runs hold the shared, frozen square from the configured grid and an empty market, and every legacy rule above is unchanged.
+
+Procedural runs add three things to the build rules. First, construction (place, move, upgrade) is terrain-aware: every footprint cell must be owned and buildable, forest must be cleared first, and rock and water are never buildable. Which terrains a building accepts comes from the terrain table, optionally overridden per building by `territory.constructionRules`. Second, the output tile of a military building must be owned, walkable and unoccupied. This is provisional. Third, a territory change (reposition, clearing, reward parcel) is refused when it would leave a building or an output illegal.
+
+`grantRewardParcel(run, { tiles, x, y, rot })` in `src/sim/landCommands.ts` is a trusted lifecycle operation, not a player command. It attaches a free `new` parcel with the id `reward-<n>` in `build` or `settled`, returns a structured rejection instead of a run when it cannot, and runs the same building check. Nothing calls it yet. It exists so the reward system of a later epic does not have to reach into territory internals.
+
+### Combat guard
+
+Combat is not enabled for procedural territory until E02.5. `src/sim/battleMode.ts` is the single guard. `runSiege`, `computeKeepFlowFields`, `mirroredSightMismatch` and `rivalForWins` call `assertBattleSupported`, which throws `UnsupportedBattleModeError` (code `unsupported-battle-mode`) unless the rules are legacy and every city stands on the legacy square. The commit controller and the commands refuse earlier with `unsupported-mode`, so no battle record, no opponent snapshot and no misleading result is written. E02.5 removes the restriction by replacing `battleModeSupported` with a check that the assembled battlefield is valid. Nothing else in combat needs to change for the guard.

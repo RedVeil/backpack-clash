@@ -1,6 +1,6 @@
 # Terrain rules — E02.4
 
-Status: pure terrain rules exist in `src/terrain/`. Nothing in the game, commands, configuration, snapshot schema, `RunState`, `City`, combat or pathfinding uses them yet. The configuration fingerprint, `SNAPSHOT_SCHEMA_VERSION` and `RULES_VERSION` are unchanged. Parent issue: #4. Territory contract: [TERRITORY](TERRITORY.md). Design rules: [GDD](../design/GDD.md).
+Status: pure terrain rules exist in `src/terrain/`. E02.I wired them into construction checks, the `clearTerrain` command, the configuration's `territory.terrain` table and snapshot schema 2, for procedural territory only. Combat, pathfinding and line of sight do not use them yet (E02.5, E06). Parent issue: #4. Territory contract: [TERRITORY](TERRITORY.md). Design rules: [GDD](../design/GDD.md).
 
 `TerrainKind` and `TERRAIN_KINDS` are defined once, in `src/territory/types.ts`. This module imports them and defines no second list. A new kind needs an entry in `TERRAIN_KINDS` and in every terrain table; `validateTerrainTable` rejects a table missing one.
 
@@ -120,8 +120,8 @@ The authoritative parcel tile is rewritten (no overlay). Parcel id, position, ro
 | Consumer | Uses | Notes |
 |---|---|---|
 | Territory generation (E02.2) | Terrain kinds only | No dependency on this module. Generator weights remain generator configuration |
-| Placement commands (integration slice) | `checkConstruction` with the city's `OccupancyIndex` and a building's `ConstructionRequirements` | Map `not-owned` and `terrain-blocked` to command rejection codes; keep `out-of-bounds` for legacy footprints ([COMMANDS](COMMANDS.md)). Not wired into `placeBuilding` |
-| Clearing command (integration slice) | `clearTerrain` (authoritative; a stale index is harmless) | Command checks phase and gold, charges `cost`, stores `territory`. A rejected command returns the same run reference. Rotation-safe |
+| Placement commands (E02.I, done) | `checkConstruction` with the city's `OccupancyIndex` and a building's `ConstructionRequirements` | `not-owned`, `terrain-blocked`, `needs-clearing` and `terrain-not-allowed` are command codes in procedural mode; `out-of-bounds` stays for legacy footprints ([COMMANDS](COMMANDS.md)) |
+| Clearing command (E02.I, done) | `clearTerrain` (authoritative; a stale index is harmless) | Command checks phase and gold, charges `cost`, stores `territory`. A rejected command returns the same run reference. Rotation-safe |
 | Economy and production (E03) | `footprintProfile`, `foodProductionBonus`, `mineralEligibility` | Terrain benefit is independent of the building catalogue |
 | Battlefield assembly (E02.5) | `isTraversable`, `blocksMovement`, terrain kinds from territories | Rock and water must keep a route; guaranteeing routes is E02.5's job |
 | Pathfinding (E06) | `blocksMovement`, `movementSpeedModifier` | Derive traversal costs from the modifier; do not use the modifier as a cost directly |
@@ -138,4 +138,6 @@ Table validation runs once at load. Construction checks are one `Set` pass for d
 
 ## Not done
 
-No integration into placement commands, `RunState`, configuration, snapshots, pathfinding, combat or UI. The terrain table is not in the balance document. Combat regression references are untouched.
+Integrated in E02.I: placement, move and upgrade checks (`constructionBlock` in `src/sim/landCheck.ts` calls `checkConstruction`), the `clearTerrain` command, the output tile rule (owned and walkable, via `isTraversable`), the configuration's `territory.terrain` table (validated with `validateApprovedTerrainRules` at load), the optional `territory.constructionRules` override, and the snapshot and Explorer terrain. See [TERRITORY](TERRITORY.md#integration-e02i-run).
+
+Still not done: pathfinding, line of sight, terrain-aware combat movement and the battlefield (E02.5, E06), and any UI beyond the Explorer. The combat regression references are untouched, and procedural combat is refused by the guard in [COMMANDS](COMMANDS.md#combat-guard).

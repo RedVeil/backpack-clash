@@ -1,6 +1,7 @@
 import { FACE_DELTA, type BuildingKind, type Facing } from '../balance'
 import { isMilitaryKind } from './catalog'
 import type { Cell, City, PlacedBuilding } from './types'
+import { outputLandIssue } from './landCheck'
 import { buildingAt, footprint, inBoundsCells } from './placement'
 import type { SimRules } from './rules'
 
@@ -40,9 +41,14 @@ export function originKeepingSpawn(
   return { x: spawn.x - Math.floor(w / 2), y: spawn.y + 1 }
 }
 
-export type FacingIssue = 'bounds' | 'occupied'
+/** `unowned` and `impassable` occur only in procedural territory mode. */
+export type FacingIssue = 'bounds' | 'occupied' | 'unowned' | 'impassable'
 
-/** Validate output tile for build UX. */
+/**
+ * Validate output tile for build UX. Legacy rules ask that it lies in the grid.
+ * Procedural rules ask that it is owned and walkable (provisional). Both ask that
+ * no building stands on it.
+ */
 export function facingIssue(
   city: City,
   building: PlacedBuilding,
@@ -51,7 +57,10 @@ export function facingIssue(
 ): FacingIssue | null {
   const probe = outputCell({ cells: building.cells, facing })
   if (!probe) return 'bounds'
-  if (!inBoundsCells([probe], rules)) return 'bounds'
+  if (rules?.territory.mode === 'procedural') {
+    const land = outputLandIssue(city.territory, probe, rules)
+    if (land) return land
+  } else if (!inBoundsCells([probe], rules)) return 'bounds'
   if (buildingAt(city.buildings, probe.x, probe.y)) return 'occupied'
   return null
 }

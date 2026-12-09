@@ -1,8 +1,13 @@
 import type { Facing } from '../balance'
 import { validateConfig } from '../config/validate'
 import type { GameConfig } from '../config/types'
+import { commitParcels } from '../territory'
 import { isHeadquartersKind, isMilitaryKind, requireBuilding } from './catalog'
-import { facingIssue, firstOutputIssue, outputCell } from './facing'
+import { facingIssue, firstOutputIssue, outputCell, type FacingIssue } from './facing'
+import { RunCreationError } from './land'
+import { constructionBlock, type LandBlockCode } from './landCheck'
+import { isLandCommand, landParameterIssue, runLandCommand } from './landCommands'
+import type { LandCommand, LandRejectionCode } from './landCommands'
 import {
   cellsFor,
   footprintIssue,
@@ -44,6 +49,13 @@ export type RejectionCode =
   | 'invalid-run-key'
   | 'stale-battle'
   | 'invalid-battle'
+  | 'output-impassable'
+  | 'unsupported-mode'
+  | 'run-creation-failed'
+  | LandBlockCode
+  | LandRejectionCode
+
+export type { BuyParcelCommand, ClearTerrainCommand, LandCommand, RepositionParcelCommand, RerollLandMarketCommand } from './landCommands'
 
 export type PlaceBuildingCommand = {
   type: 'placeBuilding'
@@ -94,6 +106,7 @@ export type GameplayCommand =
   | { type: 'applyBattleResult'; fight: FightResult; battleId: string }
   | { type: 'beginBuildPhase' }
   | StartRunCommand
+  | LandCommand
 
 /**
  * A quote. `goldDelta` is negative when the action spends gold, zero when it is free,
@@ -155,6 +168,11 @@ export function evaluateCommand(run: RunState, command: GameplayCommand): Comman
       return evaluateBeginBuild(run)
     case 'startRun':
       return evaluateStart(command)
+    case 'buyParcel':
+    case 'repositionParcel':
+    case 'clearTerrain':
+    case 'rerollLandMarket':
+      return evaluateLand(run, command)
   }
 }
 
@@ -182,6 +200,10 @@ export function executeCommand(run: RunState, command: GameplayCommand): Command
     return { ok: true, run: applyCommand(run, command), preview }
   } catch (error) {
     if (command.type !== 'startRun') throw error
+    if (error instanceof RunCreationError) {
+      const failed = rejection('run-creation-failed', error.message, {})
+      return { ok: false, run, code: 'run-creation-failed', message: error.message, preview: failed }
+    }
     const failed = evaluateStart(command)
     if (failed.legal || !failed.code || !failed.message) throw error
     return { ok: false, run, code: failed.code, message: failed.message, preview: failed }
@@ -220,13 +242,18 @@ function applyCommand(run: RunState, command: GameplayCommand): RunState {
       return beginBuildPhase(run)
     case 'startRun':
       return startRun(command)
+    case 'buyParcel':
+    case 'repositionParcel':
+    case 'clearTerrain':
+    case 'rerollLandMarket':
+      return applyLand(run, command)
   }
 }
 
 function lockedCommit(run: RunState): RunState {
   return {
     ...run,
-    city: lockAllBuildings(run.city),
+    city: commitTerritory(lockAllBuildings(run.city), run),
     phase: 'committed',
     commitment: {
       id: battleCommitmentId(run.runKey, run.seed, run.round),
@@ -235,6 +262,12 @@ function lockedCommit(run: RunState): RunState {
       recordId: null,
     },
   }
+}
+
+/** Procedural parcels become permanent with the city. A legacy territory is already committed and stays as it is. */
+function commitTerritory(city: RunState['city'], run: RunState): RunState['city'] {
+  if (run.rules.territory.mode === 'legacy') return city
+  return { ...city, territory: commitParcels(city.territory) }
 }
 
 function startRun(command: StartRunCommand): RunState {
@@ -272,6 +305,20 @@ function applyUpgrade(run: RunState, command: UpgradeBuildingCommand): RunState 
   return { ...run, city: next }
 }
 
+function evaluateLand(run: RunState, command: LandCommand): CommandPreview {
+  const closed = buildClosed(run)
+  if (closed) return closed
+  const outcome = runLandCommand(run, command)
+  const quote: Quote = { goldDelta: outcome.quote.goldDelta, footprint: outcome.quote.footprint }
+  return outcome.ok ? legal(quote) : rejection(outcome.code, outcome.message, quote)
+}
+
+function applyLand(run: RunState, command: LandCommand): RunState {
+  const outcome = runLandCommand(run, command)
+  if (!outcome.ok) throw new Error(`${command.type} was rejected after evaluate accepted it: ${outcome.code}`)
+  return outcome.run
+}
+
 function evaluatePlace(run: RunState, command: PlaceBuildingCommand): CommandPreview {
   const closed = buildClosed(run)
   if (closed) return closed
@@ -294,7 +341,7 @@ function evaluatePlace(run: RunState, command: PlaceBuildingCommand): CommandPre
   const door = doorIssue(run, command.kind, cells, facing)
   if (door) return rejection(door.code, door.message, quote)
   if (run.city.gold < cost) return rejection('insufficient-gold', 'Not enough gold.', quote)
-  return footprintRejection(run, cells, undefined, quote)
+  return footprintRejection(run, command.kind, cells, undefined, quote)
 }
 
 function evaluateMove(run: RunState, command: MoveBuildingCommand): CommandPreview {
@@ -310,7 +357,7 @@ function evaluateMove(run: RunState, command: MoveBuildingCommand): CommandPrevi
   if (isHeadquartersKind(current.kind)) {
     return rejection('immovable', 'The headquarters cannot be moved.', quote)
   }
-  const fit = footprintRejection(run, cells, current.id, quote)
+  const fit = footprintRejection(run, current.kind, cells, current.id, quote)
   if (!fit.legal) return fit
   if (run.city.gold < fee) return rejection('insufficient-gold', 'Not enough gold.', quote)
   return legal(quote)
@@ -328,8 +375,7 @@ function evaluateFacing(run: RunState, command: SetOutputDirectionCommand): Comm
     return rejection('not-military', 'Only military buildings have an output direction.', quote)
   }
   const issue = facingIssue(run.city, current, command.facing, run.rules)
-  if (issue === 'occupied') return rejection('output-blocked', 'The output tile is occupied.', quote)
-  if (issue === 'bounds') return rejection('output-out-of-bounds', 'The output tile is out of bounds.', quote)
+  if (issue) return facingRejection(issue, quote)
   return legal(quote)
 }
 
@@ -353,6 +399,10 @@ function evaluateUpgrade(run: RunState, command: UpgradeBuildingCommand): Comman
     footprint: current.cells,
     output,
   }
+  if (run.rules.territory.mode === 'procedural') {
+    const block = constructionBlock(run.city.territory, option.into, current.cells, run.rules)
+    if (block) return rejection(block.code, landBlockMessage(block.code), quote)
+  }
   if (run.city.gold < option.cost) return rejection('insufficient-gold', 'Not enough gold.', quote)
   return legal(quote)
 }
@@ -365,13 +415,25 @@ function evaluateCommit(run: RunState): CommandPreview {
   const building = findBuilding(run, issue.buildingId)
   const output = building ? outputCell(building) : null
   const quote: Quote = { goldDelta: 0, buildingId: issue.buildingId, output }
-  if (issue.issue === 'occupied') return rejection('output-blocked', 'The output tile is occupied.', quote)
-  return rejection('output-out-of-bounds', 'The output tile is out of bounds.', quote)
+  return facingRejection(issue.issue, quote)
+}
+
+function facingRejection(issue: FacingIssue, quote: Quote): CommandPreview {
+  const found = outputProblem(issue)
+  return rejection(found.code, found.message, quote)
+}
+
+function outputProblem(issue: FacingIssue): { code: 'output-blocked' | 'output-out-of-bounds' | 'output-impassable'; message: string } {
+  if (issue === 'occupied') return { code: 'output-blocked', message: 'The output tile is occupied.' }
+  if (issue === 'impassable') return { code: 'output-impassable', message: 'The output tile is terrain units cannot walk on.' }
+  if (issue === 'unowned') return { code: 'output-out-of-bounds', message: 'The output tile is outside your territory.' }
+  return { code: 'output-out-of-bounds', message: 'The output tile is out of bounds.' }
 }
 
 function evaluateBeginBattle(run: RunState, recordId: string | null): CommandPreview {
   if (run.over) return rejection('run-complete', 'The run is over.', {})
   if (run.phase !== 'committed' || !run.commitment) return wrongPhase(run)
+  if (run.rules.territory.mode !== 'legacy') return unsupportedBattle()
   if (recordId !== run.commitment.recordId) {
     return rejection('stale-battle', 'That recording is not the committed battle.', {})
   }
@@ -381,6 +443,7 @@ function evaluateBeginBattle(run: RunState, recordId: string | null): CommandPre
 function evaluateApply(run: RunState, command: { fight: FightResult; battleId: string }): CommandPreview {
   if (run.phase === 'settled') return rejection('already-settled', 'The battle result was already applied.', {})
   if (run.over) return rejection('run-complete', 'The run is over.', {})
+  if (run.rules.territory.mode !== 'legacy') return unsupportedBattle()
   if (run.phase !== 'battle') return wrongPhase(run)
   if (!run.commitment || command.battleId !== run.commitment.id || run.commitment.round !== run.round || run.commitment.seed !== run.seed) {
     return rejection('stale-battle', 'That battle result is not the current battle.', {})
@@ -411,15 +474,30 @@ function evaluateBeginBuild(run: RunState): CommandPreview {
   return legal({ goldDelta: 0 })
 }
 
+function landBlockMessage(code: LandBlockCode): string {
+  switch (code) {
+    case 'not-owned':
+      return 'The footprint covers land you do not own.'
+    case 'needs-clearing':
+      return 'The footprint covers forest that must be cleared first.'
+    case 'terrain-blocked':
+      return 'The footprint covers terrain that cannot be built on.'
+    case 'terrain-not-allowed':
+      return 'This building cannot be built on that terrain.'
+  }
+}
+
 function footprintRejection(
   run: RunState,
+  kind: string,
   cells: readonly Cell[],
   ignoreId: string | undefined,
   quote: Quote,
 ): CommandPreview {
-  const blocked = footprintIssue(run.city.buildings, cells, run.rules, ignoreId)
+  const blocked = footprintIssue(run.city.buildings, cells, run.rules, ignoreId, { territory: run.city.territory, kind })
   if (blocked === 'bounds') return rejection('out-of-bounds', 'The footprint is out of bounds.', quote)
   if (blocked === 'overlap') return rejection('overlap', 'The footprint overlaps another building.', quote)
+  if (blocked) return rejection(blocked, landBlockMessage(blocked), quote)
   return legal(quote)
 }
 
@@ -428,7 +506,7 @@ function doorIssue(
   kind: string,
   cells: readonly Cell[],
   facing: Facing,
-): { code: 'output-blocked' | 'output-out-of-bounds'; message: string } | null {
+): { code: 'output-blocked' | 'output-out-of-bounds' | 'output-impassable'; message: string } | null {
   if (!isMilitaryKind(run.rules, kind)) return null
   const probe: PlacedBuilding = {
     id: 'preview',
@@ -444,9 +522,7 @@ function doorIssue(
     locked: false,
   }
   const issue = facingIssue(run.city, probe, facing, run.rules)
-  if (issue === 'occupied') return { code: 'output-blocked', message: 'The output tile is occupied.' }
-  if (issue === 'bounds') return { code: 'output-out-of-bounds', message: 'The output tile is out of bounds.' }
-  return null
+  return issue ? outputProblem(issue) : null
 }
 
 function militaryOutput(run: RunState, kind: string, cells: readonly Cell[], facing: Facing): Cell | null {
@@ -459,6 +535,10 @@ function findBuilding(run: RunState, id: string): PlacedBuilding | null {
 }
 
 function parameterIssue(command: GameplayCommand): CommandPreview | null {
+  if (isLandCommand(command)) {
+    const issue = landParameterIssue(command)
+    return issue ? rejection(issue.code, issue.message, {}) : null
+  }
   if (command.type === 'placeBuilding' || command.type === 'moveBuilding') {
     if (!isCellCoordinate(command.x) || !isCellCoordinate(command.y)) {
       return rejection('invalid-coordinate', 'Coordinates must be integers.', {})
@@ -520,6 +600,10 @@ function buildClosed(run: RunState): CommandPreview | null {
   if (run.over) return rejection('run-complete', 'The run is over.', {})
   if (run.phase !== 'build') return wrongPhase(run)
   return null
+}
+
+function unsupportedBattle(): CommandPreview {
+  return rejection('unsupported-mode', 'Battles are not available in procedural territory mode yet.', {})
 }
 
 function wrongPhase(run: RunState): CommandPreview {

@@ -3,6 +3,7 @@ import { SnapshotConflictError, SnapshotStorageError } from '../snapshot/errors'
 import { captureCityContent, RULES_VERSION } from '../snapshot/index'
 import type { CitySnapshotContent } from '../snapshot/types'
 import { resolveBalanceWrite, resolveContentWrite, resolveRecordWrite } from './dedupe'
+import { legacySquareTerritory } from '../territory/legacy'
 
 const BALANCE = 'a'.repeat(64)
 
@@ -73,6 +74,7 @@ describe('content dedupe', () => {
 function city(gold: number): CitySnapshotContent {
   return captureCityContent({
     city: {
+      territory: legacySquareTerritory(30),
       gold,
       nextId: 2,
       buildings: [

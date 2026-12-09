@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { SnapshotStorageError } from '../snapshot/errors'
 import { bindSnapshotLibraryContract } from './library.contract'
 import { openIndexedDbLibrary } from './index'
+import { legacySquareTerritory } from '../territory/legacy'
 
 bindSnapshotLibraryContract('IndexedDB snapshot library', () => {
   const factory = new IDBFactory()
@@ -118,6 +119,7 @@ async function save(library: Awaited<ReturnType<typeof openIndexedDbLibrary>>, g
   const config = { id: 'balance-a', stipend: 12 }
   const content = captureCityContent({
     city: {
+      territory: legacySquareTerritory(30),
       gold,
       nextId: 2,
       buildings: [

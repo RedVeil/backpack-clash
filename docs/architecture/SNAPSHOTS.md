@@ -1,6 +1,6 @@
 # Snapshot library
 
-Status: E01.1c adds the Snapshot Explorer on top of E01.1a persistence and E01.1b capture. The explorer reads the library. It does not resimulate battles.
+Status: E02.I adds schema 2, which stores the territory a city stands on. E01.1c added the Snapshot Explorer on top of E01.1a persistence and E01.1b capture. The explorer reads the library. It does not resimulate battles.
 
 The library records pre-battle cities, separate occurrences of those cities, and battle summaries. It does not store replay frames, and it does not change combat, balance, or the regression reference.
 
@@ -19,7 +19,7 @@ The library records pre-battle cities, separate occurrences of those cities, and
 
 ## Schema 1
 
-`SNAPSHOT_SCHEMA_VERSION` is `1`. `RULES_VERSION` is `prototype-0.2` (independent facing, generic scars, draw is neither win nor loss, equal-distance combat is symmetric). Records already stored as `prototype-0.1` keep that string; nothing rewrites them. Bump `RULES_VERSION` when those rules change. A balance-only edit is caught by the balance fingerprint, not by this string.
+Schema 1 is historical: records of it stay readable and are never rewritten. See [Schema 2 and versions](#schema-2-and-versions) for what this build writes. The description below is schema 1 as it was; schema 2 adds only the `territory` field. When schema 1 was written, `RULES_VERSION` was `prototype-0.2` (independent facing, generic scars, draw is neither win nor loss, equal-distance combat is symmetric). Records already stored as `prototype-0.1` keep that string; nothing rewrites them. Bump `RULES_VERSION` when those rules change. A balance-only edit is caught by the balance fingerprint, not by this string.
 
 `CitySnapshotContent` is the deduplicated body:
 
@@ -35,14 +35,61 @@ The shop catalogue is not part of the city and is not stored.
 
 These systems are not in schema 1. Adding them requires a new `schemaVersion`. Do not put empty placeholders on schema 1:
 
-- territory and parcels (planned for schema 2; see [TERRITORY](TERRITORY.md))
-- terrain
+- territory, parcels and terrain (schema 2, below)
 - building level
 - specialization distinct from today's kind swap
 - resource allocation priorities
 - boons
 
-A positive `schemaVersion` other than 1 is archived. It is not read as a current city and it is not filled in with today's defaults. A schema 1 object with an unknown field is rejected, not stripped.
+A positive `schemaVersion` other than 1 or 2 is archived. It is not read as a current city and it is not filled in with today's defaults. A schema 1 object with an unknown field is rejected, not stripped.
+
+## Schema 2 and versions
+
+`SNAPSHOT_SCHEMA_VERSION` is `2` and `RULES_VERSION` is `prototype-0.3`. Schema 2 is schema 1 plus one field, `territory`:
+
+```ts
+territory: {
+  startingTileCount: number,
+  parcels: { id, x, y, rot, status: 'new' | 'committed', runs: { x, y, terrain: string }[] }[]
+}
+```
+
+- Parcels keep their acquisition order, id, position, rotation and commitment status. Parcels are the only stored record of land. There is no separate owned-tile list.
+- `runs` encode a parcel's tiles in row-major order (y, then x). A run starts at `(x, y)` and its `terrain` string has one letter per consecutive tile: `g` grass, `f` forest, `r` rock, `w` water, `e` fertile, `m` mineral. Tile coordinates are in the parcel's own rotation-0 frame, as the territory module stores them, so negative coordinates and rotation survive a round trip. Run length encoding keeps a 900-tile city small and keeps the content id stable. The parser rejects unsorted or overlapping runs, unknown letters, a starting count above the stored tiles, extra keys, and more than 65,536 tiles. Whether the parcels form a legal territory (connected, no holes, within limits) is `validateSnapshotTerritory`, which floods the whole land and is left to readers that draw or simulate.
+- Content ids are the SHA-256 of canonical JSON, as before. Schema 1 bodies are unchanged, so a stored schema 1 record keeps its id. Equal cities give equal schema 2 ids, and cities that differ only in land (for example one parcel's status) do not.
+- `captureCityContent` always writes schema 2. Schema 1 is never written and never rewritten on import or export. Library export and import (`formatVersion` 1) carry both schemas in one file, dedupe by content id, and re-export byte for byte.
+
+### Reading land from a record
+
+`readCityTerritory(content, legacyGrid)` returns `{ status: 'available', territory, source, approximate }`, or `{ status: 'unavailable', source, reason }` when the land cannot be rebuilt within the technical limits.
+
+| Source | When | Approximate |
+|---|---|---|
+| `stored` | A schema 2 record | no |
+| `legacy-config` | A schema 1 record whose stored balance document names a usable `grid` (integer 1–256) that holds every building. Every schema 1 city stood on that square, so the land is rebuilt exactly. The dimensions come from the stored document, not from the live table and not from 30 | no |
+| `legacy-estimate` | A schema 1 record with no stored document, no usable grid, or buildings outside the grid. The smallest rectangle covering the buildings (and the origin) stands in for the land, as grass | yes |
+
+Approximate land is for drawing only. `simulationTerritory` throws for it, so approximate land is never simulated.
+
+**Safety bounds.** Reconstruction is bounded before any tile is allocated, with the existing technical limits (`MAX_TERRITORY_DIMENSION` 256 per axis, `MAX_COORDINATE` 2^30). A building coordinate is any safe integer in a stored record, so an estimate whose covering rectangle (including the origin) is wider or taller than 256, or that has a coordinate beyond ±2^30, is `unavailable`: no ownership is invented. Stored land is read as recorded, with no rule newer than the record applied, and is `unavailable` only when it exceeds 256×256 tiles or spans more than 256 in either axis. Reading never changes a record, so content ids are unchanged. The Explorer then states "Territory unavailable" (`data-territory="unavailable"`), draws no land, and still lists the buildings. When the captured cells themselves span more than 256 tiles the layout is not drawn at all (`data-city-svg="unavailable"`). Land tiles outside the drawn frame are no longer rendered. `readAvailableTerritory` is the throwing variant for callers that cannot continue without land. The Explorer's `legacyGridOf` source is the stored document, and a document that current validation rejects counts as unavailable, so such a record is shown as approximate.
+
+### Recording without a battle
+
+`BattleRecorder.recordCity({ capture, player })` writes one city snapshot (content, occurrence, balance document) without a battle, for build-phase records such as a procedural run, where no battle exists until E02.5. A failed write returns the capture. Passing it back retries the same ids, timestamp, content and configuration copy. The stored configuration document keeps the territory section, so the config identity, territory and seed identity of a record agree after retries. No battle is recorded and none is fabricated. The commit controller refuses to record a procedural run (`unsupported-mode`) instead of writing a one-sided battle.
+
+### How the three versions relate
+
+| Version | Says | Changes when |
+|---|---|---|
+| Config schema (`CONFIG_SCHEMA_VERSION`, 2) | How to read a configuration document | The document's fields change. Schema 1 documents stay valid |
+| Snapshot schema (`SNAPSHOT_SCHEMA_VERSION`, 2) | How to read a stored city body | The stored city's fields change. Schema 1 records stay readable |
+| `RULES_VERSION` (`prototype-0.3`) | Which simulation rules produced the record | The rules change. `prototype-0.3` adds territory, terrain, the land market and terrain-aware construction. Combat is unchanged, so a legacy battle under 0.3 is the battle 0.2 would fight |
+
+The balance fingerprint (SHA-256 of the stored configuration body) names the exact configuration. The three change independently. Records already stored as `prototype-0.1` or `prototype-0.2` keep those strings, and are never replayed under 0.3 without an explicit decision.
+
+### Explorer
+
+The city panel draws the stored land first (terrain colours per tile; `data-tile`, `data-terrain`, `data-parcel`), then buildings, then output markers. Cells inside the drawn frame that are not owned are hatched and counted (`data-unowned`), negative coordinates are framed correctly, and approximate land is drawn dashed, translucent and labelled (`data-approximate`, `data-territory="approximate"`). There is no market UI.
 
 ## Occurrences and battles
 

@@ -1,6 +1,6 @@
 # Configuration injection — E01.2b
 
-Status: the simulation and the current game read an explicit `SimRules` value. The shipped table is unchanged. `RULES_VERSION` stays `prototype-0.2`. Evidence tags: **[read]** code inspection, **[run]** executed in this slice. The before/after benchmark is in this file. It is not in [BENCHMARK](BENCHMARK.md); that file stays the pre-injection baseline.
+Status: the simulation and the current game read an explicit `SimRules` value. The shipped table is unchanged. `RULES_VERSION` stayed `prototype-0.2` for this slice; E02.I moved it to `prototype-0.3` (see [SNAPSHOTS](SNAPSHOTS.md#schema-2-and-versions)). Evidence tags: **[read]** code inspection, **[run]** executed in this slice. The before/after benchmark is in this file. It is not in [BENCHMARK](BENCHMARK.md); that file stays the pre-injection baseline.
 
 Parent: [CONFIG](CONFIG.md). Snapshot seed field: [SNAPSHOTS](SNAPSHOTS.md).
 

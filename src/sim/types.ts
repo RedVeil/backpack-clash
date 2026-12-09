@@ -1,4 +1,6 @@
 import type { BuildingKind, Facing, ShopKind, UnitKind } from '../balance'
+import type { MarketState } from '../market/types'
+import type { Territory } from '../territory/types'
 import type { SimRules } from './rules'
 
 /** What a unit is trying to do on this frame. */
@@ -24,6 +26,22 @@ export type City = {
   gold: number
   buildings: PlacedBuilding[]
   nextId: number
+  /**
+   * The land this city stands on. Parcels are the only record of owned tiles;
+   * lookups are derived from them. Legacy cities own one committed square.
+   * Treated as immutable: every edit makes a new `Territory`.
+   */
+  territory: Territory
+}
+
+/**
+ * Land market of a run. Empty and never changed in legacy mode.
+ * `refreshedRound` is the round whose build phase produced the current offers,
+ * so opening that phase twice does not refresh twice.
+ */
+export type LandMarket = {
+  state: MarketState
+  refreshedRound: number | null
 }
 
 export type ShopState = {
@@ -67,6 +85,8 @@ export type RunState = {
   /** Distinguishes runs that share a seed. The scene passes its run id. */
   runKey: string
   phase: GameplayPhase
+  /** Land offers. Randomness is derived from `seed` and the refresh count; no stream state is stored. */
+  market: LandMarket
   /** Set by `commitCity`. Cleared when the next build phase opens. */
   commitment: BattleCommitment | null
 }

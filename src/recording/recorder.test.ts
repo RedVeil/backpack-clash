@@ -19,6 +19,7 @@ import { DEFAULT_RUN_SEED, battleSeed } from '../sim/rng'
 import { BattleRecorder, type BattleAttempt } from './recorder'
 import { scriptedRivalForWins } from './scriptedRival'
 import { APP_VERSION } from './version'
+import { legacySquareTerritory } from '../territory/legacy'
 
 function testClock(): Clock {
   let next = 0
@@ -57,6 +58,7 @@ function orderedCity(): City {
   const base = createRun().city
   const keep = base.buildings[0]!
   return {
+    territory: legacySquareTerritory(30),
     gold: base.gold,
     nextId: 6,
     buildings: [

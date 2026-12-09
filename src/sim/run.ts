@@ -1,11 +1,13 @@
 import { balance } from '../balance'
 import type { GameConfig } from '../config/types'
+import { legacySquareTerritory } from '../territory/legacy'
 import { cellsFor, boundsOf, lockAllBuildings } from './placement'
+import { RunCreationError, emptyLandMarket, placeHeadquarters, refreshLandMarket, startingTerritory } from './land'
 import { requireBuilding } from './catalog'
 import { catalogueShop } from './shop'
 import { DEFAULT_RUN_SEED, formatSeed, parseSeedState } from './rng'
 import { prepareRules, type SimRules } from './rules'
-import type { FightResult, RunState } from './types'
+import type { FightResult, PlacedBuilding, RunState } from './types'
 
 export type CreateRunOptions = {
   /**
@@ -24,27 +26,13 @@ export function createRun(options?: CreateRunOptions): RunState {
   const seed = formatSeed(parseSeedState(options?.seed ?? DEFAULT_RUN_SEED))
   const runKey = options?.runKey ?? seed
   if (!isRunKey(runKey)) throw new Error('Run key must be a non-empty string without control characters.')
-  const cells = cellsFor('keep', rules.keepOriginX, rules.keepOriginY, 0, rules)
-  const box = boundsOf(cells)
-  return {
+  const { territory, keep } = startingLand(rules, seed)
+  const run: RunState = {
     city: {
       gold: rules.startGold,
       nextId: 2,
-      buildings: [
-        {
-          id: 'keep-1',
-          kind: 'keep',
-          x: box.x,
-          y: box.y,
-          w: box.w,
-          h: box.h,
-          rot: 0,
-          facing: 0,
-          cells,
-          scarred: false,
-          locked: true,
-        },
-      ],
+      buildings: [keep],
+      territory,
     },
     wins: 0,
     losses: 0,
@@ -56,17 +44,45 @@ export function createRun(options?: CreateRunOptions): RunState {
     seed,
     runKey,
     phase: 'build',
+    market: emptyLandMarket(),
     commitment: null,
   }
+  return { ...run, market: refreshLandMarket(run) }
 }
 
-/** Lock city buildings and open the build phase. Rules and seed stay on the run. */
+/**
+ * Legacy: the square from the stored grid, all owned, with the headquarters at the
+ * configured origin. Procedural: land from the seed's own stream, headquarters
+ * placed on it by `placeHeadquarters`. Failures are `RunCreationError`s.
+ */
+function startingLand(rules: SimRules, seed: string): Pick<RunState['city'], 'territory'> & { keep: PlacedBuilding } {
+  if (rules.territory.mode === 'legacy') {
+    const cells = cellsFor('keep', rules.keepOriginX, rules.keepOriginY, 0, rules)
+    const box = boundsOf(cells)
+    return {
+      territory: legacySquareTerritory(rules.config.grid),
+      keep: { id: 'keep-1', kind: 'keep', x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, facing: 0, cells, scarred: false, locked: true },
+    }
+  }
+  const territory = startingTerritory(seed, rules)
+  const keep = placeHeadquarters(territory, rules)
+  if (!keep) throw new RunCreationError('headquarters', 'The generated territory has no place where the headquarters fits.')
+  return { territory, keep }
+}
+
+/**
+ * Lock city buildings and open the build phase. Rules and seed stay on the run.
+ * With the `each-build-phase` market policy the land offers are replaced once for
+ * the round; opening the same round again keeps them.
+ */
 export function beginBuildPhase(run: RunState): RunState {
+  const refresh = run.rules.territory.procedural?.refresh === 'each-build-phase' && run.market.refreshedRound !== run.round
   return {
     ...run,
     city: lockAllBuildings(run.city),
     shop: catalogueShop(run.rules),
     phase: 'build',
+    market: refresh ? refreshLandMarket(run) : run.market,
     commitment: null,
   }
 }

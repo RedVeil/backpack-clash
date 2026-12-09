@@ -12,13 +12,14 @@ import { createRun, settleFight } from './run'
 import type { City, FightResult, PlacedBuilding } from './types'
 import { upgradeBuilding } from './upgrade'
 import { ENEMY_CITY_ORIGIN, mirrorCityX, worldBuilding } from './world'
+import { legacySquareTerritory } from '../territory/legacy'
 
 function keep(id = 'keep-1'): PlacedBuilding {
   return makeBuilding('keep', id, balance.keepOrigin.x, balance.keepOrigin.y)
 }
 
 function city(buildings: PlacedBuilding[], gold = 100): City {
-  return { gold, buildings, nextId: 500 }
+  return { gold, buildings, nextId: 500, territory: legacySquareTerritory(30) }
 }
 
 function barracksBatchRules(count: number): SimRules {

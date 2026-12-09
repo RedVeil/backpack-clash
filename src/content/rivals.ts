@@ -1,5 +1,7 @@
 import type { BuildingKind, ShopKind } from '../balance'
 import { isMilitaryKind, requireBuilding } from '../sim/catalog'
+import { legacySquareTerritory } from '../territory/legacy'
+import { assertBattleSupported } from '../sim/battleMode'
 import { facingIssue, outputCell } from '../sim/facing'
 import { cellsFor, cellsOverlap, footprint, inBoundsCells, makeBuilding, rectsOverlap } from '../sim/placement'
 import { RIVAL_FIGHT_GOLD_FLOOR, RIVAL_FIGHT_GOLD_FRACTION, shippedRules, type SimRules } from '../sim/rules'
@@ -186,6 +188,7 @@ const AUTHORED = {
 
 export function rivalForWins(wins: number, rules?: SimRules): City {
   const active = rules ?? shippedRules()
+  assertBattleSupported(active)
   const index = Math.min(RIVAL_COUNT - 1, Math.max(0, Math.floor(wins)))
   const layout = layouts[index]!
   const budget = rivalBudget(index, active)
@@ -247,7 +250,7 @@ function buildAuthored(layout: Layout, budget: number, rules: SimRules): City {
 
   // Fight gold is not a schema field. The floor and fraction stay code constants.
   const gold = Math.max(RIVAL_FIGHT_GOLD_FLOOR, Math.floor(budget * RIVAL_FIGHT_GOLD_FRACTION))
-  return { gold, nextId, buildings }
+  return { gold, nextId, buildings, territory: legacySquareTerritory(rules.config.grid) }
 }
 
 function buildLegal(layout: Layout, budget: number, rules: SimRules): City {
@@ -293,7 +296,7 @@ function buildLegal(layout: Layout, budget: number, rules: SimRules): City {
   }
 
   const gold = Math.max(RIVAL_FIGHT_GOLD_FLOOR, Math.floor(budget * RIVAL_FIGHT_GOLD_FRACTION))
-  return { gold, nextId, buildings }
+  return { gold, nextId, buildings, territory: legacySquareTerritory(rules.config.grid) }
 }
 
 function exact(
@@ -345,7 +348,7 @@ function legalAt(
   if (coversOutput(buildings, cells, rules)) return false
   if (!isMilitaryKind(rules, kind)) return true
   const building = makeBuilding(kind, 'probe', x, y, rot, { facing }, rules)
-  return facingIssue({ gold: 0, nextId: 1, buildings: [...buildings] }, building, facing, rules) === null
+  return facingIssue({ gold: 0, nextId: 1, buildings: [...buildings], territory: legacySquareTerritory(rules.config.grid) }, building, facing, rules) === null
 }
 
 function coversOutput(buildings: readonly PlacedBuilding[], cells: readonly Cell[], rules: SimRules): boolean {

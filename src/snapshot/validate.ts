@@ -1,15 +1,20 @@
 import type { City, FightEnd, FightOutcome, FightResult } from '../sim/types'
+import { MAX_COORDINATE, MAX_TERRITORY_DIMENSION } from '../territory/types'
+import type { Territory } from '../territory/types'
 import { isPlainObject } from './canonical'
 import { SnapshotValidationError } from './errors'
 import type {
   BattleRecord,
   BuildingSnapshot,
   CitySnapshotContent,
+  ParcelSnapshot,
   SnapshotCell,
   SnapshotOccurrence,
   SnapshotOrigin,
+  TerritorySnapshot,
 } from './types'
-import { SNAPSHOT_SCHEMA_VERSION } from './version'
+import { encodeRuns, terrainOfLetter } from './runs'
+import { isReadableSnapshotSchema, LEGACY_SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_SCHEMA_VERSION } from './version'
 
 const SHA256_HEX = /^[0-9a-f]{64}$/
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._+:@-]{0,63}$/
@@ -31,6 +36,12 @@ const CONTENT_KEYS = [
   'schemaVersion',
   'wins',
 ] as const
+
+const CONTENT_KEYS_V2 = [...CONTENT_KEYS, 'territory'].sort()
+const TERRITORY_KEYS = ['parcels', 'startingTileCount'] as const
+const PARCEL_KEYS = ['id', 'rot', 'runs', 'status', 'x', 'y'] as const
+const RUN_KEYS = ['terrain', 'x', 'y'] as const
+const MAX_TERRITORY_TILES = MAX_TERRITORY_DIMENSION * MAX_TERRITORY_DIMENSION
 
 const BUILDING_KEYS = [
   'cells',
@@ -68,17 +79,23 @@ const BATTLE_KEYS = [
   'seed',
 ] as const
 
+/**
+ * Read a city body of schema 1 (historical, no territory) or schema 2. Only the
+ * structure is checked: ids, integers, terrain names and duplicates. Whether the
+ * parcels form a legal territory is `validateSnapshotTerritory`, which costs a
+ * flood fill and is left to readers that simulate or draw.
+ */
 export function parseCityContent(value: unknown): CitySnapshotContent {
   const record = plain(value, 'content')
-  assertExactKeys(record, CONTENT_KEYS, 'content')
-  if (record.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
+  const version = record.schemaVersion
+  if (!isReadableSnapshotSchema(version)) {
     throw new SnapshotValidationError(
-      `content.schemaVersion must be ${SNAPSHOT_SCHEMA_VERSION}. Other versions are archived, not read as current cities.`,
+      `content.schemaVersion must be ${LEGACY_SNAPSHOT_SCHEMA_VERSION} or ${SNAPSHOT_SCHEMA_VERSION}. Other versions are archived, not read as current cities.`,
     )
   }
+  assertExactKeys(record, version === SNAPSHOT_SCHEMA_VERSION ? CONTENT_KEYS_V2 : CONTENT_KEYS, 'content')
   const buildings = parseBuildings(record.buildings)
-  const content: CitySnapshotContent = {
-    schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+  const body = {
     rulesVersion: requireRulesVersion(record.rulesVersion, 'content.rulesVersion'),
     balanceFingerprint: requireSha256(record.balanceFingerprint, 'content.balanceFingerprint'),
     round: requireInteger(record.round, 'content.round', 1),
@@ -88,6 +105,10 @@ export function parseCityContent(value: unknown): CitySnapshotContent {
     nextId: requireInteger(record.nextId, 'content.nextId', 0),
     buildings,
   }
+  const content: CitySnapshotContent =
+    version === SNAPSHOT_SCHEMA_VERSION
+      ? { schemaVersion: SNAPSHOT_SCHEMA_VERSION, ...body, territory: parseTerritory(record.territory) }
+      : { schemaVersion: LEGACY_SNAPSHOT_SCHEMA_VERSION, ...body }
   return freezeDeep(content)
 }
 
@@ -138,6 +159,7 @@ export function parseBattleRecord(value: unknown): BattleRecord {
   return freezeDeep(battle)
 }
 
+/** Capture a city as schema 2. Schema 1 is historical and is never written. */
 export function captureCityContent(input: {
   city: City
   round: number
@@ -155,6 +177,7 @@ export function captureCityContent(input: {
     losses: input.losses,
     gold: input.city.gold,
     nextId: input.city.nextId,
+    territory: captureTerritory(input.city.territory),
     buildings: input.city.buildings.map((building) => ({
       id: building.id,
       kind: building.kind,
@@ -212,6 +235,107 @@ export function battleRecordFromFight(input: {
     loot: fight.loot,
     playerEndGold: fight.playerEndGold,
   })
+}
+
+function captureTerritory(territory: Territory): TerritorySnapshot {
+  return {
+    startingTileCount: territory.startingTileCount,
+    parcels: territory.parcels.map((parcel) => ({
+      id: parcel.id,
+      x: parcel.x,
+      y: parcel.y,
+      rot: parcel.rot,
+      status: parcel.status,
+      runs: encodeParcel(parcel.id, parcel.tiles),
+    })),
+  }
+}
+
+function encodeParcel(id: string, tiles: Territory['parcels'][number]['tiles']) {
+  try {
+    return encodeRuns(tiles)
+  } catch (error) {
+    if (error instanceof RangeError) throw new SnapshotValidationError(`Parcel ${id}: ${error.message}`)
+    throw error
+  }
+}
+
+function parseTerritory(value: unknown): TerritorySnapshot {
+  const record = plain(value, 'content.territory')
+  assertExactKeys(record, TERRITORY_KEYS, 'content.territory')
+  const listed = record.parcels
+  if (!Array.isArray(listed) || listed.length === 0) {
+    throw new SnapshotValidationError('content.territory.parcels must list at least one parcel.')
+  }
+  const seen = new Set<string>()
+  let total = 0
+  const parcels = listed.map((entry: unknown, index: number) => {
+    const parcel = parseParcel(entry, index)
+    if (seen.has(parcel.id)) {
+      throw new SnapshotValidationError(`content.territory.parcels[${index}].id duplicates ${parcel.id}.`)
+    }
+    seen.add(parcel.id)
+    total += parcel.runs.reduce((sum, run) => sum + run.terrain.length, 0)
+    if (total > MAX_TERRITORY_TILES) {
+      throw new SnapshotValidationError(`content.territory has more than ${MAX_TERRITORY_TILES} tiles.`)
+    }
+    return parcel
+  })
+  const startingTileCount = requireInteger(record.startingTileCount, 'content.territory.startingTileCount', 0)
+  if (startingTileCount > total) {
+    throw new SnapshotValidationError('content.territory.startingTileCount exceeds the number of stored tiles.')
+  }
+  return { startingTileCount, parcels }
+}
+
+function parseParcel(value: unknown, index: number): ParcelSnapshot {
+  const path = `content.territory.parcels[${index}]`
+  const record = plain(value, path)
+  assertExactKeys(record, PARCEL_KEYS, path)
+  if (record.status !== 'new' && record.status !== 'committed') {
+    throw new SnapshotValidationError(`${path}.status must be new or committed.`)
+  }
+  const listed = record.runs
+  if (!Array.isArray(listed) || listed.length === 0) {
+    throw new SnapshotValidationError(`${path}.runs must list the parcel's tiles.`)
+  }
+  let previous: { y: number; end: number } | null = null
+  const runs = listed.map((entry: unknown, runIndex: number) => {
+    const runPath = `${path}.runs[${runIndex}]`
+    const run = plain(entry, runPath)
+    assertExactKeys(run, RUN_KEYS, runPath)
+    const x = requireCoordinate(run.x, `${runPath}.x`)
+    const y = requireCoordinate(run.y, `${runPath}.y`)
+    const letters = run.terrain
+    if (typeof letters !== 'string' || letters.length === 0 || letters.length > MAX_TERRITORY_DIMENSION * 4) {
+      throw new SnapshotValidationError(`${runPath}.terrain must be a string of terrain letters.`)
+    }
+    for (const letter of letters) {
+      if (terrainOfLetter(letter) === null) {
+        throw new SnapshotValidationError(`${runPath}.terrain has an unknown terrain letter "${letter}".`)
+      }
+    }
+    const end = x + letters.length
+    if (previous && (y < previous.y || (y === previous.y && x <= previous.end))) {
+      throw new SnapshotValidationError(`${runPath} is out of order, overlaps, or touches the previous run.`)
+    }
+    previous = { y, end }
+    return { x, y, terrain: letters }
+  })
+  return {
+    id: requireRecordId(record.id, `${path}.id`),
+    x: requireCoordinate(record.x, `${path}.x`),
+    y: requireCoordinate(record.y, `${path}.y`),
+    rot: requireQuadrant(record.rot, `${path}.rot`),
+    status: record.status,
+    runs,
+  }
+}
+
+function requireCoordinate(value: unknown, path: string): number {
+  const number = requireInteger(value, path)
+  if (Math.abs(number) > MAX_COORDINATE) throw new SnapshotValidationError(`${path} is out of range.`)
+  return number
 }
 
 function parseBuildings(value: unknown): BuildingSnapshot[] {

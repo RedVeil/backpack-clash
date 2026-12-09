@@ -3,7 +3,7 @@ import { ImportRejectedError, SnapshotConflictError, SnapshotValidationError, ty
 import { contentFingerprint } from '../snapshot/fingerprint'
 import { sha256Hex } from '../snapshot/hash'
 import type { ArchivedRecord, ArchiveReason, BalanceDocument, BattleRecord, CitySnapshotContent, SnapshotOccurrence } from '../snapshot/types'
-import { LIBRARY_FORMAT_VERSION, SNAPSHOT_SCHEMA_VERSION } from '../snapshot/version'
+import { LIBRARY_FORMAT_VERSION, isReadableSnapshotSchema } from '../snapshot/version'
 import { parseBattleRecord, parseCityContent, parseOccurrence, requireTimestamp } from '../snapshot/validate'
 import type { KeySet, RecordView, Wave, WriteBatch } from './batch'
 import { emptyBatch, uniqueIds } from './batch'
@@ -234,7 +234,7 @@ function stageContent(
     issues.push({ code: 'malformed', path: `${path}.content.schemaVersion`, message: 'schemaVersion must be a positive integer.' })
     return
   }
-  if (version !== SNAPSHOT_SCHEMA_VERSION) {
+  if (!isReadableSnapshotSchema(version)) {
     const payload = canonicalPayload(entry, path, issues)
     if (payload === undefined) return
     planned.contentArchives.push(archiveRecord('unsupported-schema', version, payload, storedAt))
