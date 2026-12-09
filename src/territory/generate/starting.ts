@@ -8,6 +8,7 @@ import { rasterize, rectanglePositions } from './grid'
 import { measureTerritory } from './metrics'
 import type { TerritoryMetrics } from './metrics'
 import { feasibleStartingSizes, startingBoxes, startingBuildableNeed, startingIsConstrained, validateStartingParams } from './params'
+import { constructionProblems } from './verify'
 import { assignCounted, buildCountConstraints, compositionViolations, sampleTargetCounts, solveCounts } from './composition'
 import type { CountConstraints } from './composition'
 import { randomInt, shuffle, takeStream } from './random'
@@ -47,7 +48,7 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
   const { buildable } = params
   const constrained = startingIsConstrained(params)
   const sizes = feasibleStartingSizes(params)
-  const pools = new Map(sizes.map((n) => [n, startingBoxes(params, n)]))
+  const pools = new Map<number, Array<[number, number]>>()
   const countConstraints = new Map<number, CountConstraints>()
   let lastReason = 'no attempt ran'
   let made = 0
@@ -59,7 +60,8 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
     const terrainRng = stream.derive('terrain')
 
     const tileCount = params.tileRange ? sizes[randomInt(stream.derive('size'), sizes.length)] : sizes[0]
-    const boxes = pools.get(tileCount) as Array<[number, number]>
+    let boxes = pools.get(tileCount)
+    if (!boxes) pools.set(tileCount, (boxes = startingBoxes(params, tileCount)))
     const pick = randomInt(shapeRng, boxes.length)
     const [w, h] = boxes[pick]
     const carved = carveBox(shapeRng, w, h, w * h - tileCount, params.shape.minThickness)
@@ -122,6 +124,13 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
       continue
     }
 
+    const broken = constructionProblems(tiles, {
+      terrains: buildable.terrains,
+      minTiles: buildable.minTiles,
+      minFraction: buildable.minFraction,
+      rects: [{ width: buildable.minRectWidth, height: buildable.minRectHeight }],
+    })
+    if (broken.length > 0) throw new TerritoryGenerationError('internal-invalid', `Generated territory broke its construction guarantees: ${broken.join('; ')}`)
     const valid = validateTerritory(territory, params.limits)
     if (!valid.ok) throw new TerritoryGenerationError('internal-invalid', `Generated territory failed validation: ${valid.code}: ${valid.message}`)
     return { territory, metrics, attempts: attempt + 1 }

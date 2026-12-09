@@ -5,6 +5,7 @@ import { validateParcel } from '../validate'
 import { rasterize, rectanglePositions } from './grid'
 import { validateParcelParams } from './params'
 import { parcelBuildableNeed, parcelIsConstrained, parcelRectFor } from './parcelConstraints'
+import { constructionProblems } from './verify'
 import { assignCounted, buildCountConstraints, compositionViolations, sampleTargetCounts, solveCounts } from './composition'
 import { sampleShape } from './parcelShapes'
 import { pickWeighted, randomInt, takeStream } from './random'
@@ -115,6 +116,16 @@ function generateConstrainedParcel(root: Rng, params: ParcelParams): ParcelResul
     }
     const tiles = assignCounted(terrainRng, coords, solved.counts, params.terrain.clustering, reserved)
     const broken = compositionViolations(tiles, constraints)
+    if (params.buildable) {
+      broken.push(
+        ...constructionProblems(tiles, {
+          terrains: params.buildable.terrains,
+          minTiles: params.buildable.minTiles ?? 0,
+          minFraction: params.buildable.minFraction,
+          rects: need ? [need] : [],
+        }),
+      )
+    }
     const parcel: Parcel = { id: params.id, tiles, x: 0, y: 0, rot: 0, status: 'new' }
     const valid = validateParcel(parcel, { maxWidth: params.maxWidth, maxHeight: params.maxHeight })
     if (broken.length > 0 || !valid.ok || n < params.minTiles || n > params.maxTiles) {

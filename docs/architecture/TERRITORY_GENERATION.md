@@ -167,6 +167,12 @@ Rejection is bounded and structural. Terrain composition never rejects: counts a
 
 Same sources as before: one `nextUint32()` per call, `attempt:<n>` streams with independent `shape` and `terrain` streams; the starting size comes from a separate `size` stream so it never shifts the shape or terrain draws. A one-value range generates the same territory as the equivalent `tileCount` [run].
 
+### Review hardening
+
+- **Duplicate buildable kinds.** `buildable.terrains` (starting and parcel) must list each kind at most once; a repeat is `invalid-params`. The count constraints also deduplicate indices, so a repeated kind could never be counted twice [run: regression tests].
+- **Bounded range cost.** `tileRange` may span at most `MAX_TILE_RANGE_SPAN` (512) sizes, otherwise `invalid-params` before any scan. Feasibility stops at the first admissible bounding box per size instead of listing them all, and the box pools used for generation are built lazily, only for sizes actually drawn. Worst-case validation is about 512 x (maxWidth x maxHeight) steps. Ordinary configurations draw identically [run: fingerprints unchanged].
+- **Independent post-generation check.** `verify.ts` recounts buildable tiles, the buildable fraction and the required contiguous rectangle(s) directly from the final tiles, sharing nothing with the solver. A failure is `internal-invalid`. It runs for every starting territory and for parcels with a `buildable` block.
+
 ### Provisional example
 
 `provisional.ts` holds `PROVISIONAL_CONSTRAINED_STARTING` (10x10 limits, 48-64 tiles, 4x4 block, grass 45-80%, forest 5-25%, rock/water/mineral at most 10%, fertile at most 20%, rock+water at most 15%, buildable at least 65%) and `PROVISIONAL_CONSTRAINED_PARCEL` (3-16 tiles within 8x8, grass 40-85%, forest at most 30%, rock/water at most 15%, fertile at most 40%, mineral at most 25%, rock+water at most 20%, buildable at least 60%, rectangle tiers 1x3 from 3 tiles, 2x2 from 8, 3x2 from 12). Test-only; not balance values.

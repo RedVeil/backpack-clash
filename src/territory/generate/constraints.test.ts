@@ -8,12 +8,15 @@ import {
   TerritoryGenerationError,
   generateParcelDetailed,
   generateStartingTerritoryDetailed,
+  buildCountConstraints,
   maxCount,
+  solveCounts,
   minCount,
   validateParcelParams,
   validateStartingParams,
 } from './index'
 import type { CompositionConstraints, GenerationErrorCode, ParcelParams, StartingTerritoryParams } from './index'
+import { constructionProblems } from './verify'
 import { PROVISIONAL_BUILDABLE, PROVISIONAL_CONSTRAINED_PARCEL, PROVISIONAL_CONSTRAINED_STARTING } from './provisional'
 
 const seed = (n: number) => `mulberry32-1:${n}`
@@ -574,5 +577,69 @@ describe('statistics', () => {
   it('writes the run statistics when GENERATION_CONSTRAINTS_OUT is set', () => {
     expect(stats.length).toBeGreaterThan(0)
     if (process.env.GENERATION_CONSTRAINTS_OUT) writeFileSync(process.env.GENERATION_CONSTRAINTS_OUT, stats.join('\n') + '\n')
+  })
+})
+
+describe('duplicate buildable terrain kinds', () => {
+  it('are rejected for starting territories and parcels', () => {
+    for (const terrains of [['grass', 'grass'], ['grass', 'fertile', 'grass']] as TerrainKind[][]) {
+      const s = clone(PROVISIONAL_CONSTRAINED_STARTING)
+      s.buildable.terrains = terrains
+      expect(validateStartingParams(s)).toMatchObject({ ok: false, code: 'invalid-params' })
+      expectCode(() => generateStartingTerritoryDetailed(createRng(seed(1)), s), 'invalid-params')
+      const p = clone(PROVISIONAL_CONSTRAINED_PARCEL)
+      p.buildable = { terrains, minFraction: 0.6 }
+      expect(validateParcelParams(p)).toMatchObject({ ok: false, code: 'invalid-params' })
+      expectCode(() => generateParcelDetailed(createRng(seed(1)), p), 'invalid-params')
+    }
+  })
+
+  it('cannot double-count buildable tiles in the solver even if one reaches it', () => {
+    const terrain = { weights: { grass: 1, forest: 1 }, clustering: 0, composition: { min: { forest: 0.5 } } }
+    // Only 50% of 10 tiles can be grass. A doubled grass index would claim 100% buildable.
+    const doubled = buildCountConstraints(10, terrain, { terrains: ['grass', 'grass'], minTiles: 0, minFraction: 0.8 })
+    expect(solveCounts(doubled, [5, 5, 0, 0, 0, 0])).toMatchObject({ ok: false, proven: true })
+    const single = buildCountConstraints(10, terrain, { terrains: ['grass'], minTiles: 0, minFraction: 0.8 })
+    expect(solveCounts(single, [5, 5, 0, 0, 0, 0])).toMatchObject({ ok: false, proven: true })
+  })
+})
+
+describe('post-generation construction assertions', () => {
+  const tile = (x: number, y: number, terrain: TerrainKind): ParcelTile => ({ x, y, terrain })
+  const row = (kinds: TerrainKind[]) => kinds.map((k, x) => tile(x, 0, k))
+
+  it('count tiles, fractions and rectangles from the tiles alone', () => {
+    const spec = { terrains: ['grass'] as TerrainKind[], minTiles: 3, minFraction: 0.75, rects: [{ width: 1, height: 3 }] }
+    expect(constructionProblems(row(['grass', 'grass', 'grass', 'grass']), spec)).toEqual([])
+    expect(constructionProblems(row(['grass', 'grass', 'forest', 'grass']), spec).join()).toMatch(/rectangle/)
+    expect(constructionProblems(row(['grass', 'grass', 'forest', 'grass']), { ...spec, minFraction: 0.8, rects: [] }).join()).toMatch(/fraction/)
+    expect(constructionProblems(row(['grass', 'grass']), { ...spec, minFraction: undefined, rects: [] }).join()).toMatch(/need 3/)
+    // A duplicated kind in the spec does not inflate the count.
+    expect(constructionProblems(row(['grass', 'forest', 'forest', 'forest']), { ...spec, terrains: ['grass', 'grass'], minTiles: 2, minFraction: 0.5, rects: [] })).toHaveLength(2)
+  })
+})
+
+describe('bounded cost of broad tile ranges', () => {
+  it('rejects ranges wider than the documented bound before any scan', () => {
+    const p = clone(PROVISIONAL_CONSTRAINED_STARTING)
+    p.limits = { maxWidth: 256, maxHeight: 256 }
+    p.tileRange = { min: 1, max: 100_000 }
+    const [r, ms] = timeIt(() => validateStartingParams(p))
+    expect(r).toMatchObject({ ok: false, code: 'invalid-params' })
+    expect(ms).toBeLessThan(50)
+  })
+
+  it('validates and generates the widest allowed range on large limits in practical time', () => {
+    const p = clone(PROVISIONAL_CONSTRAINED_STARTING)
+    p.limits = { maxWidth: 64, maxHeight: 64 }
+    p.tileRange = { min: 600, max: 1111 }
+    p.shape = { minFillRatio: 0.7, maxFillRatio: 0.95, maxAspectRatio: 1.6, minThickness: 5 }
+    const [r, ms] = timeIt(() => validateStartingParams(p))
+    expect(r).toEqual({ ok: true })
+    const [t, gen] = timeIt(() => generateStartingTerritoryDetailed(createRng(seed(1)), p))
+    expect(t.territory.startingTileCount).toBeGreaterThanOrEqual(600)
+    expect(t.territory.startingTileCount).toBeLessThanOrEqual(1111)
+    expect(ms + gen).toBeLessThan(2000)
+    stats.push(`512-size range on 64x64 limits: validate ${ms.toFixed(1)} ms, generate ${gen.toFixed(1)} ms`)
   })
 })

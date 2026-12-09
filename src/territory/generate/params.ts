@@ -16,6 +16,8 @@ import type {
 } from './types'
 
 const MAX_ATTEMPT_BOUND = 10_000
+/** Widest `tileRange`, in sizes. Each size costs a scan of the limits' box area, so the bound keeps validation near 512 x (maxWidth x maxHeight) steps. */
+export const MAX_TILE_RANGE_SPAN = 512
 
 function fail(code: GenerationErrorCode, message: string): GenerationCheck {
   return { ok: false, code, message }
@@ -27,7 +29,7 @@ const isInt = (n: unknown, min: number, max = Number.MAX_SAFE_INTEGER): n is num
 const isFraction = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1
 
 /** Bounding boxes `[width, height]` a starting territory may be carved from, ordered by width then height. */
-export function startingBoxes(params: StartingTerritoryParams, count?: number): Array<[number, number]> {
+export function startingBoxes(params: StartingTerritoryParams, count?: number, limit = Infinity): Array<[number, number]> {
   const { limits, shape, buildable } = params
   const n = count ?? (params.tileCount as number)
   const rw = buildable.minRectWidth
@@ -41,6 +43,7 @@ export function startingBoxes(params: StartingTerritoryParams, count?: number): 
       if (Math.max(w, h) > shape.maxAspectRatio * Math.min(w, h)) continue
       if (!((w >= rw && h >= rh) || (w >= rh && h >= rw))) continue
       boxes.push([w, h])
+      if (boxes.length >= limit) return boxes
     }
   }
   return boxes
@@ -57,6 +60,9 @@ export function validateStartingParams(params: StartingTerritoryParams): Generat
     if (params.tileCount !== undefined) return fail('invalid-params', 'Give tileCount or tileRange, not both.')
     if (!range || typeof range !== 'object' || !isInt(range.min, 1) || !isInt(range.max, 1, MAX_TERRITORY_DIMENSION ** 2) || range.min > range.max) {
       return fail('invalid-params', 'tileRange needs integers min and max of at least 1 with min at most max.')
+    }
+    if (range.max - range.min + 1 > MAX_TILE_RANGE_SPAN) {
+      return fail('invalid-params', `tileRange spans ${range.max - range.min + 1} sizes; at most ${MAX_TILE_RANGE_SPAN} are allowed.`)
     }
     if (range.min > maxWidth * maxHeight) {
       return fail('unsatisfiable', `tileRange ${range.min}..${range.max} lies above the ${maxWidth}x${maxHeight} limits (${maxWidth * maxHeight} tiles).`)
@@ -92,9 +98,10 @@ export function validateStartingParams(params: StartingTerritoryParams): Generat
   if (
     !Array.isArray(buildable.terrains) ||
     buildable.terrains.length === 0 ||
-    buildable.terrains.some((t: TerrainKind) => !TERRAIN_KINDS.includes(t))
+    buildable.terrains.some((t: TerrainKind) => !TERRAIN_KINDS.includes(t)) ||
+    new Set(buildable.terrains).size !== buildable.terrains.length
   ) {
-    return fail('invalid-params', 'buildable.terrains must list at least one known terrain kind.')
+    return fail('invalid-params', 'buildable.terrains must list at least one known terrain kind, each at most once.')
   }
   if (!isInt(buildable.minTiles, 0)) return fail('invalid-params', 'buildable.minTiles must be an integer of at least 0.')
   if (!isInt(buildable.minRectWidth, 1) || !isInt(buildable.minRectHeight, 1)) {
@@ -160,7 +167,7 @@ export function startingSizeIssue(params: StartingTerritoryParams, n: number): s
   }
   if (buildable.minTiles > n) return `buildable.minTiles ${buildable.minTiles} exceeds ${params.tileRange ? `the ${n}-tile territory` : `tileCount ${n}`}.`
   if (rw * rh > n) return `A ${rw}x${rh} buildable rectangle needs more than ${params.tileRange ? `the ${n}-tile territory` : `tileCount ${n}`} tiles.`
-  if (startingBoxes(params, n).length === 0) {
+  if (startingBoxes(params, n, 1).length === 0) {
     return `No bounding box within ${limits.maxWidth}x${limits.maxHeight} fits ${n} tiles with fill ratio ${shape.minFillRatio}..${shape.maxFillRatio}, aspect ratio at most ${shape.maxAspectRatio}, thickness at least ${shape.minThickness} and room for a ${rw}x${rh} buildable rectangle.`
   }
   if (startingIsConstrained(params)) {
@@ -279,8 +286,8 @@ function parcelConstraintIssue(params: ParcelParams): { code: GenerationErrorCod
   const b = params.buildable
   if (b !== undefined) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) return invalid('buildable must be an object.')
-    if (!Array.isArray(b.terrains) || b.terrains.length === 0 || b.terrains.some((t: TerrainKind) => !TERRAIN_KINDS.includes(t))) {
-      return invalid('buildable.terrains must list at least one known terrain kind.')
+    if (!Array.isArray(b.terrains) || b.terrains.length === 0 || b.terrains.some((t: TerrainKind) => !TERRAIN_KINDS.includes(t)) || new Set(b.terrains).size !== b.terrains.length) {
+      return invalid('buildable.terrains must list at least one known terrain kind, each at most once.')
     }
     if (b.minTiles !== undefined && !isInt(b.minTiles, 0)) return invalid('buildable.minTiles must be an integer of at least 0.')
     if (b.minFraction !== undefined && !isFraction(b.minFraction)) return invalid('buildable.minFraction must be a number from 0 to 1.')

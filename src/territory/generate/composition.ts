@@ -47,7 +47,7 @@ export function buildCountConstraints(total: number, terrain: TerrainParams, bui
   })
   for (const g of c?.groups ?? []) {
     groups.push({
-      idx: g.kinds.map((k) => TERRAIN_KINDS.indexOf(k)),
+      idx: [...new Set(g.kinds.map((k) => TERRAIN_KINDS.indexOf(k)))],
       lo: g.min === undefined ? 0 : minCount(g.min, total),
       hi: g.max === undefined ? total : maxCount(g.max, total),
       label: g.kinds.join('+'),
@@ -55,7 +55,7 @@ export function buildCountConstraints(total: number, terrain: TerrainParams, bui
   }
   if (buildable) {
     const need = Math.max(buildable.minTiles, buildable.minFraction === undefined ? 0 : minCount(buildable.minFraction, total))
-    groups.push({ idx: buildable.terrains.map((k) => TERRAIN_KINDS.indexOf(k)), lo: need, hi: total, label: 'buildable' })
+    groups.push({ idx: [...new Set(buildable.terrains.map((k) => TERRAIN_KINDS.indexOf(k)))], lo: need, hi: total, label: 'buildable' })
   }
   return { lo, hi, groups, total }
 }
