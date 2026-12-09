@@ -6,6 +6,11 @@
  * by y, then by x.
  */
 
+/** Largest absolute coordinate accepted, input or derived. Keeps every sum in the safe-integer range. */
+export const MAX_COORDINATE = 2 ** 30
+/** Largest configurable maximum width or height. Bounds flood fills and enumeration. */
+export const MAX_TERRITORY_DIMENSION = 256
+
 export const TERRAIN_KINDS = ['grass', 'forest', 'rock', 'water', 'fertile', 'mineral'] as const
 export type TerrainKind = (typeof TERRAIN_KINDS)[number]
 
@@ -52,6 +57,8 @@ export type TerritoryRejectionCode =
   | 'invalid-terrain'
   | 'invalid-parcel'
   | 'invalid-limits'
+  | 'parcel-disconnected'
+  | 'tile-limit'
   | 'invalid-starting-size'
   | 'empty-parcel'
   | 'duplicate-tile'

@@ -285,7 +285,7 @@ describe('repositioning and committing', () => {
 
   it('rejects an illegal reposition and leaves the territory as it was', () => {
     const before = JSON.stringify(t)
-    expect(repositionParcel(t, 'p', { x: 12, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'disconnected' })
+    expect(repositionParcel(t, 'p', { x: 10, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'disconnected' })
     expect(repositionParcel(t, 'p', { x: 5, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'overlap' })
     expect(repositionParcel(t, 'p', { x: 0.5, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'invalid-coordinate' })
     expect(repositionParcel(t, 'zz', { x: 7, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'unknown-parcel' })
@@ -435,7 +435,10 @@ describe('exhaustive small grids', () => {
       }
       const whole = validateTerritory(territory(mk('a', set)), { maxWidth: N, maxHeight: N }).ok
       const split = validateTerritory(territory(mk('a', set.slice(0, half)), mk('b', set.slice(half))), { maxWidth: N, maxHeight: N }).ok
-      expect(split).toBe(whole)
+      const a = set.slice(0, half)
+      const b = set.slice(half)
+      const partsConnected = isOrthogonallyConnected(a) && isOrthogonallyConnected(b)
+      expect(split).toBe(partsConnected ? whole : false)
     }
   })
 
@@ -470,5 +473,128 @@ describe('exhaustive small grids', () => {
         expect([...got].sort()).toEqual([...expected].sort())
       }
     }
+  })
+})
+
+describe('parcel connectivity', () => {
+  const fillsGap = (): { base: Territory; split: Parcel } => ({
+    base: territory(parcel('hq', ['#'], 1, 0)),
+    split: { id: 'split', tiles: [{ x: 0, y: 0, terrain: 'grass' }, { x: 2, y: 0, terrain: 'grass' }], x: 0, y: 0, rot: 0, status: 'new' },
+  })
+
+  it('rejects a disconnected parcel even when the combined territory is connected and convex', () => {
+    const { base, split } = fillsGap()
+    const combined = territory(parcel('hq', ['#'], 1, 0), { ...split, status: 'committed' })
+    expect(validateTerritory({ ...combined, startingTileCount: 1 }, LIMITS)).toMatchObject({ ok: false, code: 'parcel-disconnected' })
+    const ownedAll = ownedTiles(combined)
+    expect(isOrthogonallyConnected(ownedAll) && isOrthogonallyConvex(ownedAll)).toBe(true)
+    const before = JSON.stringify(base)
+    expect(attachParcel(base, split, LIMITS)).toMatchObject({ ok: false, code: 'parcel-disconnected' })
+    expect(JSON.stringify(base)).toBe(before)
+  })
+
+  it('rejects a diagonal-only parcel, at every rotation', () => {
+    for (const rot of [0, 1, 2, 3] as const) {
+      const diag: Parcel = { id: 'd', tiles: [{ x: 0, y: 0, terrain: 'grass' }, { x: 1, y: 1, terrain: 'grass' }], x: 0, y: 0, rot, status: 'new' }
+      expect(validateParcel(diag)).toMatchObject({ ok: false, code: 'parcel-disconnected' })
+    }
+  })
+
+  it('rejects it on reposition and enumeration finds no placement', () => {
+    const { base, split } = fillsGap()
+    expect(enumeratePlacements(base, split.tiles, LIMITS)).toEqual([])
+    const bad = { ...territory(parcel('hq', ['#'], 1, 0)), parcels: [parcel('hq', ['#'], 1, 0), { ...split, status: 'new' as const }] }
+    expect(repositionParcel(bad, 'split', { x: 0, y: 0, rot: 0 }, LIMITS)).toMatchObject({ code: 'parcel-disconnected' })
+  })
+
+  it('accepts connected parcels of irregular shape', () => {
+    expect(validateParcel(parcel('l', ['#.', '#.', '##']))).toEqual({ ok: true })
+    expect(validateParcel(parcel('hole', ['###', '#.#', '###']))).toEqual({ ok: true })
+  })
+})
+
+describe('hardened bounds', () => {
+  const MAX = 2 ** 30
+  const farApart: Parcel = {
+    id: 'far',
+    tiles: [{ x: 0, y: 0, terrain: 'grass' }, { x: MAX, y: 0, terrain: 'grass' }],
+    x: 0,
+    y: 0,
+    rot: 0,
+    status: 'new',
+  }
+
+  it('checks parcel size before connectivity, holes or placement', () => {
+    expect(validateParcel(farApart, LIMITS)).toMatchObject({ ok: false, code: 'max-width' })
+    expect(validateParcel({ ...farApart, rot: 1 }, LIMITS)).toMatchObject({ ok: false, code: 'max-height' })
+    expect(attachParcel(territory(parcel('hq', ['#'])), farApart, LIMITS)).toMatchObject({ code: 'max-width' })
+    expect(enumeratePlacements(territory(parcel('hq', ['#'])), farApart.tiles, LIMITS)).toEqual([])
+  })
+
+  it('checks territory bounds before connectivity', () => {
+    const t = territory(parcel('a', ['#']), parcel('b', ['#'], 100, 0))
+    expect(codeOf(t)).toBe('max-width')
+    expect(codeOf(t, { maxWidth: 101, maxHeight: 1 })).toBe('disconnected')
+    expect(codeOf(territory(parcel('a', ['#']), parcel('b', ['#'], 0, 100)))).toBe('max-height')
+  })
+
+  it('accepts parcel dimensions exactly at the limit and rejects one beyond, on each rotation', () => {
+    const bar = parcel('bar', ['####'])
+    expect(validateParcel(bar, { maxWidth: 4, maxHeight: 1 })).toEqual({ ok: true })
+    expect(validateParcel(bar, { maxWidth: 3, maxHeight: 1 })).toMatchObject({ code: 'max-width' })
+    expect(validateParcel({ ...bar, rot: 1 }, { maxWidth: 1, maxHeight: 4 })).toEqual({ ok: true })
+    expect(validateParcel({ ...bar, rot: 1 }, { maxWidth: 1, maxHeight: 3 })).toMatchObject({ code: 'max-height' })
+  })
+
+  it('bounds the limits themselves', () => {
+    const t = territory(parcel('a', ['#']))
+    expect(validateTerritory(t, { maxWidth: 256, maxHeight: 256 })).toEqual({ ok: true })
+    for (const bad of [257, 2 ** 31, Number.MAX_SAFE_INTEGER, Infinity]) {
+      expect(validateTerritory(t, { maxWidth: bad, maxHeight: 4 })).toMatchObject({ code: 'invalid-limits' })
+      expect(enumeratePlacements(t, tiles(['#']), { maxWidth: 4, maxHeight: bad })).toEqual([])
+    }
+  })
+
+  it('accepts coordinates at the cap and rejects one beyond', () => {
+    expect(validateParcel({ ...parcel('a', ['#']), x: MAX, y: -MAX })).toEqual({ ok: true })
+    expect(validateParcel({ ...parcel('a', ['#']), x: MAX + 1 })).toMatchObject({ code: 'invalid-coordinate' })
+    expect(validateParcel({ ...parcel('a', ['#']), y: -MAX - 1 })).toMatchObject({ code: 'invalid-coordinate' })
+    const tile = { ...parcel('a', ['#']), tiles: [{ x: MAX + 1, y: 0, terrain: 'grass' as const }] }
+    expect(validateParcel(tile)).toMatchObject({ code: 'invalid-coordinate' })
+  })
+
+  it('rejects derived coordinates that leave the safe range after translation', () => {
+    const edge: Parcel = { ...parcel('edge', ['##']), x: MAX, y: 0 }
+    expect(codeOf(territory(edge))).toBe('invalid-coordinate')
+    expect(codeOf(territory({ ...edge, x: MAX - 1 }))).toBe('ok')
+    expect(codeOf(territory({ ...edge, x: -MAX }))).toBe('ok')
+    expect(codeOf(territory({ ...parcel('edge', ['#', '#']), y: MAX }))).toBe('invalid-coordinate')
+  })
+
+  it('rejects a hostile tile list by count before reading it', () => {
+    const many: ParcelTile[] = []
+    for (let i = 0; i < 256 * 256 + 1; i++) many.push({ x: i % 257, y: Math.floor(i / 257), terrain: 'grass' })
+    expect(validateParcel({ id: 'm', tiles: many, x: 0, y: 0, rot: 0, status: 'new' })).toMatchObject({ code: 'tile-limit' })
+    expect(enumeratePlacements(territory(parcel('hq', ['#'])), many, { maxWidth: 256, maxHeight: 256 })).toEqual([])
+  })
+
+  it('stops a territory whose parcel tiles total more than the hard cap', () => {
+    const row = (id: string, y: number): Parcel => ({
+      id,
+      tiles: Array.from({ length: 256 }, (_, x) => ({ x, y: 0, terrain: 'grass' as const })),
+      x: 0,
+      y,
+      rot: 0,
+      status: 'committed',
+    })
+    const t: Territory = { startingTileCount: 0, parcels: Array.from({ length: 257 }, (_, i) => row(`r${i}`, i)) }
+    expect(validateTerritory(t, { maxWidth: 256, maxHeight: 256 })).toMatchObject({ code: 'tile-limit' })
+  })
+
+  it('keeps enumeration within the limits on a large territory', () => {
+    const big = territory(parcel('hq', Array.from({ length: 12 }, () => '#'.repeat(12))))
+    const got = enumeratePlacements(big, tiles(['#']), { maxWidth: 13, maxHeight: 12 })
+    expect(got).toHaveLength(12 * 2)
+    expect(got.every((p) => p.x === -1 || p.x === 12)).toBe(true)
   })
 })

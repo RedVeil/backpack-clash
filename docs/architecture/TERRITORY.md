@@ -6,7 +6,8 @@ Evidence tags: **[run]** executed in this slice, **[design]** a plan for later s
 
 ## Conventions
 
-- `x` grows right, `y` grows down. Coordinates are safe integers. Fractional, `NaN`, infinite and unsafe values are `invalid-coordinate`.
+- `x` grows right, `y` grows down. Coordinates are integers with magnitude at most `MAX_COORDINATE` (2^30). Fractional, `NaN`, infinite, larger and unsafe values are `invalid-coordinate`. The cap keeps every sum, difference and translation of accepted values inside the safe-integer range. Derived coordinates (after normalization, rotation and translation) are checked against the same cap.
+- `MAX_TERRITORY_DIMENSION` (256) is the largest configurable `maxWidth` or `maxHeight`. It bounds the flood fill, the enumeration ranges and the tile count (256² = 65,536 tiles per parcel and per territory). The shipped legacy square is 30.
 - `rot` is a count of clockwise quarter turns, 0 to 3. A turn maps `(x, y)` to `(-y, x)`, then the shape is shifted so its bounding rectangle starts at (0, 0).
 - Every tile list is row-major (by `y`, then `x`). Parcel order in a territory is acquisition order and is never re-sorted.
 - Orthogonal means the four edge neighbours. Diagonal contact does not connect land.
@@ -23,8 +24,8 @@ TerrainKind = 'grass' | 'forest' | 'rock' | 'water' | 'fertile' | 'mineral'
 - **Parcels are the only authoritative record of owned land.** The city tiles of a parcel are its `tiles` turned `rot` times, normalized, then translated by (`x`, `y`). So `x`, `y` is the top-left corner of the turned parcel's bounding rectangle.
 - Owned tiles, terrain per tile, size, and the bounding rectangle are derived: `ownedTiles`, `territoryBounds`, `tileCount`, `additionalTileCount`, `buildOccupancyIndex`. The index is rebuilt on demand and is never stored, so it cannot disagree with the parcels.
 - Starting land is a set of `committed` parcels. `startingTileCount` is stored because the starting parcels cannot be told apart from later committed ones. `additionalTileCount` (current minus starting) is the pricing input. Free reward parcels count.
-- `status: 'new'` parcels can be moved, turned and removed by the UI for this build phase. `commitParcels` marks all `new` parcels `committed`. Committed parcels are refused by `repositionParcel` with `committed-parcel`.
-- The territory is not assumed to be a rectangle and has no origin. The legacy 30×30 square is one `committed` grass parcel (see migration below).
+- `status: 'new'` parcels can be moved and turned for this build phase (approved). Removing a new parcel and refunding it are **not** approved and not implemented; see Open questions. `commitParcels` marks all `new` parcels `committed`. Committed parcels are refused by `repositionParcel` with `committed-parcel`.
+- The territory is not assumed to be a rectangle and has no origin. A legacy square city is one `committed` grass parcel whose side is its configuration's `grid` (see migration below).
 - Terrain is data only. Nothing reads it yet.
 
 ## Geometry and validation
@@ -38,12 +39,14 @@ TerrainKind = 'grass' | 'forest' | 'rock' | 'water' | 'fertile' | 'mineral'
 | `shapesOverlap` | Shared-tile test |
 | `isOrthogonallyConnected`, `isOrthogonallyConvex`, `firstEnclosedHole`, `firstLineGap` | Geometry predicates |
 | `boundingRect`, `territoryBounds` | Bounding rectangle (`null` when empty) |
-| `validateParcel` | One parcel's data |
+| `validateParcel(parcel, limits?)` | One parcel on its own: data, its own orthogonal connectivity, and its turned size against `limits` when given |
 | `validateTerritory(territory, limits)` | The whole territory |
 | `attachParcel(territory, candidate, limits)` | Add as `new`, then validate the whole result |
 | `repositionParcel(territory, id, placement, limits)` | Move or turn a `new` parcel, then validate the whole result |
 | `commitParcels` | `new` to `committed` |
 | `enumeratePlacements(territory, shape, limits)` | All legal `{x, y, rot}` for a shape |
+
+A parcel must be orthogonally connected by itself. This is checked independently of the territory, so a parcel with two pieces is rejected as `parcel-disconnected` even when the pieces together with the existing land would form a connected, orthogonally convex territory. A parcel need not be convex on its own (a U-shaped parcel can fill an indentation); only the resulting territory must be.
 
 `TerritoryLimits = { maxWidth, maxHeight }`, positive integers. The values belong in configuration; this module takes them as an argument and has no defaults.
 
@@ -51,17 +54,19 @@ TerrainKind = 'grass' | 'forest' | 'rock' | 'water' | 'fertile' | 'mineral'
 
 Results are `{ ok: true }` or `{ ok: false, code, message, at? }`. Branch on `code`. `at` is the first offending tile, or the first gap tile, when there is one. `invalid-coordinate` and `invalid-rotation` use the same spelling as the [COMMANDS](COMMANDS.md) codes so a command can pass them through. A territory code is never returned in place of an existing command code; the integration slice chooses the command-level wrapper names.
 
-Whole-territory checks run in this order and the first failure wins:
+Whole-territory checks run in this order and the first failure wins. Every size check precedes the connectivity and flood-fill work: each parcel is checked for count, coordinates, duplicates, turned size against the limits and its own connectivity; then ids, the tile total, starting size, derived coordinates, overlap and the territory's bounding rectangle; then territory connectivity, holes and gaps. The table below lists the codes; it is not the order.
 
 | Code | Meaning |
 |---|---|
-| `invalid-limits` | `maxWidth` or `maxHeight` is not a positive safe integer |
+| `invalid-limits` | `maxWidth` or `maxHeight` is not an integer from 1 to `MAX_TERRITORY_DIMENSION` |
 | `invalid-parcel` | Missing or empty id, bad `status`, or no parcels array |
-| `invalid-coordinate` | A tile or parcel position is not a safe integer |
+| `invalid-coordinate` | A tile, a parcel position or a derived coordinate is not an integer within ±`MAX_COORDINATE` |
 | `invalid-rotation` | `rot` is not 0, 1, 2 or 3 |
 | `empty-parcel` | A parcel has no tiles |
 | `invalid-terrain` | Terrain is not one of the six kinds |
+| `tile-limit` | A parcel or the territory lists more than 65,536 tiles. Checked before the tiles are read |
 | `duplicate-tile` | A parcel lists the same local tile twice |
+| `parcel-disconnected` | A parcel's own tiles are not one orthogonally connected region |
 | `duplicate-parcel-id` | Two parcels share an id |
 | `invalid-starting-size` | `startingTileCount` is not an integer in 0..tile count |
 | `overlap` | Two parcels cover the same city tile |
@@ -69,7 +74,7 @@ Whole-territory checks run in this order and the first failure wins:
 | `enclosed-hole` | An unowned tile inside the bounding rectangle cannot reach the outside by edge moves |
 | `row-gap` | Some occupied row is not one uninterrupted run |
 | `column-gap` | Some occupied column is not one uninterrupted run (checked after rows) |
-| `max-width`, `max-height` | The bounding rectangle exceeds the limit |
+| `max-width`, `max-height` | A parcel's turned size or the territory's bounding rectangle exceeds the limit. Reported before `disconnected`, holes and gaps |
 
 `attachParcel` and `repositionParcel` add `unknown-parcel` and `committed-parcel`. Parcel data is checked first, then the whole territory. A hole is also a row and column gap; the hole code is reported first because it names the stronger defect. A U shape or a notch that breaks a line is a gap, not a hole. An indentation open to the outside that leaves every row and column in one run (an L, a plus, a step) is legal.
 
@@ -77,7 +82,7 @@ Gaps are never filled. Battlefield gap filling is a separate combat operation (E
 
 ### Placement enumeration
 
-`enumeratePlacements` tries rotations 0 to 3, and for each every `y` then `x` where the turned shape touches owned land by an edge and does not overlap it, then asks `attachParcel`. The result order is rotation, then `y`, then `x`. When two rotations give the same tiles with the same terrain at the same position (a square, or a symmetric shape) only the lowest rotation is listed. An empty territory has one candidate position, (0, 0). An invalid shape or invalid limits give `[]`; call `attachParcel` for the reason. Cost is about 4 × (width + w) × (height + h) cheap edge checks plus one whole-territory validation per candidate that touches. That is fine for the UI and for AI at the current sizes; it was not benchmarked [design].
+`enumeratePlacements` first requires valid limits and a valid territory, and skips any rotation whose parcel fails `validateParcel` with those limits. For each remaining rotation it visits only the `y` then `x` positions whose combined bounding rectangle stays within the limits, so the ranges are at most 256 wide. It keeps a position when the turned shape touches owned land by an edge, does not overlap it, and leaves every row and column it touches as one run. Because the territory and the parcel are each valid and connected, an edge contact keeps the union connected, and a convex union has no enclosed hole, so this equals what `attachParcel` accepts without revalidating the whole territory per candidate. An empty territory uses `attachParcel` for its one candidate position. The result order is rotation, then `y`, then `x`. When two rotations give the same tiles with the same terrain at the same position (a square, or a symmetric shape) only the lowest rotation is listed. An empty territory has one candidate position, (0, 0). An invalid shape or invalid limits give `[]`; call `attachParcel` for the reason. Cost is one territory validation plus, per candidate position, work proportional to the parcel's tile count. A 100×100 territory with a domino and 256×256 limits enumerated in about a second including test start-up in a local run [run]; it was not otherwise benchmarked. The exhaustive 3×3 test below compares it with brute force through independent geometry predicates.
 
 ## Module responsibilities for later slices
 
@@ -102,14 +107,14 @@ Nothing below is implemented. Each item needs an owner review before it ships, b
 ### RunState and City
 
 - Add `territory: Territory` to `City` (`src/sim/types.ts`). It is the only owned-land field. `GRID` and `inBoundsCells` become a lookup on the occupancy index. `City.cells`, building footprints and `Cell` stay as they are.
-- `createRun` builds the legacy territory (one 30×30 grass `committed` parcel, `startingTileCount` 900) so the playable build stays behaviorally unchanged until the generator is switched on by configuration.
+- `createRun` builds the legacy territory (one `committed` grass parcel of `rules.grid` × `rules.grid` tiles; 30×30 and `startingTileCount` 900 for the shipped document) so the playable build stays behaviorally unchanged until the generator is switched on by configuration.
 - `place`, `move` and `upgrade` validity adds "every footprint cell is owned" (E02.4 adds buildable terrain). The existing `out-of-bounds` code is kept for legacy footprints outside owned land; new terrain-specific codes are added next to it, not instead of it.
 - `City` must be copy-on-write like the rest of the run: a rejected command returns the same `run` reference.
 
 ### Versioned configuration
 
 - Add a `territory` section: `limits { maxWidth, maxHeight }`, starting-territory generator parameters, parcel size and terrain weights, `pricing { baseTilePrice, terrainModifiers, expansionRate }`, offers per round, rerolls. Values marked provisional in the GDD stay provisional in the document.
-- This changes the document shape, so `CONFIG_SCHEMA_VERSION` goes from 1 to 2 with a migrator that fills defaults reproducing today's game (30×30 limits, no market). Schema 1 documents stay readable. `fingerprintBalance` of a schema 2 document is a new id; schema 1 documents keep theirs, and snapshots keep the fingerprint of the document they were captured under. The shipped document moves to schema 2 only in the integration PR, with the regression references re-verified unchanged.
+- This changes the document shape, so `CONFIG_SCHEMA_VERSION` goes from 1 to 2 with a migrator that fills defaults reproducing today's game (limits equal to the document's `grid`, no market). Schema 1 documents stay readable. `fingerprintBalance` of a schema 2 document is a new id; schema 1 documents keep theirs, and snapshots keep the fingerprint of the document they were captured under. The shipped document moves to schema 2 only in the integration PR, with the regression references re-verified unchanged.
 - The market and generator read `run.rules` like every other rule. No global configuration.
 
 ### Shared gameplay commands
@@ -122,7 +127,7 @@ Nothing below is implemented. Each item needs an owner review before it ships, b
 
 - `SNAPSHOT_SCHEMA_VERSION` 2 adds `territory` to `CitySnapshotContent`: `startingTileCount` and parcels (`id`, `status`, `x`, `y`, `rot`, `tiles`). Canonical JSON, parcel array order and tile order are part of the content id, as building order is today.
 - Capture happens at the existing point in `commitCity`/the commit controller, so every pre-battle city is recorded with its territory.
-- Schema 1 records are never rewritten. A read-time adapter maps a schema 1 city to the legacy 30×30 territory for display and re-evaluation; the stored row and its `contentId` do not change. A schema 2 reader archives unknown versions as today. `RULES_VERSION` is bumped in the same PR that makes territory rules active, so old records keep the rules they were recorded under.
+- Schema 1 records are never rewritten. A read-time adapter maps a schema 1 city to a rectangular legacy territory for display and re-evaluation; the stored row and its `contentId` do not change. The side length is **not assumed to be 30**. The city's `balanceFingerprint` names the stored configuration document (the library keeps it under that fingerprint), and that document's `grid` is the side of the square: one `committed` grass parcel of `grid` × `grid` tiles at (0, 0), `startingTileCount` = `grid`². Fallback when the document is missing or unreadable: the city is shown on the smallest rectangle from (0, 0) that covers every stored building cell, is marked `approximate`, and is excluded from rules re-evaluation until a document is supplied. Silently using the shipped 30 is not allowed, because a wrong size changes which cells are owned. Whether `approximate` cities may enter matchmaking is open. This is a plan; the adapter is not implemented. A schema 2 reader archives unknown versions as today. `RULES_VERSION` is bumped in the same PR that makes territory rules active, so old records keep the rules they were recorded under.
 - Library file `formatVersion` is bumped only if the file layout changes; adding a content schema does not require it, but the importer must accept both content schemas.
 
 ### Snapshot Explorer
@@ -141,6 +146,8 @@ Historical snapshots, battle records, balance documents and regression reference
 
 ## Tests [run]
 
+Review revision: the `parcel connectivity` and `hardened bounds` groups cover a parcel whose pieces connect only through existing land, a diagonal-only parcel at every rotation, sizes exactly at and one beyond the limits on each rotation, limits at 256 and beyond, coordinates at ±2^30 and one beyond, derived coordinates that leave the range after translation, a 65,537-tile list, a territory over the tile cap, and size reported before `disconnected`.
+
 `src/territory/territory.test.ts` covers rectangular, stepped, L, plus and multi-parcel territories; disconnected and diagonal-only land; enclosed holes; U shapes; row and column gaps; overlap; rotation, translation and terrain carried through turns; maximum dimensions at the limit and one beyond; expansion north, south, east and west; malformed coordinates, rotation, terrain, limits and ids; unchanged territory after every rejection; committed parcels refusing moves; deterministic, ordered enumeration. Two exhaustive checks cover small grids:
 
 - Every non-empty subset of a 4×4 grid (65,535) is validated and compared with an independent oracle (union-find plus run-length strings).
@@ -151,7 +158,7 @@ Historical snapshots, battle records, balance documents and regression reference
 - Starting territory shape, size and fairness evaluation between two cities.
 - Maximum width and height values, and whether limits differ per axis by round.
 - Whether a reward parcel is chosen from offers or fixed, and whether it can be refused.
-- Whether `new` parcels can be returned for a refund or only repositioned.
+- Whether a `new` parcel can be removed or returned, and whether that refunds gold. Only repositioning is approved.
 - Parcel orphaning: if buildings sit on a `new` parcel that is moved, the building move rule (all buildings must stay on owned land; are they moved with it?) is for the integration slice.
 - Whether forest clearing changes a tile's terrain in the stored territory (it must, for snapshots) and what it costs.
 - Battlefield dimensions, minimum height and separation, terrain distribution.

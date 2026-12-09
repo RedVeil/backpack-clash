@@ -1,9 +1,11 @@
+import { MAX_COORDINATE } from './types'
 import type { Coord, OwnedTile, Parcel, ParcelTile, Rect, Rotation, Territory } from './types'
 
 export const ROTATIONS: readonly Rotation[] = [0, 1, 2, 3]
 
+/** A safe integer no larger than `MAX_COORDINATE` in magnitude. */
 export function isCoordinate(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value)
+  return typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= MAX_COORDINATE
 }
 
 export function compareCoords(a: Coord, b: Coord): number {
