@@ -1,0 +1,142 @@
+import { reflectCell, type Battlefield } from '..'
+import { isTraversable, type TerrainTable } from '../../terrain'
+import { TERRAIN_KINDS, type Coord } from '../../territory'
+import type { InputFailure, NeutralRegion } from './params'
+
+type BySide<T> = readonly [readonly T[], readonly T[]]
+
+export type NeutralRouteInputs = Readonly<{
+  /** Defaults to the neutral-facing edge of each city's rectangle, including gap grass. */
+  frontage?: BySide<Coord>
+  /** Eligible outputs and required approaches, which may be in neutral space. */
+  endpoints?: BySide<Coord>
+  /** Projected, occupied city footprint cells. */
+  occupied?: readonly Coord[]
+}>
+
+export type RouteGrid = {
+  width: number
+  size: number
+  toWorld: (index: number) => number
+  flipped: boolean
+  tied: boolean
+  eligible: Uint8Array
+  open: Uint8Array
+  ownedBlock: Uint8Array
+  fronts: [number[], number[]]
+  ends: [number[], number[]]
+}
+
+const REGION_CODE = { 'owned-city': 0, 'city-gap': 1, 'central-neutral': 2, 'extra-neutral': 3 } as const
+
+function invalid(message: string): InputFailure {
+  return { ok: false, code: 'invalid-route-input', message }
+}
+
+function defaultFronts(battlefield: Battlefield): BySide<Coord> {
+  function edge(side: 0 | 1): Coord[] {
+    const { x, y, w, h } = battlefield.cities[side].worldBounds
+    return Array.from({ length: h }, (_, row) => ({ x: side === 0 ? x + w - 1 : x, y: y + row }))
+  }
+  return [edge(0), edge(1)]
+}
+
+export function makeRouteGrid(
+  battlefield: Battlefield, table: TerrainTable, inputs: NeutralRouteInputs, regions: readonly NeutralRegion[],
+): { ok: true; grid: RouteGrid } | InputFailure {
+  if (!isTraversable(table, 'grass') || !isTraversable(table, 'forest') ||
+      isTraversable(table, 'rock') || isTraversable(table, 'water')) {
+    return invalid('Route checks require traversable grass and forest and blocking rock and water.')
+  }
+  const { width, height } = battlefield
+  const size = width * height
+  const reflect = (i: number) => i - i % width + reflectCell(i % width, width)
+  const location = new Uint8Array(size)
+  const features = new Uint8Array(size)
+  const open = new Uint8Array(size)
+  const eligible = new Uint8Array(size)
+  const ownedBlock = new Uint8Array(size)
+  const regionSet = new Set<string>(regions)
+
+  for (let i = 0; i < size; i++) {
+    const cell = battlefield.cellAt({ x: i % width, y: Math.floor(i / width) })!
+    const side = cell.region === 'owned-city' ? cell.owner : cell.region === 'central-neutral' ? 0 : cell.city
+    location[i] = 16 * REGION_CODE[cell.region] + 8 * side + TERRAIN_KINDS.indexOf(cell.terrain)
+    open[i] = Number(isTraversable(table, cell.terrain))
+    eligible[i] = Number(regionSet.has(cell.region))
+    ownedBlock[i] = Number(cell.region === 'owned-city' && !open[i])
+  }
+  for (const coord of inputs.occupied ?? []) {
+    const i = coord ? battlefield.indexOf(coord) : undefined
+    if (i === undefined || battlefield.cellAt(coord)?.region !== 'owned-city') {
+      return invalid('Occupied cells must lie on owned city terrain.')
+    }
+    open[i] = 0
+    ownedBlock[i] = 1
+    features[i] |= 16
+  }
+  const fronts = inputs.frontage ?? defaultFronts(battlefield)
+  const ends = inputs.endpoints ?? [[], []]
+  for (const side of [0, 1] as const) {
+    for (const [points, flag] of [[fronts[side], 1], [ends[side], 4]] as const) {
+      if (!Array.isArray(points)) return invalid('Frontage and endpoints must be supplied for both sides.')
+      for (const coord of points) {
+        const i = coord ? battlefield.indexOf(coord) : undefined
+        const cell = i === undefined ? undefined : battlefield.cellAt(coord)
+        if (i === undefined || !cell) return invalid('Frontage and endpoints must lie on the battlefield.')
+        const cellSide = cell.region === 'owned-city' ? cell.owner : cell.region === 'city-gap' ? cell.city : null
+        if (cellSide !== side && (flag === 1 || cellSide !== null)) {
+          return invalid('Frontage must lie inside its city. Endpoints may also lie in neutral space.')
+        }
+        features[i] |= flag << side
+      }
+    }
+  }
+
+  // Compare the full input with its reflected, side-renamed image. No hashes or IDs break ties.
+  let comparison = 0
+  for (let i = 0; i < size && comparison === 0; i++) {
+    const mirror = reflect(i)
+    const reflectedRegion = location[mirror] >> 4
+    const reflectedLocation = reflectedRegion === REGION_CODE['central-neutral'] ? location[mirror] : location[mirror] ^ 8
+    const flags = features[mirror]
+    const reflectedFlags = ((flags & 5) << 1) | ((flags & 10) >> 1) | (flags & 16)
+    comparison = 32 * (location[i] - reflectedLocation) + features[i] - reflectedFlags
+  }
+  const flipped = comparison > 0
+  const toWorld = flipped ? reflect : (index: number) => index
+  const grid: RouteGrid = {
+    width, size, flipped, toWorld, tied: comparison === 0,
+    eligible: new Uint8Array(size), open: new Uint8Array(size), ownedBlock: new Uint8Array(size),
+    fronts: [[], []], ends: [[], []],
+  }
+  for (let i = 0; i < size; i++) {
+    const world = toWorld(i)
+    grid.eligible[i] = eligible[world]
+    grid.open[i] = open[world]
+    grid.ownedBlock[i] = ownedBlock[world]
+    for (const side of [0, 1] as const) {
+      const worldSide = flipped ? 1 - side : side
+      if (features[world] & (1 << worldSide)) grid.fronts[side].push(i)
+      if (features[world] & (4 << worldSide)) grid.ends[side].push(i)
+    }
+  }
+  return { ok: true, grid }
+}
+
+export function forEachNeighbor(grid: RouteGrid, i: number, visit: (j: number) => void, order = 0): void {
+  const { width, size } = grid
+  const x = i % width
+  const left = x > 0 ? i - 1 : -1
+  const right = x < width - 1 ? i + 1 : -1
+  const up = i >= width ? i - width : -1
+  const down = i + width < size ? i + width : -1
+  const first = order & 1 ? right : left
+  const second = order & 1 ? left : right
+  const third = order & 2 ? down : up
+  const fourth = order & 2 ? up : down
+  if (first >= 0) visit(first)
+  if (second >= 0) visit(second)
+  if (third >= 0) visit(third)
+  if (fourth >= 0) visit(fourth)
+}
