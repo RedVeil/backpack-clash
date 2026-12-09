@@ -35,7 +35,7 @@ The shop catalogue is not part of the city and is not stored.
 
 These systems are not in schema 1. Adding them requires a new `schemaVersion`. Do not put empty placeholders on schema 1:
 
-- territory and parcels
+- territory and parcels (planned for schema 2; see [TERRITORY](TERRITORY.md))
 - terrain
 - building level
 - specialization distinct from today's kind swap

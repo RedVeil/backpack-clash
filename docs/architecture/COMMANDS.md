@@ -155,7 +155,7 @@ Future AI should call `evaluateCommand` to rank legal actions and `executeComman
 
 ## Extending the layer
 
-A new action is a new member of `GameplayCommand` plus a branch in `evaluateCommand` and `applyCommand`. Parcels, terrain clearing, the land market, food priorities, specializations beyond today's kind swap, and boons are not given types or empty commands in this slice.
+A new action is a new member of `GameplayCommand` plus a branch in `evaluateCommand` and `applyCommand`. Parcels (planned commands and codes: [TERRITORY](TERRITORY.md)), terrain clearing, the land market, food priorities, specializations beyond today's kind swap, and boons are not given types or empty commands in this slice.
 
 ## What still mutates state outside the commands
 
