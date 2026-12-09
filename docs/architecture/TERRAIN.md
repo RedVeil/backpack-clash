@@ -44,6 +44,13 @@ TerrainProperties {
 
 A blocked terrain has no `speedModifier` field, so it cannot be made traversable by a number. Tables are passed as arguments; there are no globals. Functions that take a table default to `PROVISIONAL_TERRAIN_TABLE` only where noted.
 
+Two validators, with different jobs:
+
+- `validateTerrainTable(unknown)`: generic well-formedness only (shape, finite numbers, ranges). It accepts a table in which rock is buildable.
+- `validateApprovedTerrainRules(unknown)`: runs the generic check, then enforces the approved structural rules below. **The integration layer must use this one on loaded gameplay configuration.** It returns `approved-rule-violation` with the offending `terrain`.
+
+Enforced as approved (not configurable): rock and water block movement and construction; rock blocks ranged attacks in every role; water blocks none; forest is traversable with a speed modifier below 1, requires clearing for ordinary construction, is clearable and clears to grass, blocks incoming and intermediate shots and permits outgoing ones; grass is buildable, traversable and unrestricted for shots; fertile and mineral are traversable and fertile is buildable; only forest is clearable. Left configurable: forest speed modifier (any value in (0, 1)), clearing cost (any finite value >= 0, including 0), fertile `foodBonus` (any finite value >= 0). Left open and not enforced: ordinary construction on mineral, ranged rules of fertile and mineral, and the forest line-of-sight cases that `evaluateRangedShot` reports as `unresolved`.
+
 `validateTerrainTable(unknown)` returns `{ ok: true }` or `{ ok: false, code, message, terrain? }`. Run it when configuration is loaded, not per query. It rejects: missing or unknown terrain (`missing-terrain`, `unknown-terrain`); a bad construction rule; a `speedModifier` that is non-finite, zero, negative or above 1, or present on blocked terrain (`invalid-movement`); non-boolean ranged flags; a clearing cost that is non-finite or negative, a `becomes` that is not a kind, equals the source, or is itself clearable (`invalid-clearing`); and a non-finite or negative `foodBonus`.
 
 ## Construction validation (`construction.ts`)
@@ -98,7 +105,9 @@ clearTerrain(territory, x, y, table, index?): ClearingResult
 // fail: { ok: false, code: 'invalid-coordinate' | 'not-owned' | 'not-clearable' | 'invalid-table', message, at? }
 ```
 
-Only owned tiles whose terrain is clearable are changed (forest in the provisional table). The authoritative parcel tile is rewritten: the city coordinate is mapped back to the parcel's local tile through the same rotate, normalize and translate steps as `parcelTiles`, so all four rotations address the right local tile. There is no overlay. Parcel id, position, rotation, status, other tiles, other parcels (shared by reference) and `startingTileCount` are unchanged. A rejection returns no territory; the caller's input is never mutated. The function does not charge gold, check the phase or run a command; `cost` is for the future command.
+The parcels in `territory` are the only authority. The function finds the parcel and local tile covering the coordinate by mapping through the same rotate, normalize and translate steps as `parcelTiles`, then reads that stored tile's terrain to decide eligibility, replacement terrain and cost. The optional `index` is only a lookup hint: its parcel id is tried first, and if that parcel does not cover the coordinate every parcel is checked. Its terrain and ownership are never used. So a stale index cannot allow a second clearing of a cleared tile, clearing with outdated terrain, clearing after a parcel was repositioned, or clearing a tile no longer owned. Callers should still rebuild the index after changing the territory; correctness no longer depends on it.
+
+The authoritative parcel tile is rewritten (no overlay). Parcel id, position, rotation, status, other tiles, other parcels (shared by reference) and `startingTileCount` are unchanged. A rejection returns no territory and never mutates the input. The function does not charge gold, check the phase or run a command; `cost` is for the future command. It reads the table it is given and does not validate it; validate configuration at load.
 
 ## Footprint queries (`footprint.ts`)
 
@@ -112,7 +121,7 @@ Only owned tiles whose terrain is clearable are changed (forest in the provision
 |---|---|---|
 | Territory generation (E02.2) | Terrain kinds only | No dependency on this module. Generator weights remain generator configuration |
 | Placement commands (integration slice) | `checkConstruction` with the city's `OccupancyIndex` and a building's `ConstructionRequirements` | Map `not-owned` and `terrain-blocked` to command rejection codes; keep `out-of-bounds` for legacy footprints ([COMMANDS](COMMANDS.md)). Not wired into `placeBuilding` |
-| Clearing command (integration slice) | `clearTerrain` | Command checks phase and gold, charges `cost`, stores `territory`. A rejected command returns the same run reference. Rotation-safe |
+| Clearing command (integration slice) | `clearTerrain` (authoritative; a stale index is harmless) | Command checks phase and gold, charges `cost`, stores `territory`. A rejected command returns the same run reference. Rotation-safe |
 | Economy and production (E03) | `footprintProfile`, `foodProductionBonus`, `mineralEligibility` | Terrain benefit is independent of the building catalogue |
 | Battlefield assembly (E02.5) | `isTraversable`, `blocksMovement`, terrain kinds from territories | Rock and water must keep a route; guaranteeing routes is E02.5's job |
 | Pathfinding (E06) | `blocksMovement`, `movementSpeedModifier` | Derive traversal costs from the modifier; do not use the modifier as a cost directly |
@@ -125,7 +134,7 @@ Table validation runs once at load. Construction checks are one `Set` pass for d
 
 ## Tests [run]
 
-`src/terrain/terrain.test.ts`: all six kinds; table validation (missing and unknown terrain, non-finite, zero, negative and above-one modifiers, negative and infinite costs, bad `becomes`, clearing chains, bad bonuses); movement including fail-closed behaviour on corrupt tables; per-role and whole-shot ranged results including unresolved forest cases; owned versus unowned and mixed footprints; forest, rock, water; building-specific allowed terrain; mineral count and proportion thresholds and invalid thresholds; fertile proportional bonus; clearing at all four rotations with distinct tiles, unowned and non-forest rejections, preserved parcel geometry, and unchanged input after rejection.
+`src/terrain/terrain.test.ts`: all six kinds; stale-index clearing (double clear, stale terrain, reuse after repositioning at all four rotations, wrong parcel hint, tile no longer owned); approved-rule validator (about 30 structurally valid tables that violate approved semantics, configurable numbers, open decisions left open); table validation (missing and unknown terrain, non-finite, zero, negative and above-one modifiers, negative and infinite costs, bad `becomes`, clearing chains, bad bonuses); movement including fail-closed behaviour on corrupt tables; per-role and whole-shot ranged results including unresolved forest cases; owned versus unowned and mixed footprints; forest, rock, water; building-specific allowed terrain; mineral count and proportion thresholds and invalid thresholds; fertile proportional bonus; clearing at all four rotations with distinct tiles, unowned and non-forest rejections, preserved parcel geometry, and unchanged input after rejection.
 
 ## Not done
 

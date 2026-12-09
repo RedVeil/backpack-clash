@@ -1,4 +1,4 @@
-import { buildOccupancyIndex, isCoordinate, rotateShape, translateShape } from '../territory'
+import { isCoordinate, rotateShape, translateShape } from '../territory'
 import type { Coord, OccupancyIndex, Parcel, Territory } from '../territory'
 import type { TerrainTable } from './types'
 
@@ -25,36 +25,53 @@ function localTileIndex(parcel: Parcel, x: number, y: number): number {
 }
 
 /**
+ * Find the parcel and local tile at city (x, y) from the parcels themselves.
+ * `hint` (a parcel id from a possibly stale index) is only tried first; a hint
+ * that does not cover the coordinate is ignored, never trusted.
+ */
+function locate(territory: Territory, x: number, y: number, hint: string | undefined): { parcelIdx: number; local: number } | null {
+  const order = territory.parcels.map((_, i) => i)
+  const hinted = hint === undefined ? -1 : territory.parcels.findIndex((p) => p.id === hint)
+  if (hinted > 0) order.unshift(...order.splice(hinted, 1))
+  for (const parcelIdx of order) {
+    const local = localTileIndex(territory.parcels[parcelIdx], x, y)
+    if (local >= 0) return { parcelIdx, local }
+  }
+  return null
+}
+
+/**
  * Clear one owned, clearable tile (forest by default) at city coordinates.
- * The terrain change is written into the parcel's own tile data, so parcel id,
- * position, rotation, status and every other tile are untouched. A rejection
- * carries no territory: the caller keeps the one it passed in, unmodified.
- * Charging gold and phase checks belong to the future command.
+ * Eligibility, replacement terrain and cost come from the tile stored in the
+ * territory's parcel, never from `index`, which may only speed up lookup and
+ * may be stale. The terrain change is written into the parcel's own tile
+ * data, so parcel id, position, rotation, status and every other tile are
+ * untouched. A rejection carries no territory: the caller keeps the one it
+ * passed in, unmodified. Charging gold and phase checks belong to the future
+ * command.
  */
 export function clearTerrain(
   territory: Territory,
   x: number,
   y: number,
   table: TerrainTable,
-  index: OccupancyIndex = buildOccupancyIndex(territory),
+  index?: OccupancyIndex,
 ): ClearingResult {
   if (!isCoordinate(x) || !isCoordinate(y))
     return { ok: false, code: 'invalid-coordinate', message: 'coordinate must be an integer within range' }
   const at = { x, y }
-  const tile = index.tileAt(x, y)
-  if (!tile) return { ok: false, code: 'not-owned', message: `tile ${x},${y} is not owned`, at }
-  const rule = table[tile.terrain].clearing
+  const found = locate(territory, x, y, index?.tileAt(x, y)?.parcelId)
+  if (!found) return { ok: false, code: 'not-owned', message: `tile ${x},${y} is not owned`, at }
+
+  const parcel = territory.parcels[found.parcelIdx]
+  const terrain = parcel.tiles[found.local].terrain
+  const rule = table[terrain].clearing
   if (!rule.clearable)
-    return { ok: false, code: 'not-clearable', message: `tile ${x},${y} is ${tile.terrain}, which cannot be cleared`, at }
+    return { ok: false, code: 'not-clearable', message: `tile ${x},${y} is ${terrain}, which cannot be cleared`, at }
   if (!Number.isFinite(rule.cost) || rule.cost < 0)
-    return { ok: false, code: 'invalid-table', message: `clearing cost for ${tile.terrain} is invalid`, at }
+    return { ok: false, code: 'invalid-table', message: `clearing cost for ${terrain} is invalid`, at }
 
-  const parcelIdx = territory.parcels.findIndex((p) => p.id === tile.parcelId)
-  const parcel = territory.parcels[parcelIdx]
-  const local = parcel ? localTileIndex(parcel, x, y) : -1
-  if (local < 0) return { ok: false, code: 'not-owned', message: `tile ${x},${y} does not match its parcel`, at }
-
-  const tiles = parcel.tiles.map((t, i) => (i === local ? { ...t, terrain: rule.becomes } : t))
-  const parcels = territory.parcels.map((p, i) => (i === parcelIdx ? { ...p, tiles } : p))
+  const tiles = parcel.tiles.map((t, i) => (i === found.local ? { ...t, terrain: rule.becomes } : t))
+  const parcels = territory.parcels.map((p, i) => (i === found.parcelIdx ? { ...p, tiles } : p))
   return { ok: true, territory: { ...territory, parcels }, cost: rule.cost, parcelId: parcel.id, at }
 }

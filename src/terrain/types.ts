@@ -59,6 +59,7 @@ export type TerrainRejectionCode =
   | 'invalid-ranged'
   | 'invalid-clearing'
   | 'invalid-food-bonus'
+  | 'approved-rule-violation'
 
 export type TerrainTableCheck =
   | { ok: true }

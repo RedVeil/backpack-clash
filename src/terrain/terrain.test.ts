@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TERRAIN_KINDS, buildOccupancyIndex, ownedTiles, parcelTiles } from '../territory'
-import type { Parcel, ParcelTile, Rotation, TerrainKind, Territory } from '../territory'
+import type { OccupancyIndex, Parcel, ParcelTile, Rotation, TerrainKind, Territory } from '../territory'
 import {
   PROVISIONAL_TERRAIN_TABLE as T,
   blocksMovement,
@@ -16,6 +16,7 @@ import {
   rangedBlocks,
   terrainProportion,
   terrainTileCount,
+  validateApprovedTerrainRules,
   validateTerrainTable,
 } from './index'
 import type { TerrainTable } from './index'
@@ -412,5 +413,140 @@ describe('clearing', () => {
   it('accepts a caller-supplied index', () => {
     const t = territoryOf([[F]])
     expect(clearTerrain(t, 0, 0, T, buildOccupancyIndex(t)).ok).toBe(true)
+  })
+})
+
+describe('clearing with a stale index', () => {
+  const F = 'forest', G = 'grass'
+
+  it('clearing twice with the original index rejects the second time', () => {
+    const t = territoryOf([[F, G]])
+    const stale = buildOccupancyIndex(t)
+    const first = clearTerrain(t, 0, 0, T, stale)
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    const second = clearTerrain(first.territory, 0, 0, T, stale)
+    expect(second).toMatchObject({ ok: false, code: 'not-clearable' })
+  })
+
+  it('uses authoritative terrain, not the index, for cost and result', () => {
+    const t = territoryOf([[F]])
+    const stale = buildOccupancyIndex(territoryOf([[G]]))
+    expect(clearTerrain(t, 0, 0, T, stale)).toMatchObject({ ok: true, cost: 10 })
+    const grassNow = territoryOf([[G]])
+    const staleForest = buildOccupancyIndex(t)
+    expect(clearTerrain(grassNow, 0, 0, T, staleForest)).toMatchObject({ ok: false, code: 'not-clearable' })
+  })
+
+  it('does not clear a tile the index claims but the territory no longer owns', () => {
+    const t = territoryOf([[F, F]])
+    const stale = buildOccupancyIndex(t)
+    const smaller = territoryOf([[F]])
+    const before = clone(smaller)
+    expect(clearTerrain(smaller, 1, 0, T, stale)).toMatchObject({ ok: false, code: 'not-owned' })
+    expect(smaller).toEqual(before)
+  })
+
+  it.each([0, 1, 2, 3] as Rotation[])('reused index after repositioning at rotation %i', (rot) => {
+    const shape: ParcelTile[] = [
+      { x: 0, y: 0, terrain: F },
+      { x: 1, y: 0, terrain: G },
+      { x: 0, y: 1, terrain: G },
+    ]
+    const at = (x: number, y: number): Territory => ({
+      startingTileCount: 3,
+      parcels: [{ id: 'q', tiles: shape, x, y, rot, status: 'new' }],
+    })
+    const old = at(0, 0)
+    const stale = buildOccupancyIndex(old)
+    const moved = at(10, 20)
+    const oldForest = parcelTiles(old.parcels[0]).find((w) => w.terrain === F)!
+    const newForest = parcelTiles(moved.parcels[0]).find((w) => w.terrain === F)!
+    // the stale index still points at the old position
+    expect(clearTerrain(moved, oldForest.x, oldForest.y, T, stale)).toMatchObject({ ok: false, code: 'not-owned' })
+    // the new position works through the stale index, from the authoritative tile
+    const r = clearTerrain(moved, newForest.x, newForest.y, T, stale)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.territory.parcels[0].tiles.map((l) => l.terrain)).toEqual([G, G, G])
+    // a stale index that says forest where the moved parcel has grass is not trusted
+    const grass = parcelTiles(moved.parcels[0]).find((w) => w.terrain === G)!
+    expect(clearTerrain(moved, grass.x, grass.y, T, buildOccupancyIndex(territoryOf([[F, F], [F, F]], { x: 10, y: 20 })))).toMatchObject({ ok: false, code: 'not-clearable' })
+  })
+
+  it('finds the right parcel when the index names the wrong one', () => {
+    const a: Parcel = { id: 'a', tiles: [{ x: 0, y: 0, terrain: G }], x: 0, y: 0, rot: 0, status: 'committed' }
+    const b: Parcel = { id: 'b', tiles: [{ x: 0, y: 0, terrain: F }], x: 1, y: 0, rot: 0, status: 'committed' }
+    const t: Territory = { startingTileCount: 2, parcels: [a, b] }
+    const wrong: OccupancyIndex = { tileAt: () => ({ x: 1, y: 0, terrain: F as TerrainKind, parcelId: 'a' }), owns: () => true, size: 1 }
+    expect(clearTerrain(t, 1, 0, T, wrong)).toMatchObject({ ok: true, parcelId: 'b' })
+  })
+})
+
+describe('approved terrain rules', () => {
+  it('accepts the provisional table', () => {
+    expect(validateApprovedTerrainRules(T)).toEqual({ ok: true })
+  })
+
+  it('still rejects malformed tables first', () => {
+    expect(validateApprovedTerrainRules(null)).toMatchObject({ ok: false, code: 'missing-terrain' })
+    expect(validateApprovedTerrainRules(with_('forest', { foodBonus: NaN }))).toMatchObject({ code: 'invalid-food-bonus' })
+  })
+
+  const walk = { blocksMovement: false, speedModifier: 1 }
+  const open = { blocksOutgoing: false, blocksIncoming: false, blocksThrough: false }
+  const shut = { blocksOutgoing: true, blocksIncoming: true, blocksThrough: true }
+  const clearable = (becomes: string) => ({ clearable: true, cost: 1, becomes })
+  const violations: [string, TerrainKind, object][] = [
+    ['buildable rock', 'rock', { construction: 'allowed' }],
+    ['rock needing clearing', 'rock', { construction: 'requires-clearing' }],
+    ['walkable rock', 'rock', { movement: walk }],
+    ['rock that permits shots', 'rock', { ranged: open }],
+    ['rock that blocks only through', 'rock', { ranged: { ...open, blocksThrough: true } }],
+    ['clearable rock', 'rock', { clearing: clearable('grass') }],
+    ['buildable water', 'water', { construction: 'allowed' }],
+    ['walkable water', 'water', { movement: walk }],
+    ['water that blocks shots', 'water', { ranged: shut }],
+    ['water that blocks through', 'water', { ranged: { ...open, blocksThrough: true } }],
+    ['clearable water', 'water', { clearing: clearable('grass') }],
+    ['impassable forest', 'forest', { movement: { blocksMovement: true } }],
+    ['forest at full speed', 'forest', { movement: walk }],
+    ['directly buildable forest', 'forest', { construction: 'allowed' }],
+    ['blocked-construction forest', 'forest', { construction: 'blocked' }],
+    ['unclearable forest', 'forest', { clearing: { clearable: false } }],
+    ['forest clearing to fertile', 'forest', { clearing: clearable('fertile') }],
+    ['forest clearing to mineral', 'forest', { clearing: clearable('mineral') }],
+    ['forest that permits incoming', 'forest', { ranged: { blocksOutgoing: false, blocksIncoming: false, blocksThrough: true } }],
+    ['forest that permits through', 'forest', { ranged: { blocksOutgoing: false, blocksIncoming: true, blocksThrough: false } }],
+    ['forest that blocks outgoing', 'forest', { ranged: shut }],
+    ['unbuildable grass', 'grass', { construction: 'blocked' }],
+    ['impassable grass', 'grass', { movement: { blocksMovement: true } }],
+    ['grass that blocks shots', 'grass', { ranged: { ...open, blocksIncoming: true } }],
+    ['impassable fertile', 'fertile', { movement: { blocksMovement: true } }],
+    ['unbuildable fertile', 'fertile', { construction: 'blocked' }],
+    ['clearable fertile', 'fertile', { clearing: clearable('grass') }],
+    ['impassable mineral', 'mineral', { movement: { blocksMovement: true } }],
+    ['clearable mineral', 'mineral', { clearing: clearable('grass') }],
+  ]
+  it.each(violations)('rejects %s as structurally valid but not approved', (_n, kind, patch) => {
+    const table = with_(kind, patch)
+    expect(validateTerrainTable(table)).toEqual({ ok: true })
+    expect(validateApprovedTerrainRules(table)).toMatchObject({ ok: false, code: 'approved-rule-violation', terrain: kind })
+  })
+
+  it('keeps numeric parameters configurable', () => {
+    let t = with_('forest', { movement: { blocksMovement: false, speedModifier: 0.01 }, clearing: clearable('grass') })
+    expect(validateApprovedTerrainRules(t).ok).toBe(true)
+    t = with_('forest', { movement: { blocksMovement: false, speedModifier: 0.99 }, clearing: { clearable: true, cost: 0, becomes: 'grass' } })
+    expect(validateApprovedTerrainRules(t).ok).toBe(true)
+    expect(validateApprovedTerrainRules({ ...T, fertile: { ...T.fertile, foodBonus: 3 } }).ok).toBe(true)
+    expect(validateApprovedTerrainRules({ ...T, fertile: { ...T.fertile, foodBonus: 0 } }).ok).toBe(true)
+    expect(validateApprovedTerrainRules({ ...T, forest: { ...T.forest, clearing: { clearable: true, cost: 1e6, becomes: 'grass' } } }).ok).toBe(true)
+  })
+
+  it('leaves open decisions open', () => {
+    for (const construction of ['allowed', 'requires-clearing', 'blocked'] as const)
+      expect(validateApprovedTerrainRules(with_('mineral', { construction })).ok).toBe(true)
+    expect(validateApprovedTerrainRules(with_('mineral', { ranged: shut })).ok).toBe(true)
+    expect(validateApprovedTerrainRules(with_('fertile', { ranged: shut })).ok).toBe(true)
   })
 })
