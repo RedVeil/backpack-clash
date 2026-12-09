@@ -8,6 +8,7 @@ export { parseBattleRecord, parseCityContent, parseOccurrence } from './validate
 export {
   ESTIMATED_PARCEL_ID,
   legacyGridOf,
+  readAvailableTerritory,
   readCityTerritory,
   simulationTerritory,
   territoryFromSnapshot,

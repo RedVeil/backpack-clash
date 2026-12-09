@@ -13,7 +13,7 @@ import {
   fingerprintBalance,
   legacyGridOf,
   parseCityContent,
-  readCityTerritory,
+  readAvailableTerritory,
   RULES_VERSION,
 } from '../snapshot/index'
 import { ownedTiles, tileCount } from '../territory'
@@ -51,7 +51,7 @@ describe('recording a city without a battle', () => {
     expect((document?.config as { territory?: { mode: string } }).territory?.mode).toBe('procedural')
     expect(result.capture.balanceFingerprint).not.toBe(fingerprintBalance(balance))
     expect(await library.queryBattles()).toEqual([])
-    expect(canonicalEqual(readCityTerritory(stored!, null).territory, run.city.territory)).toBe(true)
+    expect(canonicalEqual(readAvailableTerritory(stored!, null).territory, run.city.territory)).toBe(true)
   })
 
   it('keeps its ids, time, content and config across a failed write and a retry', async () => {
@@ -178,7 +178,7 @@ describe('historical records beside new ones', () => {
     const { library, oldId } = await seeded()
     const content = (await library.getContent(oldId))!
     const document = await library.getBalance(content.balanceFingerprint)
-    const read = readCityTerritory(content, legacyGridOf(document?.config))
+    const read = readAvailableTerritory(content, legacyGridOf(document?.config))
     expect(read.source).toBe('legacy-config')
     expect(tileCount(read.territory)).toBe(400)
     expect(ownedTiles(read.territory).at(-1)).toMatchObject({ x: 19, y: 19 })
@@ -188,7 +188,7 @@ describe('historical records beside new ones', () => {
   it('marks the land approximate when the stored config is missing', async () => {
     const { library, oldId } = await seeded()
     const content = (await library.getContent(oldId))!
-    const read = readCityTerritory(content, legacyGridOf(await library.getBalance('0'.repeat(64)).then((document) => document?.config)))
+    const read = readAvailableTerritory(content, legacyGridOf(await library.getBalance('0'.repeat(64)).then((document) => document?.config)))
     expect(read.approximate).toBe(true)
     expect(read.source).toBe('legacy-estimate')
   })

@@ -340,12 +340,16 @@ function militaryText(output: MilitaryOutput): string {
 }
 
 export function renderCitySvg(inspection: CityInspection): string {
-  if (!inspection.bounds) return '<p data-city-svg="empty">No captured tiles to draw.</p>'
+  if (inspection.layoutUnavailable) {
+    return `${unavailableTerritoryNote(inspection)}<p class="explorer-note" data-city-svg="unavailable">The captured tiles lie farther apart than any territory can be, so the layout is not drawn. The building list below is complete.</p>`
+  }
+  if (!inspection.bounds) return `${unavailableTerritoryNote(inspection)}<p data-city-svg="empty">No captured tiles to draw.</p>`
   const { minX, minY, maxX, maxY } = inspection.bounds
   const width = (maxX - minX + 1) * CELL
   const height = (maxY - minY + 1) * CELL
-  const owned = new Set(inspection.territory.tiles.map((tile) => `${tile.x},${tile.y}`))
-  const land = inspection.territory.tiles
+  const inFrame = inspection.territory.tiles.filter((tile) => tile.x >= minX && tile.x <= maxX && tile.y >= minY && tile.y <= maxY)
+  const owned = new Set(inFrame.map((tile) => `${tile.x},${tile.y}`))
+  const land = inFrame
     .map(
       (tile) =>
         `<rect data-tile="${tile.x},${tile.y}" data-terrain="${tile.terrain}" data-parcel="${escapeHtml(tile.parcelId)}" data-approximate="${inspection.territory.approximate ? 'true' : 'false'}" x="${(tile.x - minX) * CELL}" y="${(tile.y - minY) * CELL}" width="${CELL}" height="${CELL}" fill="${TERRAIN_COLOR[tile.terrain] ?? '#444'}" ${inspection.territory.approximate ? 'fill-opacity="0.45" stroke="#c9b458" stroke-dasharray="2 2" stroke-width="1"' : ''}></rect>`,
@@ -414,8 +418,15 @@ function unownedCount(inspection: CityInspection, owned: ReadonlySet<string>): n
   return total - inside
 }
 
+function unavailableTerritoryNote(inspection: CityInspection): string {
+  const land = inspection.territory
+  if (land.status !== 'unavailable') return ''
+  return `<p class="explorer-note" data-territory="unavailable" data-source="${land.source}">Territory unavailable: ${escapeHtml(land.unavailableReason ?? 'it could not be rebuilt safely')} No land is drawn and no ownership is assumed.</p>`
+}
+
 function territoryNote(inspection: CityInspection, unowned: number): string {
   const land = inspection.territory
+  if (land.status === 'unavailable') return unavailableTerritoryNote(inspection)
   const tiles = land.tiles.length
   const parcels = land.parcels.length
   const fresh = land.parcels.filter((parcel) => parcel.status === 'new').length

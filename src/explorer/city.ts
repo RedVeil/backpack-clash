@@ -1,6 +1,7 @@
-import { readCityTerritory, type TerritorySource } from '../snapshot/territory'
+import { readCityTerritory, type ReadTerritory, type TerritorySource } from '../snapshot/territory'
 import type { BuildingSnapshot, CitySnapshotContent } from '../snapshot/types'
 import { ownedTiles } from '../territory/geometry'
+import { MAX_TERRITORY_DIMENSION } from '../territory/types'
 import type { ParcelStatus, TerrainKind } from '../territory/types'
 import type { HistoricalDefinitions } from './definitions'
 
@@ -51,6 +52,12 @@ export type InspectedTile = { x: number; y: number; terrain: TerrainKind; parcel
 
 export type InspectedTerritory = {
   source: TerritorySource
+  /**
+   * `unavailable`: the land could not be rebuilt within the technical limits or is not legal.
+   * No tiles are drawn and none are invented; `unavailableReason` says why.
+   */
+  status: 'available' | 'unavailable'
+  unavailableReason: string | null
   /** The land is a guess. It is drawn marked and never simulated. */
   approximate: boolean
   startingTileCount: number
@@ -68,6 +75,8 @@ export type CityInspection = {
   /** Null when the stored grid itself is unavailable. Not reported as zero. */
   cellsOutsideGrid: number | null
   bounds: GridBounds | null
+  /** The captured cells span more than the technical territory limit, so no layout is drawn. */
+  layoutUnavailable: boolean
   /** The stored grid was too large to draw in full, so the frame is the captured cells. */
   clippedToOccupied: boolean
   buildings: InspectedBuilding[]
@@ -118,23 +127,16 @@ export function inspectCity(
     building.military.status === 'direction' ? [{ x: building.military.x, y: building.military.y }] : [],
   )
   const read = readCityTerritory(content, usable?.grid ?? null)
-  const tiles = ownedTiles(read.territory).map((tile) => ({ x: tile.x, y: tile.y, terrain: tile.terrain, parcelId: tile.parcelId }))
-  const territoryBounds = span(tiles)
-  const territory: InspectedTerritory = {
-    source: read.source,
-    approximate: read.approximate,
-    startingTileCount: read.territory.startingTileCount,
-    tiles,
-    parcels: read.territory.parcels.map((parcel) => ({ id: parcel.id, status: parcel.status, tileCount: parcel.tiles.length })),
-    bounds: territoryBounds,
-  }
-  const frame = drawBounds(captured, markers, usable?.grid ?? null, read.source === 'stored' ? territoryBounds : null)
+  const territory = inspectTerritory(read)
+  const frame = drawBounds(captured, markers, usable?.grid ?? null, read.source === 'stored' ? territory.bounds : null)
+  const drawable = frame.bounds === null || fitsTechnicalLimits(frame.bounds)
   return {
     definitions: state,
     storedGrid: usable ? usable.grid : null,
     territory,
     cellsOutsideGrid: usable ? cellsOutside(captured, usable.grid) : null,
-    bounds: frame.bounds,
+    bounds: drawable ? frame.bounds : null,
+    layoutUnavailable: !drawable,
     clippedToOccupied: frame.clippedToOccupied,
     buildings,
     composition: composition(buildings),
@@ -146,6 +148,37 @@ export function inspectCity(
     rulesVersion: content.rulesVersion,
     balanceFingerprint: content.balanceFingerprint,
   }
+}
+
+function inspectTerritory(read: ReadTerritory): InspectedTerritory {
+  if (read.status === 'unavailable') {
+    return {
+      source: read.source,
+      status: 'unavailable',
+      unavailableReason: read.reason,
+      approximate: false,
+      startingTileCount: 0,
+      tiles: [],
+      parcels: [],
+      bounds: null,
+    }
+  }
+  const tiles = ownedTiles(read.territory).map((tile) => ({ x: tile.x, y: tile.y, terrain: tile.terrain, parcelId: tile.parcelId }))
+  return {
+    source: read.source,
+    status: 'available',
+    unavailableReason: null,
+    approximate: read.approximate,
+    startingTileCount: read.territory.startingTileCount,
+    tiles,
+    parcels: read.territory.parcels.map((parcel) => ({ id: parcel.id, status: parcel.status, tileCount: parcel.tiles.length })),
+    bounds: span(tiles),
+  }
+}
+
+/** A frame wider than any territory can be is a malformed record, not something to draw. */
+function fitsTechnicalLimits(bounds: GridBounds): boolean {
+  return bounds.maxX - bounds.minX < MAX_TERRITORY_DIMENSION && bounds.maxY - bounds.minY < MAX_TERRITORY_DIMENSION
 }
 
 function inspectBuilding(

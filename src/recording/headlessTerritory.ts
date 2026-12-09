@@ -5,7 +5,7 @@ import { executeCommand, type GameplayCommand, type RejectionCode } from '../sim
 import { constructionBlock } from '../sim/landCheck'
 import { createRun } from '../sim/run'
 import type { Cell, RunState } from '../sim/types'
-import { canonicalEqual, contentFingerprint, legacyGridOf, readCityTerritory, validateSnapshotTerritory } from '../snapshot/index'
+import { canonicalEqual, contentFingerprint, legacyGridOf, readAvailableTerritory, validateSnapshotTerritory } from '../snapshot/index'
 import { enumeratePlacements, ownedTiles, tileCount, validateTerritory } from '../territory'
 import type { OwnedTile, Territory } from '../territory'
 import { BattleRecorder } from './recorder'
@@ -171,7 +171,7 @@ export async function playTerritoryScenario(options: TerritoryScenarioOptions): 
     const stored = restored!
     if (stored.schemaVersion !== 2) throw new Error('A new snapshot must be schema 2.')
     expect(validateSnapshotTerritory(stored.territory).ok, 'the stored territory is legal')
-    const read = readCityTerritory(stored, legacyGridOf(run.rules.config))
+    const read = readAvailableTerritory(stored, legacyGridOf(run.rules.config))
     expect(!read.approximate && read.source === 'stored', 'the territory is read exactly from the record')
     expectEqual(read.territory, committedTerritory, 'the rebuilt territory equals the original')
     const reexported = serializeLibraryFile(await copy.exportLibrary({ appVersion: '0.0.1', exportedAt: '2026-12-09T00:00:00Z' }))
