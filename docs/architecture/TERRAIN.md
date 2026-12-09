@@ -140,4 +140,4 @@ Table validation runs once at load. Construction checks are one `Set` pass for d
 
 Integrated in E02.I: placement, move and upgrade checks (`constructionBlock` in `src/sim/landCheck.ts` calls `checkConstruction`), the `clearTerrain` command, the output tile rule (owned and walkable, via `isTraversable`), the configuration's `territory.terrain` table (validated with `validateApprovedTerrainRules` at load), the optional `territory.constructionRules` override, and the snapshot and Explorer terrain. See [TERRITORY](TERRITORY.md#integration-e02i-run).
 
-Still not done: pathfinding, line of sight, terrain-aware combat movement and the battlefield (E02.5, E06), and any UI beyond the Explorer. The combat regression references are untouched, and procedural combat is refused by the guard in [COMMANDS](COMMANDS.md#combat-guard).
+E02.5a projects the terrain kinds into a headless battlefield. E02.5b–e cover neutral terrain generation, pathfinding, line of sight and combat integration. Procedural combat is still governed by the [combat guard](COMMANDS.md#combat-guard). [BATTLEFIELD](BATTLEFIELD.md)
