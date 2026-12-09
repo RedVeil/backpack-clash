@@ -598,3 +598,55 @@ describe('hardened bounds', () => {
     expect(got.every((p) => p.x === -1 || p.x === 12)).toBe(true)
   })
 })
+
+describe('enumeration at the coordinate boundary', () => {
+  const MAX = 2 ** 30
+  const lim = { maxWidth: 16, maxHeight: 16 }
+  const shapes = [tiles(['##']), tiles(['#.', '##']), tiles(['###', '.#.']), tiles(['#', '#', '#'])]
+  const anchors: Array<[string, number, number]> = [
+    ['positive x', MAX - 2, 0],
+    ['negative x', -MAX, 0],
+    ['positive y', 0, MAX - 2],
+    ['negative y', 0, -MAX],
+    ['positive corner', MAX - 2, MAX - 2],
+    ['negative corner', -MAX, -MAX],
+  ]
+
+  it.each(anchors)('matches attachParcel exactly near %s, including rotated parcels', (_n, ax, ay) => {
+    const base = territory(parcel('hq', ['###', '###', '###'], ax, ay))
+    expect(validateTerritory(base, lim)).toEqual({ ok: true })
+    for (const shape of shapes) {
+      const got = enumeratePlacements(base, shape, lim)
+      for (const p of got) {
+        expect(attachParcel(base, { id: 'q', tiles: shape, status: 'new', ...p }, lim).ok).toBe(true)
+      }
+      const expected = new Set<string>()
+      for (const rot of [0, 1, 2, 3] as const) {
+        for (let y = ay - 8; y <= ay + 12; y++) {
+          for (let x = ax - 8; x <= ax + 12; x++) {
+            const cand: Parcel = { id: 'q', tiles: shape, x, y, rot, status: 'new' }
+            if (attachParcel(base, cand, lim).ok) {
+              expected.add(parcelTiles(cand).map((t) => `${t.x},${t.y},${t.terrain}`).join(';'))
+            }
+          }
+        }
+      }
+      const found = new Set(got.map((p) => parcelTiles({ tiles: shape, ...p }).map((t) => `${t.x},${t.y},${t.terrain}`).join(';')))
+      expect([...found].sort()).toEqual([...expected].sort())
+      expect(found.size).toBe(got.length)
+    }
+  })
+
+  it('omits only placements past the boundary and keeps the last legal one', () => {
+    const base = territory(parcel('hq', ['###', '###', '###'], MAX - 2, 0))
+    const bar = tiles(['##'])
+    const xs = enumeratePlacements(base, bar, lim).filter((p) => p.rot === 0).map((p) => p.x)
+    expect(Math.max(...xs)).toBeLessThanOrEqual(MAX - 1)
+    expect(xs).toContain(MAX - 4)
+    const tall = enumeratePlacements(base, tiles(['#', '#']), lim).filter((p) => p.rot === 0)
+    expect(tall.some((p) => p.x === MAX + 1)).toBe(false)
+    const lone = enumeratePlacements(base, tiles(['#']), lim)
+    expect(lone.some((p) => p.x === MAX + 1)).toBe(false)
+    expect(lone.some((p) => p.x === MAX - 3)).toBe(true)
+  })
+})

@@ -241,11 +241,18 @@ export function enumeratePlacements(
     const turned = rotateShape(shape, rot)
     const size = boundingRect(turned) as { w: number; h: number }
     // The combined rectangle must stay within the limits, which bounds both ranges.
+    // Every derived tile must also stay within ±MAX_COORDINATE.
     const xs = rect
-      ? range(Math.max(rect.x - size.w, rect.x + rect.w - limits.maxWidth), Math.min(rect.x + rect.w, rect.x + limits.maxWidth - size.w))
+      ? range(
+          Math.max(rect.x - size.w, rect.x + rect.w - limits.maxWidth, -MAX_COORDINATE),
+          Math.min(rect.x + rect.w, rect.x + limits.maxWidth - size.w, MAX_COORDINATE - size.w + 1),
+        )
       : [0]
     const ys = rect
-      ? range(Math.max(rect.y - size.h, rect.y + rect.h - limits.maxHeight), Math.min(rect.y + rect.h, rect.y + limits.maxHeight - size.h))
+      ? range(
+          Math.max(rect.y - size.h, rect.y + rect.h - limits.maxHeight, -MAX_COORDINATE),
+          Math.min(rect.y + rect.h, rect.y + limits.maxHeight - size.h, MAX_COORDINATE - size.h + 1),
+        )
       : [0]
     for (const y of ys) {
       for (const x of xs) {
