@@ -41,9 +41,10 @@ describe('integrated territory scenario', () => {
   })
 
   it('also runs on the small-start configuration, and round-trips its exact territory', async () => {
-    // Only these seeds leave the scenario's own preconditions (a free 2x2 beside the parcel, a forest tile with a
-    // buildable neighbourhood, rock and water) after a 7x6 headquarters takes most of a 48..64 tile start.
-    const seeds = ['mulberry32-1:3', 'mulberry32-1:4', 'mulberry32-1:6', 'mulberry32-1:13', 'mulberry32-1:29']
+    // These seeds leave the scenario's preconditions: a building site that straddles the new parcel,
+    // a forest tile the wall can stand on once cleared, and both rock and water. The compact 4×4
+    // headquarters leaves more of the 48..64 start free than the previous 7×6 did.
+    const seeds = ['mulberry32-1:1', 'mulberry32-1:2', 'mulberry32-1:3', 'mulberry32-1:4', 'mulberry32-1:5']
     const reports = []
     for (const seed of seeds) reports.push(await playTerritoryScenario({ seed, profile: 'small-start' }))
     for (const report of reports) {

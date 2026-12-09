@@ -3,6 +3,7 @@ import { balance } from '../balance'
 import { feasibleStartingSizes } from '../territory/generate'
 import {
   SMALL_START_KEEP,
+  compactDevelopmentConfig,
   configFingerprint,
   deserializeConfig,
   loadConfig,
@@ -73,11 +74,12 @@ describe('small-start development configuration', () => {
     expect(sizes).toEqual(Array.from({ length: 17 }, (_, i) => 48 + i))
   })
 
-  it('differs from the shipped catalogue only by the headquarters footprint', () => {
+  it('uses the compact catalogue, including its 4x4 headquarters', () => {
     const config = smallStartDevelopmentConfig()
-    expect(config.buildings.keep).toEqual({ ...balance.buildings.keep, w: SMALL_START_KEEP.w, h: SMALL_START_KEEP.h })
-    expect({ ...config.buildings, keep: balance.buildings.keep }).toEqual(balance.buildings)
+    expect(config.buildings).toEqual(compactDevelopmentConfig().buildings)
+    expect(config.buildings.keep).toMatchObject({ shape: 'rect', w: SMALL_START_KEEP.w, h: SMALL_START_KEEP.h })
     expect(config.units).toEqual(balance.units)
+    expect(config.buildings.keep).not.toEqual(balance.buildings.keep)
   })
 
   it('cannot keep the shipped 8x8 headquarters: no count in 48..64 holds it', () => {
@@ -105,13 +107,14 @@ describe('small-start development configuration', () => {
     expect(issuesOf(tooLow).find((issue) => issue.path === 'territory.starting.tileRange')?.message).toContain('67')
   })
 
-  it('has parcel rectangle tiers that follow the catalogue footprints', () => {
+  it('keeps the shipped footprints and gives the small start the compact parcel tiers', () => {
     const footprints = new Set(Object.values(balance.buildings).map((b) => `${b.w}x${b.h}`))
     expect([...footprints].sort()).toEqual(['2x2', '4x4', '4x6', '8x8'])
     const rects = section(smallStartDevelopmentConfig()).parcel.buildable?.rects ?? []
     expect(rects).toEqual([
+      { minParcelTiles: 4, width: 1, height: 2 },
       { minParcelTiles: 6, width: 2, height: 2 },
-      { minParcelTiles: 12, width: 2, height: 4 },
+      { minParcelTiles: 10, width: 2, height: 3 },
     ])
   })
 })
@@ -127,7 +130,7 @@ describe('generation parameters survive serialization', () => {
     const parsed = JSON.parse(text).config.territory
     expect(parsed.starting.tileRange).toEqual({ min: 48, max: 64 })
     expect(parsed.starting.buildable.minFraction).toBe(0.65)
-    expect(parsed.parcel.buildable.rects).toHaveLength(2)
+    expect(parsed.parcel.buildable.rects).toHaveLength(3)
     expect(parsed.parcel.terrain.composition.groups).toEqual([{ kinds: ['rock', 'water'], max: 0.2 }])
   })
 
@@ -190,15 +193,16 @@ describe('prepared rules keep the constraints', () => {
     const parcel = rules.procedural!.parcel
     expect(parcel.buildable?.minFraction).toBe(0.6)
     expect(parcel.buildable?.rects).toEqual([
+      { minParcelTiles: 4, width: 1, height: 2 },
       { minParcelTiles: 6, width: 2, height: 2 },
-      { minParcelTiles: 12, width: 2, height: 4 },
+      { minParcelTiles: 10, width: 2, height: 3 },
     ])
     expect(parcel.maxAttempts).toBe(40)
     expect(Object.isFrozen(parcel.buildable)).toBe(true)
     expect(Object.isFrozen(parcel.buildable?.rects)).toBe(true)
     expect(Object.isFrozen(rules.procedural?.starting.terrain.composition?.groups)).toBe(true)
     ;(config.territory as Mutable<ProceduralTerritoryConfig>).parcel.buildable!.rects![0]!.width = 9
-    expect(parcel.buildable?.rects?.[0]?.width).toBe(2)
+    expect(parcel.buildable?.rects?.[0]?.width).toBe(1)
   })
 
   it('leaves the document untouched', () => {
@@ -293,8 +297,8 @@ describe('validation of the new parameters', () => {
 
   it('rejects a reserved block that cannot hold the configured headquarters', () => {
     const config = smallStart((s) => {
-      s.starting.buildable.minRectWidth = 5
-      s.starting.buildable.minRectHeight = 5
+      s.starting.buildable.minRectWidth = 3
+      s.starting.buildable.minRectHeight = 3
     })
     expect(issuesOf(config).find((issue) => issue.path === 'territory.starting.buildable')?.code).toBe('contradiction')
   })

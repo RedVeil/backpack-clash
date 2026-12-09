@@ -3,6 +3,8 @@ import { evaluateOffers } from '../market'
 import { createMemoryDatabase, openMemoryLibrary, parseLibraryJson, serializeLibraryFile } from '../persistence/index'
 import { executeCommand, type GameplayCommand, type RejectionCode } from '../sim/commands'
 import { constructionBlock } from '../sim/landCheck'
+import { cellsFor } from '../sim/placement'
+import type { BuildingKind } from '../balance'
 import { createRun } from '../sim/run'
 import type { Cell, RunState } from '../sim/types'
 import { canonicalEqual, contentFingerprint, legacyGridOf, readAvailableTerritory, validateSnapshotTerritory } from '../snapshot/index'
@@ -90,9 +92,11 @@ export async function playTerritoryScenario(options: TerritoryScenarioOptions): 
   expect(goldAfterMove === SCENARIO_GOLD - purchase.price, 'repositioning is free')
 
   // 8. A building that straddles the new parcel makes moving it illegal. A committed parcel never moves.
-  const site = findWallSite(run, (tile) => tile.parcelId === parcelId)
-  expect(site !== null, 'the new parcel has a legal 2x2 building site')
-  run = take(run, { type: 'placeBuilding', kind: WALL, x: site!.x, y: site!.y }, log, 'place-on-new-parcel')
+  // The shipped wall is 2×2 and can straddle. The compact wall is 1×1, so that configuration uses a farm.
+  const spanning = cellsFor(WALL, 0, 0, 0, run.rules).length > 1 ? WALL : 'farm'
+  const site = findBuildingSite(run, spanning, (tile) => tile.parcelId === parcelId, true)
+  expect(site !== null, 'the new parcel has a legal building site that also touches the old land')
+  run = take(run, { type: 'placeBuilding', kind: spanning, x: site!.x, y: site!.y }, log, 'place-on-new-parcel')
   const awayTo = anotherPlacement(run, parcelId, moveTo, { ignoreBuildings: true })
   run = refuse(run, { type: 'repositionParcel', parcelId, ...awayTo }, 'building-conflict', log, 'reject-invalidating-reposition')
   run = refuse(run, { type: 'repositionParcel', parcelId: run.city.territory.parcels[0]!.id, x: 0, y: 0, rot: 0 }, 'committed-parcel', log, 'reject-committed-reposition')
@@ -114,7 +118,11 @@ export async function playTerritoryScenario(options: TerritoryScenarioOptions): 
   const fresh = ownedTiles(run.city.territory)
   const water = fresh.find((tile) => tile.terrain === 'water')
   const rock = fresh.find((tile) => tile.terrain === 'rock')
-  expect(water !== undefined && rock !== undefined, 'the land has water and rock')
+  const terrainCounts = fresh.reduce<Record<string, number>>((counts, tile) => {
+    counts[tile.terrain] = (counts[tile.terrain] ?? 0) + 1
+    return counts
+  }, {})
+  expect(water !== undefined && rock !== undefined, `the land has water and rock (seed ${options.seed}, ${JSON.stringify(terrainCounts)})`)
   run = refuse(run, { type: 'placeBuilding', kind: WALL, x: water!.x, y: water!.y }, 'terrain-blocked', log, 'reject-water')
   run = refuse(run, { type: 'placeBuilding', kind: WALL, x: rock!.x, y: rock!.y }, 'terrain-blocked', log, 'reject-rock')
   const outside = outsideCorner(run.city.territory)
@@ -242,7 +250,7 @@ function pickPurchase(run: RunState): { offerId: string; price: number; placemen
     for (const placement of offer.placements) {
       const trial = executeCommand(run, { type: 'buyParcel', offerId: offer.offerId, ...placement, expectedPrice: offer.price })
       if (!trial.ok) continue
-      const site = findWallSite(trial.run, (tile) => tile.parcelId === offer.offerId, true)
+      const site = findBuildingSite(trial.run, spanningKind(trial.run), (tile) => tile.parcelId === offer.offerId, true)
       if (site) return { offerId: offer.offerId, price: offer.price, placement }
     }
   }
@@ -262,31 +270,38 @@ function anotherPlacement(run: RunState, parcelId: string, current: Anchor, opti
       if (!trial.ok && trial.code === 'building-conflict') return placement
       continue
     }
-    if (trial.ok && findWallSite(trial.run, (tile) => tile.parcelId === parcelId, true)) return placement
+    if (trial.ok && findBuildingSite(trial.run, spanningKind(trial.run), (tile) => tile.parcelId === parcelId, true)) return placement
   }
   throw new Error('Scenario check failed: the parcel has no other legal placement for this step.')
 }
 
-const FOOTPRINT = [
-  [0, 0],
-  [1, 0],
-  [0, 1],
-  [1, 1],
-] as const
+function spanningKind(run: RunState): string {
+  return cellsFor(WALL, 0, 0, 0, run.rules).length > 1 ? WALL : 'farm'
+}
 
-/** Top-left of a legal 2x2 wall footprint that contains a tile matching `want`. `straddle` also needs old land. */
-function findWallSite(run: RunState, want: (tile: OwnedTile) => boolean, straddle = false): Cell | null {
+/** Local cells of `kind` at the origin. The search tries each of them as the tile that satisfies `want`. */
+function localFootprint(run: RunState, kind: string): Cell[] {
+  return cellsFor(kind as BuildingKind, 0, 0, 0, run.rules)
+}
+
+/**
+ * Origin of a legal footprint of `kind` that covers a tile matching `want`.
+ * `straddle` also requires a tile that does not match, so a 1×1 cannot qualify.
+ */
+function findBuildingSite(run: RunState, kind: string, want: (tile: OwnedTile) => boolean, straddle = false): Cell | null {
+  const local = localFootprint(run, kind)
   const tiles = ownedTiles(run.city.territory)
   const byKey = new Map(tiles.map((tile) => [`${tile.x},${tile.y}`, tile]))
   const taken = new Set(run.city.buildings.flatMap((building) => building.cells.map((cell) => `${cell.x},${cell.y}`)))
   for (const tile of tiles) {
-    for (const [ox, oy] of FOOTPRINT) {
-      const x = tile.x - ox
-      const y = tile.y - oy
-      const cells = FOOTPRINT.map(([dx, dy]) => ({ x: x + dx, y: y + dy }))
+    for (const anchor of local) {
+      const x = tile.x - anchor.x
+      const y = tile.y - anchor.y
+      const cells = local.map((cell) => ({ x: x + cell.x, y: y + cell.y }))
       if (cells.some((cell) => taken.has(`${cell.x},${cell.y}`))) continue
-      if (constructionBlock(run.city.territory, WALL, cells, run.rules)) continue
+      if (constructionBlock(run.city.territory, kind, cells, run.rules)) continue
       const owners = cells.map((cell) => byKey.get(`${cell.x},${cell.y}`)!)
+      if (owners.some((owner) => owner === undefined)) continue
       if (!owners.some(want)) continue
       if (straddle && owners.every(want)) continue
       return { x, y }
@@ -295,17 +310,18 @@ function findWallSite(run: RunState, want: (tile: OwnedTile) => boolean, straddl
   return null
 }
 
-/** The first forest tile (row-major) with a 2x2 footprint that is buildable once that tile is grass. */
+/** The first forest tile (row-major) whose wall footprint is buildable once that tile is grass. */
 function findForestSite(run: RunState, tiles: readonly OwnedTile[]): { tile: OwnedTile; site: Cell } | null {
+  const local = localFootprint(run, WALL)
   const byKey = new Map(tiles.map((tile) => [`${tile.x},${tile.y}`, tile]))
   const taken = new Set(run.city.buildings.flatMap((building) => building.cells.map((cell) => `${cell.x},${cell.y}`)))
   const buildable = new Set(run.rules.territory.buildableTerrains)
   for (const tile of tiles) {
     if (tile.terrain !== 'forest') continue
-    for (const [ox, oy] of FOOTPRINT) {
-      const x = tile.x - ox
-      const y = tile.y - oy
-      const cells = FOOTPRINT.map(([dx, dy]) => ({ x: x + dx, y: y + dy }))
+    for (const anchor of local) {
+      const x = tile.x - anchor.x
+      const y = tile.y - anchor.y
+      const cells = local.map((cell) => ({ x: x + cell.x, y: y + cell.y }))
       const fine = cells.every((cell) => {
         const owned = byKey.get(`${cell.x},${cell.y}`)
         if (!owned || taken.has(`${cell.x},${cell.y}`)) return false
