@@ -29,6 +29,7 @@ export function pickWeighted(rng: Rng, weights: readonly number[]): number {
     acc += weights[i]
     if (target < acc) return i
   }
+  if (last < 0) throw new Error('pickWeighted needs at least one positive weight.')
   return last
 }
 

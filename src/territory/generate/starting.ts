@@ -9,7 +9,7 @@ import { measureTerritory } from './metrics'
 import type { TerritoryMetrics } from './metrics'
 import { validateStartingParams, startingBoxes } from './params'
 import { randomInt, shuffle, takeStream } from './random'
-import { assignTerrain, drawTerrain, resolveWeights, restrictWeights } from './terrain'
+import { assignTerrain, baseWeights, buildableWeights, drawTerrain, resolveWeights } from './terrain'
 import { DEFAULT_MAX_ATTEMPTS, TerritoryGenerationError } from './types'
 import type { StartingAcceptance, StartingTerritoryParams } from './types'
 
@@ -76,16 +76,16 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
     }
 
     const weights = resolveWeights(terrainRng, params.terrain)
-    const buildableWeights = restrictWeights(weights, buildable.terrains)
+    const forBuildable = buildableWeights(weights, baseWeights(params.terrain), buildable.terrains)
     const tiles = assignTerrain(terrainRng, coords, weights, params.terrain.clustering)
 
     const spot = spots[randomInt(terrainRng, spots.length)]
     for (const t of tiles) {
       if (t.x >= spot.x && t.x < spot.x + spot.w && t.y >= spot.y && t.y < spot.y + spot.h) {
-        t.terrain = drawTerrain(terrainRng, buildableWeights)
+        t.terrain = drawTerrain(terrainRng, forBuildable)
       }
     }
-    topUpBuildable(terrainRng, tiles, buildable.terrains, buildable.minTiles, buildableWeights)
+    topUpBuildable(terrainRng, tiles, buildable.terrains, buildable.minTiles, forBuildable)
 
     const parcel: Parcel = { id: params.parcelId ?? 'starting', tiles, x: 0, y: 0, rot: 0, status: 'committed' }
     const territory: Territory = { startingTileCount: tileCount, parcels: [parcel] }

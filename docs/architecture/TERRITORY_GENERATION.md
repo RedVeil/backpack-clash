@@ -68,7 +68,7 @@ ParcelParams {
 
 ### Terrain parameters
 
-`weights` are relative, need not sum to 1, and a missing kind has weight 0. `clustering` (0 to 1) is the probability that a tile copies its west or north neighbour instead of drawing from the weights. The marginal distribution of every tile is still the weights; clustering only changes the spatial correlation, so composition does not drift as clustering rises [run: frequency test with clustering 0 and 0.8]. `weightJitter` (0 to 1) scales each weight by a factor from `[1 - j, 1 + j]` once per call, so compositions differ between parcels. There is no noise function and no biome model. Terrain has no gameplay effect here.
+`weights` are relative, need not sum to 1, and a missing kind has weight 0. Each weight is a number from 0 to `MAX_WEIGHT` (1e9, the same cap for shape weights). Larger, infinite, `NaN`, negative and non-numeric weights are `invalid-params`. The cap keeps every sum, including the sums after jitter (at most twice a weight), far inside the finite range, so selection needs no rescaling and ordinary configurations draw exactly as before [run: output fingerprints taken before and after this revision match]. `clustering` (0 to 1) is the probability that a tile copies its west or north neighbour instead of drawing from the weights. The marginal distribution of every tile is still the weights; clustering only changes the spatial correlation, so composition does not drift as clustering rises [run: frequency test with clustering 0 and 0.8]. `weightJitter` (0 to 1) scales each weight by a factor from `[1 - j, 1 + j]` once per call, so compositions differ between parcels. If jitter happens to leave every weight at 0 (a weight of 1 with jitter 1 and a draw of exactly 0, or an underflow), the configured weights are used for that call. There is no noise function and no biome model. Terrain has no gameplay effect here.
 
 ## Starting territory algorithm
 
@@ -77,7 +77,7 @@ Constructive. Nothing is generated and then tested for convexity.
 1. **Box.** List every bounding box `w x h` within the limits whose area, fill ratio, aspect ratio, thickness and room for the buildable rectangle are acceptable. Pick one uniformly. The list is empty exactly when the parameters are unsatisfiable, which is reported before any random draw.
 2. **Carve.** Remove `w * h - tileCount` tiles from the full box, one convex corner at a time (`carve.ts`). A tile is removable only if it ends both its row run and its column run, its row and column keep at least `minThickness` tiles, and, when it has two owned neighbours, the diagonal tile between them is owned. Each rule keeps its invariant, so the result is orthogonally connected and convex with no enclosed gap by construction. It is still run through `validateTerritory` before it is returned. A tile that is illegal now stays illegal, so it leaves the candidate list at once and the carve is O(area + removed).
 3. **Buildable block.** Choose uniformly among the positions where a `minRectWidth x minRectHeight` rectangle (either orientation) lies entirely on owned tiles and give those tiles buildable terrain.
-4. **Terrain.** Every other tile takes terrain from the weights, with clustering. If the territory then has fewer buildable tiles than `buildable.minTiles`, non-buildable tiles are converted in a seeded random order until it has enough. That is a repair, not a rejection, so it cannot loop. Because of the block and the repair, the buildable share ends above what the raw weights would give (provisional `small`: weights give 79% buildable tiles, results average 85%).
+4. **Terrain.** (Buildable draws use the jittered weights restricted to the buildable kinds; if jitter left none of them positive, the configured weights restricted the same way. Validation guarantees those have a positive weight, so the reserved block and the top-up always draw a buildable kind. A draw with no positive weight at all throws instead of returning an undefined terrain.) Every other tile takes terrain from the weights, with clustering. If the territory then has fewer buildable tiles than `buildable.minTiles`, non-buildable tiles are converted in a seeded random order until it has enough. That is a repair, not a rejection, so it cannot loop. Because of the block and the repair, the buildable share ends above what the raw weights would give (provisional `small`: weights give 79% buildable tiles, results average 85%).
 5. **Result.** One `committed` parcel at (0, 0), rotation 0, tiles row-major, `startingTileCount` equal to the tile count.
 
 `acceptance` adds measurable constraints that the construction does not guarantee. A territory that violates one is discarded and the attempt repeats with a new box, carve and terrain.
@@ -86,7 +86,7 @@ Constructive. Nothing is generated and then tested for convexity.
 
 | Situation | Behavior |
 |---|---|
-| Parameters malformed | `invalid-params`, no draw |
+| Parameters malformed, at any nesting depth (a missing, `null`, array or wrongly typed nested object, a bad weight or acceptance entry) | `invalid-params`, no draw. The validators check each nested object's type before reading it, so malformed input never surfaces as a `TypeError` [run: table of malformed shapes] |
 | Parameters well formed and provably impossible (tiles above the limits, rectangle outside the limits or larger than the tile count, buildable minimum above the tile count, no buildable terrain with weight, no admissible box) | `unsatisfiable`, no draw |
 | A box cannot be carved to the count | That box is dropped and the attempt counts. Other boxes remain |
 | The carved shape has no room for the buildable rectangle, or acceptance fails | The attempt counts |
@@ -188,16 +188,41 @@ Cost grows with the limits, because the box list and the feasibility checks scan
 
 ### The market agent (E02.3)
 
+E02.3 is merged: [LAND_MARKET](LAND_MARKET.md). It defines the generator contract and imports nothing from this module. `refreshMarket` hands the generator `rng.derive("market-refresh-<n>")`, calls it up to `maxGenerationAttempts` times with that same stream, and uses only the returned `tiles`. This module fits that shape:
+
 ```ts
-const rng = createRng(runSeed).derive(`offers:${round}`)          // caller owns the label scheme
-const offers = Array.from({ length: offerCount }, (_, i) =>
-  generateParcel(rng, { ...config.territory.parcel, id: `offer:${round}:${i}` }))
-const fits = offers.filter((p) => enumeratePlacements(territory, p.tiles, limits).length > 0)
+const generate: ParcelGenerator = (rng) => generateParcel(rng, { ...config.territory.parcel, id: 'market' }).tiles
 ```
 
-- Calling `generateParcel` repeatedly on one `Rng` yields a different parcel each call and a reproducible sequence. A reroll uses a new derived label.
-- The generator does not look at the territory. The market agent decides what to do with offers that fit nowhere (offer anyway, redraw, or filter), which is a design decision that is not in this slice. In a test with the provisional configuration, over 90% of parcels fit beside a freshly generated territory in a 20x20 limit [run]; that figure is not a design target.
-- Throwing is the failure channel. A market that must never throw validates its configuration once, with `validateParcelParams`, at load time.
+- Repeated calls on one stream give a different parcel each time and a reproducible sequence, because each call takes one draw (see Deterministic randomness). The market assigns the offer's identity, so the `id` here is a placeholder the market never reads.
+- The generator does not look at the territory. The market keeps a shape only if `enumeratePlacements` finds a legal attachment and counts the rest as `rejected`.
+- `generateParcel` throws on failure. The market accepts a returned `GenerationFailure` or a thrown `ParcelGenerationError` and lets every other throw propagate, so the integration layer adapts, with the adapter living in the integration layer, not in `src/market` or here:
+
+| `TerritoryGenerationError.code` | Meaning | Adapted to |
+|---|---|---|
+| `invalid-params` | The configuration is malformed | `impossible` |
+| `unsatisfiable` | The configuration can never produce a result | `impossible` |
+| `attempts-exhausted` | This draw ran out of attempts | `exhausted` |
+| `internal-invalid` | A generator defect | Not adapted: rethrown |
+| Any other error (`TypeError`, a bug in the caller) | A programming error | Not adapted: rethrown |
+
+```ts
+function toGenerationFailure(error: unknown): GenerationFailure {
+  if (error instanceof TerritoryGenerationError) {
+    if (error.code === 'invalid-params' || error.code === 'unsatisfiable') return { ok: false, code: 'impossible', message: error.message }
+    if (error.code === 'attempts-exhausted') return { ok: false, code: 'exhausted', message: error.message }
+  }
+  throw error
+}
+const generate: ParcelGenerator = (rng) => {
+  try { return generateParcel(rng, params).tiles } catch (e) { return toGenerationFailure(e) }
+}
+```
+
+- `impossible` stops a refresh at once with `generator-impossible`, which is the right outcome: `invalid-params` and `unsatisfiable` depend only on the parameters, so a retry cannot change them. Validate the configuration with `validateParcelParams` when it is loaded so this surfaces at load time instead of in round 3.
+- `exhausted` is counted in the market's `failed` and `attempts` and retried. For parcels it can only come from a blocked `stepped` carve, which did not occur in the randomized sweep.
+- The same adapter shape fits the starting territory, which the market does not use: `generateStartingTerritory` is called once at run creation, where `impossible` and `exhausted` should both fail run creation.
+- A test applies this mapping to every error code against the market's published failure shape, without importing `src/market` [run].
 
 ### Configuration, RunState, snapshots [design]
 
@@ -222,7 +247,7 @@ Nothing here edits those modules. Requirements for the integration slice:
 
 ## Tests [run]
 
-`src/territory/generate/generate.test.ts` (182 tests with the analysis test) covers:
+`src/territory/generate/generate.test.ts`, `hardening.test.ts` and `analysis.test.ts` cover:
 
 - 1,000 seeds per starting configuration (three configurations) checked against `validateTerritory` and against the independent predicates from `geometry.ts`: connectivity, convexity, no enclosed gap; exact tile count; one committed parcel; limits, fill ratio, aspect ratio, row and column thickness; buildable minimum and a buildable rectangle of the required size.
 - 1,000 seeds of parcels: `validateParcel` with the limits, status `new`, rotation 0, origin (0, 0), normalized row-major, count and size in range, connected.
@@ -233,6 +258,7 @@ Nothing here edits those modules. Requirements for the integration slice:
 - Boundaries of the existing geometry: 256x256 limits filled exactly, a 1x1 territory, a 1xN strip, one tile under a full box, one tile over the limits, a hand-built U parcel accepted by `validateParcel`, generated parcels attached with `enumeratePlacements` and `attachParcel`.
 - Metrics against a hand-computed L-shaped territory and an empty territory.
 - A randomized sweep of 400 starting and 400 parcel configurations: each produced a legal result or a named failure, never `internal-invalid`.
+- `hardening.test.ts`: fingerprints of ordinary output taken before the hardening and unchanged after; weights at `MAX_WEIGHT` on every kind with jitter; rejection of oversized, infinite, `NaN`, negative and non-numeric weights; underflowing weights; zero effective buildable weights after jitter (forced with a scripted stream) falling back to the configured weights; 500 jittered territories meeting the buildable minimum; malformed nested objects, including `acceptance.maxTerrainFraction`, at every level of both parameter types, each giving `invalid-params`; the documented error adaptation, with `internal-invalid` and a `TypeError` propagating.
 - A scan of the generator sources for platform random calls, the clock (outside the analysis timer), Phaser and DOM access.
 
 ## Limitations

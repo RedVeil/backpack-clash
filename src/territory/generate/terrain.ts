@@ -3,6 +3,7 @@ import { compareCoords, coordKey } from '../geometry'
 import type { Coord, ParcelTile, TerrainKind } from '../types'
 import { TERRAIN_KINDS } from '../types'
 import { pickWeighted, randomInt } from './random'
+import { MAX_WEIGHT } from './types'
 import type { TerrainParams } from './types'
 
 /** Message for the first problem in the terrain parameters, or `null`. */
@@ -14,8 +15,8 @@ export function terrainParamsIssue(terrain: TerrainParams | undefined, label: st
   for (const [kind, value] of Object.entries(weights)) {
     if (!TERRAIN_KINDS.includes(kind as TerrainKind)) return `${label}.weights has unknown terrain "${kind}".`
     if (value === undefined) continue
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-      return `${label}.weights.${kind} must be a finite number of at least 0.`
+    if (typeof value !== 'number' || !(value >= 0 && value <= MAX_WEIGHT)) {
+      return `${label}.weights.${kind} must be a number from 0 to ${MAX_WEIGHT}.`
     }
     if (value > 0) positive = true
   }
@@ -35,11 +36,16 @@ export function terrainParamsIssue(terrain: TerrainParams | undefined, label: st
  * per terrain kind when jitter is on and not at all otherwise.
  */
 export function resolveWeights(rng: Rng, terrain: TerrainParams): number[] {
-  const base = TERRAIN_KINDS.map((kind) => terrain.weights[kind] ?? 0)
+  const base = baseWeights(terrain)
   const jitter = terrain.weightJitter ?? 0
   if (jitter === 0) return base
   const scaled = base.map((w) => w * (1 + jitter * (2 * rng.nextFloat() - 1)))
   return scaled.some((w) => w > 0) ? scaled : base
+}
+
+/** The configured weights aligned with `TERRAIN_KINDS`, before any jitter. */
+export function baseWeights(terrain: TerrainParams): number[] {
+  return TERRAIN_KINDS.map((kind) => terrain.weights[kind] ?? 0)
 }
 
 export function drawTerrain(rng: Rng, weights: readonly number[]): TerrainKind {
@@ -49,6 +55,17 @@ export function drawTerrain(rng: Rng, weights: readonly number[]): TerrainKind {
 /** Weights with every kind outside `kinds` set to 0. */
 export function restrictWeights(weights: readonly number[], kinds: readonly TerrainKind[]): number[] {
   return weights.map((w, i) => (kinds.includes(TERRAIN_KINDS[i]) ? w : 0))
+}
+
+/**
+ * Weights for terrain that must be buildable: the jittered weights restricted
+ * to `kinds`, or, when jitter has left none of them positive, the configured
+ * weights restricted the same way. Parameter validation guarantees that
+ * fallback has a positive weight, so a draw from the result always succeeds.
+ */
+export function buildableWeights(effective: readonly number[], configured: readonly number[], kinds: readonly TerrainKind[]): number[] {
+  const restricted = restrictWeights(effective, kinds)
+  return restricted.some((w) => w > 0) ? restricted : restrictWeights(configured, kinds)
 }
 
 /**

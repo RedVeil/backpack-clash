@@ -3,7 +3,7 @@ import type { TerrainKind } from '../types'
 import { validateLimits } from '../validate'
 import { lSolutionsFor, rectanglePairsFor, steppedBoxesFor } from './parcelShapes'
 import { terrainParamsIssue } from './terrain'
-import { PARCEL_SHAPE_KINDS } from './types'
+import { MAX_WEIGHT, PARCEL_SHAPE_KINDS } from './types'
 import type {
   GenerationCheck,
   GenerationErrorCode,
@@ -117,7 +117,7 @@ export function validateStartingParams(params: StartingTerritoryParams): Generat
 function acceptanceParamsIssue(params: StartingTerritoryParams): string | null {
   const a = params.acceptance
   if (a === undefined) return null
-  if (!a || typeof a !== 'object') return 'acceptance must be an object.'
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return 'acceptance must be an object.'
   if (a.minBuildableFraction !== undefined && !isFraction(a.minBuildableFraction)) {
     return 'acceptance.minBuildableFraction must be a number from 0 to 1.'
   }
@@ -126,6 +126,9 @@ function acceptanceParamsIssue(params: StartingTerritoryParams): string | null {
     if (v !== undefined && !isInt(v, 0)) return `acceptance.${key} must be an integer of at least 0.`
   }
   if (a.maxTerrainFraction !== undefined) {
+    if (!a.maxTerrainFraction || typeof a.maxTerrainFraction !== 'object' || Array.isArray(a.maxTerrainFraction)) {
+      return 'acceptance.maxTerrainFraction must be an object of terrain fractions.'
+    }
     for (const [kind, value] of Object.entries(a.maxTerrainFraction)) {
       if (!TERRAIN_KINDS.includes(kind as TerrainKind)) return `acceptance.maxTerrainFraction has unknown terrain "${kind}".`
       if (value !== undefined && !isFraction(value)) return `acceptance.maxTerrainFraction.${kind} must be a number from 0 to 1.`
@@ -153,8 +156,8 @@ export function validateParcelParams(params: ParcelParams): GenerationCheck {
   for (const [kind, value] of Object.entries(shape.weights)) {
     if (!PARCEL_SHAPE_KINDS.includes(kind as ParcelShapeKind)) return fail('invalid-params', `shape.weights has unknown kind "${kind}".`)
     if (value === undefined) continue
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-      return fail('invalid-params', `shape.weights.${kind} must be a finite number of at least 0.`)
+    if (typeof value !== 'number' || !(value >= 0 && value <= MAX_WEIGHT)) {
+      return fail('invalid-params', `shape.weights.${kind} must be a number from 0 to ${MAX_WEIGHT}.`)
     }
     if (value > 0) positive = true
   }

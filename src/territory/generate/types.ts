@@ -108,5 +108,12 @@ export type ParcelParams = {
   terrain: TerrainParams
 }
 
+/**
+ * Largest accepted terrain or shape weight. Weights are relative, so any
+ * ordinary scale works; the cap keeps every sum, and every sum after weight
+ * jitter (at most twice a weight), far inside the finite range.
+ */
+export const MAX_WEIGHT = 1e9
+
 /** Bound on whole-territory attempts when `maxAttempts` is omitted. An algorithm bound, not a gameplay value. */
 export const DEFAULT_MAX_ATTEMPTS = 32
