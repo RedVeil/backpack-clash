@@ -407,7 +407,11 @@ function evaluateUpgrade(run: RunState, command: UpgradeBuildingCommand): Comman
     footprint: current.cells,
     output,
   }
-  if (!sameCells(cellsFor(option.into as PlacedBuilding['kind'], current.x, current.y, current.rot, run.rules), current.cells)) {
+  const into = option.into as PlacedBuilding['kind']
+  const sameFootprint =
+    sameCells(cellsFor(into, current.x, current.y, current.rot, run.rules), current.cells) &&
+    facingAt(into, current.rot, current.facing, run.rules) === current.facing
+  if (!sameFootprint) {
     return rejection('footprint-changed', 'A specialization keeps the footprint of the building it replaces.', quote)
   }
   if (run.rules.territory.mode === 'procedural') {

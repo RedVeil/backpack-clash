@@ -1,10 +1,20 @@
 import { validateConfig } from '../config/validate'
-import type { GameConfig } from '../config/types'
+import type { FootprintCellConfig, GameConfig, OutputAnchorConfig } from '../config/types'
+
+/**
+ * Canonical footprint from the stored document, kept only when that document
+ * states explicit cells or an authored output. A plain rectangle has none, and
+ * its military arrow stays the calculated midpoint of the captured cells.
+ */
+export type StoredFootprint =
+  | { shape: 'rect'; w: number; h: number; output: OutputAnchorConfig }
+  | { shape: 'cells'; cells: readonly FootprintCellConfig[]; output?: OutputAnchorConfig }
 
 export type BuildingDefinition = {
   label: string
   /** True when the stored document gives this kind a spawn id. */
   military: boolean
+  footprint: StoredFootprint | null
 }
 
 /**
@@ -27,9 +37,17 @@ export function readHistoricalDefinitions(config: unknown): HistoricalDefinition
   const buildings = new Map<string, BuildingDefinition>()
   for (const [kind, definition] of Object.entries(body.buildings)) {
     const spawns = definition.spawns
+    const output = definition.output
+    const footprint: StoredFootprint | null =
+      definition.shape === 'cells'
+        ? { shape: 'cells', cells: definition.cells.map((cell) => ({ x: cell.x, y: cell.y })), ...(output ? { output: { ...output } } : {}) }
+        : output
+          ? { shape: 'rect', w: definition.w, h: definition.h, output: { ...output } }
+          : null
     buildings.set(kind, {
       label: definition.label,
       military: typeof spawns === 'string' && spawns.length > 0,
+      footprint,
     })
   }
   return { grid: body.grid, buildings }
