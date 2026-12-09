@@ -78,7 +78,7 @@ Whole-territory checks run in this order and the first failure wins. Every size 
 
 `attachParcel` and `repositionParcel` add `unknown-parcel` and `committed-parcel`. Parcel data is checked first, then the whole territory. A hole is also a row and column gap; the hole code is reported first because it names the stronger defect. A U shape or a notch that breaks a line is a gap, not a hole. An indentation open to the outside that leaves every row and column in one run (an L, a plus, a step) is legal.
 
-Gaps are never filled. Battlefield gap filling is a separate combat operation (E02.5).
+Territory ownership never fills gaps. The derived combat view classifies them as neutral grass. [BATTLEFIELD](BATTLEFIELD.md)
 
 ### Placement enumeration
 
@@ -93,7 +93,7 @@ The parallel slices each own new files and only import from `src/territory/`. Ch
 | E02.2 seeded starting territory and parcel generation | `src/territory/generate/` (new) | `TerritoryLimits`, `Parcel`, `validateTerritory`, `attachParcel`, a seeded generator passed in (`mulberry32-1`, never `Math.random`) | `generateStartingTerritory(rng, params): Territory` and `generateParcel(rng, params): Parcel` (status `new`, `x`=`y`=0, any terrain mix). Output always passes `validateTerritory`. Params (shape sizes, terrain weights, limits) come from configuration, not constants |
 | E02.3 land market, pricing, acquisition commands | `src/market/` (new) | `additionalTileCount`, `tileCount`, `attachParcel`, `repositionParcel`, `commitParcels`, `enumeratePlacements` | `priceParcel(parcel, additionalOwnedTiles, pricing): number`, `rollOffers(rng, ...)`, command evaluators for buy, reposition and reward grant that return the territory codes above. Pricing values in configuration. Does not touch `src/sim/commands.ts` until the integration slice |
 | E02.4 terrain properties and construction validation | `src/terrain/` (new) | `OccupancyIndex`, `TerrainKind` | Terrain property table (buildable, passable, movement cost, blocks shots in/through/out) and `constructionIssue(index, cells): 'not-owned' | 'terrain-blocked' | null`. Pure; not wired into `placeBuilding` until integration |
-| E02.5 battlefield assembly and terrain-aware combat | `src/sim/world.ts` successor, combat inputs | Two territories, terrain table | Battle map from two territories: neutral gap fill inside each bounding rectangle, frontage connection, minimum height and separation, seeded neutral terrain, guaranteed route. Bumps the same topology revision the flow cache uses ([PERFORMANCE](PERFORMANCE.md)) |
+| E02.5 battlefield assembly and terrain-aware combat | `src/battlefield/` and later combat integration | Two territories, explicit battlefield parameters, terrain table for the follow-up adapters | E02.5a composes the envelope and gap fill. E02.5b–d add neutral terrain, route guarantees, movement and line of sight. E02.5e integrates the result into combat. [BATTLEFIELD](BATTLEFIELD.md) |
 | E02.6 integrated territory UI and playtesting | `src/game/` | Everything above through shared commands | Parcel shop, ghost placement and repositioning, overlays, recording of every pre-battle city |
 
 E02.2, E02.3 and E02.4 share only the types in `src/territory/types.ts`. None of them needs another to merge first. `TerrainKind` is the single shared vocabulary: adding a terrain means editing `TERRAIN_KINDS` once, in a PR that updates E02.4's table.
@@ -140,7 +140,7 @@ The Explorer draws the stored land and terrain with buildings on top, hatches un
 
 ### Combat geometry
 
-- `src/sim/world.ts` builds the battle map from two territories (E02.5): the mirrored lane and `LANE_*` constants give way to a composed map. Owned tiles are placeable; neutral gap-fill tiles are traversable and never owned.
+- E02.5a assembles two territories in `src/battlefield/`. Gap-fill tiles are traversable in the derived battlefield and construction still reads the city territory. `src/sim/world.ts` serves the legacy lane until the procedural integration. [BATTLEFIELD](BATTLEFIELD.md)
 - Any map whose shape or terrain differs from the 68×30 rectangle must bump the same occupancy and topology revision the flow cache and cost table use, or cached fields go stale ([PERFORMANCE](PERFORMANCE.md) section 6). Profile `computeFlow` before accepting larger maps; the thresholds there apply.
 - The regression references in `src/sim/regression/reference.ts` must be unchanged for legacy cities. A difference there is a rules change and needs a `RULES_VERSION` bump and an owner decision.
 

@@ -42,13 +42,7 @@ In procedural mode the output tile must be owned and walkable, and repositioning
 
 Legacy rectangular fights are unchanged: the regression references were not regenerated, and a full rectangle still occupies every cell of its box. Irregular buildings on a legacy square are playable in combat. `resolveSiege` spawns on the authored output when the kind has one, and the enemy spawn is that tile mirrored across the lane.
 
-E02.5 still has to:
-
-- Assemble a variable battlefield and fill unowned gaps inside the city's bounding rectangle with neutral tiles. The gaps are the tiles that are not owned, not the empty corners of a building's box. Those corners are already open.
-- Make pathfinding, collision and line of sight read terrain. They read building occupancy only. Rock, water and forest do not affect a fight.
-- Carry the authored output through battlefield assembly the same way `makeSimBuildings` does, including the horizontal mirror.
-- Keep tower range and the target mark on the occupied-cell centroid.
-- Remove the guard in `src/sim/battleMode.ts` only once that battlefield is valid. This package does not.
+E02.5a assembles the variable battlefield and provides transforms for the occupied cells and the authored output, including the horizontal mirror. Later slices combine these transforms with terrain-aware routing and sight. Integration must preserve occupied-cell centroids for towers and target marks and validate the full combat path before replacing the guard. [BATTLEFIELD](BATTLEFIELD.md)
 
 ## Compact catalogue and the small start
 
