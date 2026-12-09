@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { balance } from '../balance'
-import { localToWorldCell, reflectCell, reflectFacing, reflectPoint } from '../battlefield'
+import { assembleBattlefield, localToWorldCell, reflectCell, reflectFacing, reflectPoint } from '../battlefield'
 import { checkNeutralRoutes } from '../battlefield/neutral'
 import { PROVISIONAL_PROCEDURAL_BATTLEFIELD, smallStartDevelopmentConfig } from '../config'
 import { rivalForWins } from '../content/rivals'
@@ -191,6 +191,32 @@ describe('battle preparation', () => {
     const oneFront = cityOn(grass, (x, y) => x === 10 && y !== 4 ? 'water' : 'grass')
     expect(prepareBattle(oneFront, opponent, grass, SEED)).toMatchObject({
       ok: false, code: 'permanent-terrain-obstruction', connectivity: { requiredRoutes: 2, routesFound: 1 },
+    })
+  })
+
+  it('detects two frontage networks that leave a valid output disconnected from the opposing HQ', () => {
+    const rules = rulesWith({ ...defaults, minHeight: 13, separation: { min: 0, max: 0 } })
+    const source = cityOn(rules, (_, y) => y === 4 ? 'rock' : 'grass', 0, 0, 11, 13)
+    const opponent = cityOn(rules, (_, y) => y === 4 ? 'water' : 'grass', 0, 0, 11, 13)
+    source.buildings = [
+      makeBuilding('keep', 'hq', 5, 7, 0, { locked: true }, rules),
+      makeBuilding('barracks', 'north-output', 1, 0, 0, {}, rules),
+    ]
+    opponent.buildings = [makeBuilding('keep', 'hq', 5, 7, 0, { locked: true }, rules)]
+    const output = authoredOutput(source.buildings[1], rules)!.cell
+    const field = assembleBattlefield(source.territory, opponent.territory, { ...defaults, neutralTiles: 0, minHeight: 13 })
+    if (!field.ok) throw new Error(field.message)
+    expect(checkNeutralRoutes(field.battlefield, rules.territory.terrain, 2, {
+      endpoints: [[output, { x: 5, y: 6 }], [{ x: 16, y: 6 }]],
+    })).toMatchObject({ ok: true, connectivity: { viable: true, routesFound: 2, unreachableEndpoints: [] } })
+
+    expect(prepareBattle(source, opponent, rules, SEED)).toMatchObject({
+      ok: false, code: 'permanent-terrain-obstruction',
+      connectivity: { routesFound: 2, unreachableEndpoints: [], outputsWithoutHeadquartersRoute: [{ side: 0, cell: output }] },
+    })
+    expect(prepareBattle(opponent, source, rules, SEED)).toMatchObject({
+      ok: false, code: 'permanent-terrain-obstruction',
+      connectivity: { routesFound: 2, outputsWithoutHeadquartersRoute: [{ side: 1, cell: { x: 21 - output.x, y: output.y } }] },
     })
   })
 

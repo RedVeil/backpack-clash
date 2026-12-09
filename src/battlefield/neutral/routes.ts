@@ -4,12 +4,16 @@ import type { Coord } from '../../territory'
 import { forEachNeighbor, makeRouteGrid, type NeutralRouteInputs, type RouteGrid } from './grid'
 import type { InputFailure } from './params'
 
+type RouteEndpoint = Readonly<{ side: 0 | 1; cell: Readonly<Coord> }>
+
 export type RouteDiagnostics = Readonly<{
   viable: boolean
   requiredRoutes: number
   /** Exact on failure to reach requiredRoutes, capped at requiredRoutes otherwise. */
   routesFound: number
-  unreachableEndpoints: readonly { side: 0 | 1; cell: Coord }[]
+  unreachableEndpoints: readonly RouteEndpoint[]
+  /** Present when headquarters routes were requested. Positions and sides are in world space. */
+  outputsWithoutHeadquartersRoute?: readonly RouteEndpoint[]
 }>
 
 export function checkNeutralRoutes(
@@ -25,33 +29,59 @@ export function checkNeutralRoutes(
 
 export function traceRoutes(grid: RouteGrid, open: Uint8Array, requiredRoutes: number, order = 0) {
   const { reserved, routesFound } = disjointRoutes(grid, open, requiredRoutes, order)
-  const unreachableEndpoints: { side: 0 | 1; cell: Coord }[] = []
+  const unreachableEndpoints: RouteEndpoint[] = []
+  const outputsWithoutHeadquartersRoute: RouteEndpoint[] = []
   for (const side of [0, 1] as const) {
-    if (grid.ends[side].length === 0) continue
-    const parent = pathTree(grid, open, grid.fronts[1 - side], order)
-    for (const endpoint of grid.ends[side]) {
-      if (parent[endpoint] < 0) {
-        const world = grid.toWorld(endpoint)
-        const worldSide = (grid.flipped ? 1 - side : side) as 0 | 1
-        unreachableEndpoints.push({ side: worldSide, cell: { x: world % grid.width, y: Math.floor(world / grid.width) } })
-        continue
-      }
-      let i = endpoint
-      while (reserved[i] !== 2) {
-        reserved[i] = 2
-        if (parent[i] === i) break
-        i = parent[i]
-      }
-    }
-    // A tree rooted at the other frontage cannot reuse the first tree's suffix.
-    for (let i = 0; i < reserved.length; i++) if (reserved[i] === 2) reserved[i] = 1
+    reservePaths(grid, open, grid.fronts[1 - side], grid.ends[side], order, reserved, side, unreachableEndpoints)
   }
-  unreachableEndpoints.sort((a, b) => a.side - b.side || a.cell.y - b.cell.y || a.cell.x - b.cell.x)
+  if (grid.headquarters) {
+    for (const side of [0, 1] as const) {
+      const outputs = grid.headquarters.outputs[side]
+      if (!outputs.length) continue
+      const roots = grid.headquarters.approaches[1 - side]
+      // Reuse the protected terrain and existing reservations when they already connect an output.
+      const protectedOpen = open.map((passable, i) => passable && (!grid.eligible[i] || reserved[i]) ? 1 : 0)
+      const protectedTree = pathTree(grid, protectedOpen, roots, order)
+      const unconnected = outputs.filter(index => protectedTree[index] < 0)
+      reservePaths(grid, open, roots, unconnected, order, reserved, side, outputsWithoutHeadquartersRoute)
+    }
+  }
   const connectivity: RouteDiagnostics = {
-    viable: routesFound >= requiredRoutes && unreachableEndpoints.length === 0,
-    requiredRoutes, routesFound, unreachableEndpoints,
+    viable: routesFound >= requiredRoutes && !unreachableEndpoints.length && !outputsWithoutHeadquartersRoute.length,
+    requiredRoutes, routesFound,
+    unreachableEndpoints: unreachableEndpoints.sort(compareEndpoints),
+    ...(grid.headquarters ? { outputsWithoutHeadquartersRoute: outputsWithoutHeadquartersRoute.sort(compareEndpoints) } : {}),
   }
   return { reserved, connectivity }
+}
+
+function compareEndpoints(a: RouteEndpoint, b: RouteEndpoint): number {
+  return a.side - b.side || a.cell.y - b.cell.y || a.cell.x - b.cell.x
+}
+
+/** Reserve the union of the paths to the nearest root using a single multi-source search. */
+function reservePaths(
+  grid: RouteGrid, open: Uint8Array, roots: readonly number[], endpoints: readonly number[],
+  order: number, reserved: Uint8Array, side: 0 | 1, unreachable: RouteEndpoint[],
+): void {
+  if (!endpoints.length) return
+  const parent = pathTree(grid, open, roots, order)
+  const worldSide = (grid.flipped ? 1 - side : side) as 0 | 1
+  for (const endpoint of endpoints) {
+    if (parent[endpoint] < 0) {
+      const world = grid.toWorld(endpoint)
+      unreachable.push({ side: worldSide, cell: { x: world % grid.width, y: Math.floor(world / grid.width) } })
+      continue
+    }
+    let i = endpoint
+    while (reserved[i] !== 2) {
+      reserved[i] = 2
+      if (parent[i] === i) break
+      i = parent[i]
+    }
+  }
+  // A search with different roots cannot reuse this search's suffix.
+  for (let i = 0; i < reserved.length; i++) if (reserved[i] === 2) reserved[i] = 1
 }
 
 function pathTree(grid: RouteGrid, open: Uint8Array, roots: readonly number[], order: number): Int32Array {

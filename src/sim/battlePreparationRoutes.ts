@@ -13,9 +13,7 @@ type CityProjection = {
 type BothCities = readonly [CityProjection, CityProjection]
 
 export type TacticalDeployment = Readonly<{
-  routes: Omit<RouteDiagnostics, 'unreachableEndpoints'> & {
-    readonly unreachableEndpoints: readonly Readonly<{ side: BattlefieldSide; cell: Readonly<Cell> }>[]
-  }
+  routes: RouteDiagnostics
   headquartersWithoutApproach: readonly BattlefieldSide[]
   warnings: readonly ('destructible-building-obstruction' | 'tactical-congestion')[]
 }>
@@ -33,12 +31,13 @@ function approaches(field: Battlefield, city: CityProjection, side: BattlefieldS
   })
 }
 
-/** A single approach per keep is reserved. Ties follow city-local row-major order. */
+/** Select an approach per keep for the frontage check, and collect candidates for output routes. */
 export function planPermanentEndpoints(field: Battlefield, table: TerrainTable, cities: BothCities) {
+  const candidates = [approaches(field, cities[0], 0), approaches(field, cities[1], 1)] as const
   const selected = ([0, 1] as const).map(side => {
     const reached = reachableFromOpposingFrontage(field, table, side)
     const direction = side === 0 ? 1 : -1
-    return approaches(field, cities[side], side)
+    return candidates[side]
       .sort((a, b) => a.y - b.y || direction * (a.x - b.x))
       .find(cell => reached[field.indexOf(cell)!])
   })
@@ -46,10 +45,15 @@ export function planPermanentEndpoints(field: Battlefield, table: TerrainTable, 
   if (!left || !right) {
     return { ok: false, sides: ([0, 1] as const).filter(side => !selected[side]) } as const
   }
+  const deployment = [outputs(cities[0]), outputs(cities[1])] as const
   return {
     ok: true,
     approaches: [left, right],
-    endpoints: [[...outputs(cities[0]), left], [...outputs(cities[1]), right]],
+    endpoints: [[...deployment[0], left], [...deployment[1], right]],
+    headquartersRoutes: {
+      outputs: deployment,
+      approaches: [deployment[1].length ? candidates[0] : [], deployment[0].length ? candidates[1] : []],
+    },
   } as const
 }
 

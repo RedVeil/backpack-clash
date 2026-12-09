@@ -4,7 +4,7 @@ import { smallStartDevelopmentConfig } from '../config'
 import { createProceduralRival, type ProceduralRivalProfile } from '../content/proceduralRivals'
 import { attachParcel, commitParcels, enumeratePlacements } from '../territory'
 import { generateParcel, TerritoryGenerationError } from '../territory/generate'
-import { prepareBattle } from './battlePreparation'
+import { prepareBattle, type BattlePreparationFailure } from './battlePreparation'
 import { createRng, deriveSeed, formatSeed } from './rng'
 import { prepareRules } from './rules'
 
@@ -17,7 +17,10 @@ it('measures preparation for a fixed sample of 1,600 procedural matchups', () =>
   const times: number[] = []
   const geometry: Record<string, number> = {}
   const separations: Record<string, number> = {}
-  const failures: Record<string, number> = {}
+  const fixtureFailures: Record<string, number> = {}
+  const expansionFailures: Record<string, number> = {}
+  const preparationFailures: Record<string, number> = {}
+  const preparationFailureDetails: { seed: string; failure: BattlePreparationFailure }[] = []
   const warnings: Record<string, number> = {}
   const fixtureFailuresByProfile: Record<string, number> = {}
   const increment = (counts: Record<string, number>, key: string) => { counts[key] = (counts[key] ?? 0) + 1 }
@@ -38,7 +41,7 @@ it('measures preparation for a fixed sample of 1,600 procedural matchups', () =>
       if (!left.ok) increment(fixtureFailuresByProfile, leftProfile)
       if (!right.ok) increment(fixtureFailuresByProfile, rightProfile)
       const codes = [left, right].map(result => result.ok ? 'ok' : result.code)
-      increment(failures, `fixture:${codes.join('/')}`)
+      increment(fixtureFailures, codes.join('/'))
       continue
     }
 
@@ -50,18 +53,18 @@ it('measures preparation for a fixed sample of 1,600 procedural matchups', () =>
         generated = generateParcel(createRng(deriveSeed(root, 'parcel')), rules.territory.procedural!.parcel)
       } catch (error) {
         if (!(error instanceof TerritoryGenerationError)) throw error
-        increment(failures, `expansion:${error.code}`)
+        increment(expansionFailures, error.code)
         continue
       }
       const { territory } = player
       const placement = enumeratePlacements(territory, generated.tiles, rules.territory.limits)[0]
       if (!placement) {
-        increment(failures, 'expansion:no-legal-placement')
+        increment(expansionFailures, 'no-legal-placement')
         continue
       }
       const attached = attachParcel(territory, { ...generated, ...placement, status: 'new' }, rules.territory.limits)
       if (!attached.ok) {
-        increment(failures, `expansion:${attached.code}`)
+        increment(expansionFailures, attached.code)
         continue
       }
       player = { ...player, territory: commitParcels(attached.territory) }
@@ -87,11 +90,15 @@ it('measures preparation for a fixed sample of 1,600 procedural matchups', () =>
       swapped++
     }
     if (!result.ok) {
-      increment(failures, result.code === 'neutral-generation-failed' ? `${result.code}:${result.cause.code}` : result.code)
+      increment(preparationFailures, result.code === 'neutral-generation-failed' ? `${result.code}:${result.cause.code}` : result.code)
+      preparationFailureDetails.push({ seed, failure: result })
       continue
     }
     const { context } = result
-    if (context.mode !== 'procedural' || !context.neutral.connectivity.viable) throw new Error('Preparation violated the route contract.')
+    if (context.mode !== 'procedural' || !context.neutral.connectivity.viable ||
+        context.neutral.connectivity.outputsWithoutHeadquartersRoute?.length !== 0) {
+      throw new Error(`Preparation violated the route contract for ${seed}.`)
+    }
     successes++
     if (expand) successfulExpansions++
     if (context.battlefield.cities[0].localBounds.h !== context.battlefield.cities[1].localBounds.h) unequalHeights++
@@ -105,12 +112,15 @@ it('measures preparation for a fixed sample of 1,600 procedural matchups', () =>
   const orderedGeometry = Object.fromEntries(Object.entries(geometry).sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })))
   console.log(JSON.stringify({
     attempted: SAMPLE_SIZE, preparationCalls: times.length, successes, expanded, successfulExpansions,
-    unequalHeights, swapped, failures, fixtureFailuresByProfile, geometry: orderedGeometry, separations, warnings,
+    unequalHeights, swapped, fixtureFailures, fixtureFailuresByProfile, expansionFailures, preparationFailures,
+    preparationFailureDetails, geometry: orderedGeometry, separations, warnings,
     preparationMs: { p50: p(0.5), p95: p(0.95), max: p(1) },
     wallMs: Math.round(performance.now() - started),
   }, null, 2))
   expect(times.length).toBeGreaterThanOrEqual(1000)
-  expect(successes + Object.values(failures).reduce((sum, count) => sum + count, 0)).toBe(SAMPLE_SIZE)
+  const excluded = [...Object.values(fixtureFailures), ...Object.values(expansionFailures)]
+  expect(times.length + excluded.reduce((sum, count) => sum + count, 0)).toBe(SAMPLE_SIZE)
+  expect(successes, `Battle preparation failures: ${JSON.stringify(preparationFailures)}`).toBe(times.length)
   expect(Object.keys(geometry).length).toBeGreaterThan(8)
   expect(successfulExpansions).toBeGreaterThan(0)
 }, 60000)

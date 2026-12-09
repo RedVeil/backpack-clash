@@ -19,7 +19,7 @@ createProceduralRival(
 | `BattlePreparationResult` | `{ ok: true, context: PreparedBattle }` or a `BattlePreparationFailure` with `ok: false`, a code and a message. A failure contains no context. |
 | `PreparedBattle` | `cities` and `buildings` are indexed by side, 0 for player and 1 for opponent. `cities` holds deeply read-only snapshots of the two city inputs, including parcels and buildings. `rules` is the prepared `SimRules`, with the exact sealed configuration on `rules.config`. `seed` is the canonical battle seed. `battlefield`, `width` and `height` describe the final world. `mode` selects the shape of `neutral` and `deployment`. |
 | `PreparedBuilding` | `{ id, bounds, cells, centroid, output }`, in the same order as the corresponding city buildings. `bounds` is the half-open world rectangle of actual occupied `cells`. `centroid` is the mean of the occupied tile centres. `output` is a world `{ cell, facing }` for a military building or `null`. Identify a building by side and ID. |
-| Procedural `neutral` | `PreparedNeutralTerrain` exposes `version`, the derived neutral `seed`, the active `params`, `attempts`, `reservedTiles`, `composition`, permanent-terrain `connectivity`, and the two world-space `headquartersApproaches` used in the route guarantee. The drawn separation is `battlefield.neutral.w`. |
+| Procedural `neutral` | `PreparedNeutralTerrain` exposes `version`, the derived neutral `seed`, the active `params`, `attempts`, `reservedTiles`, `composition`, permanent-terrain `connectivity`, and the two world-space `headquartersApproaches` selected for opposing-frontage reachability. The drawn separation is `battlefield.neutral.w`. |
 | Procedural `deployment` | `TacticalDeployment` exposes the occupied-grid `routes` report, the sides in `headquartersWithoutApproach` and the `warnings` described below. |
 | Legacy `neutral` and `deployment` | `neutral` is null. `deployment` lists `DeploymentIssue` values with side, building ID, reason, and the local and projected cells when available. This retains historical script layouts with a blocked barracks output. Player Ready still rejects the first blocked or out-of-city output as before. |
 
@@ -46,7 +46,13 @@ The canonical battle seed derives `battlefield:v1`, which derives the independen
 
 A procedural output must resolve to a world tile within the battlefield, on the producing city's owned and traversable land, and clear of all actual building cells. The city-local ownership and walkability rule comes from build/Ready validation. City-gap grass can carry movement beyond the output. Shared command validation still determines construction legality.
 
-Generation tests four-neighbour paths on **terrain only**. It preserves all owned terrain and all city-gap grass. It requires the configured number of vertex-disjoint paths from one neutral-facing city-rectangle edge to the other, with distinct frontage endpoints. Each valid output must be able to reach at least one opposing frontage tile. Each HQ must have at least one orthogonally adjacent eligible approach reachable from the opposing frontage on permanent terrain. The selected approach is the first reachable candidate in city-local row-major order on the base field and is supplied to the generator as an endpoint. An approach can lie on the city's own side or in neutral space. The paths may use owned land, gap grass and neutral cells. The HQ approaches and output paths can share tiles. The redundancy target applies to the two frontages as sets. Each individual endpoint has a frontage reachability guarantee. Corridor widths and output-to-HQ combat routes depend on the field and the resolver.
+Generation tests four-neighbour paths on **terrain only**. It preserves owned terrain and city-gap grass, treats rock and water as permanent obstacles, and ignores destructible occupancy. The painted field must meet all three conditions:
+
+1. The configured number of vertex-disjoint routes connects one neutral-facing city-rectangle edge to the other, with distinct frontage endpoints.
+2. Every valid output can reach at least one opposing frontage tile, and each HQ has an orthogonally adjacent eligible approach reachable from the opposing frontage. The reported `headquartersApproaches` are the first such candidates in city-local row-major order on the base field. Generation keeps those two routes open.
+3. Every valid output can reach at least one traversable orthogonally adjacent approach to the **opposing headquarters**. An approach can lie on that HQ's own side or in neutral space. Outputs can reach different approaches and share path cells. The redundancy target applies to the frontages.
+
+For the end-to-end check the neutral generator searches from all opposing approach candidates at once. It first uses protected terrain and the existing frontage and endpoint reservations, then reserves more neutral cells for outputs that still need a route. It verifies all three conditions on the painted field. The route search uses the seeded, side-swap-invariant orientation and the configured attempt budget. Within that budget it samples route orders, so a different reservation layout could fit when the tried layouts exhaust the composition budget. These are terrain guarantees. Movement around living buildings and unit congestion depend on the resolver.
 
 After generation, preparation checks the actual footprint occupancy in a separate route query. It reports `destructible-building-obstruction` if all frontage paths disappear, a valid output cannot reach opposing frontage, or every eligible approach to an HQ is unreachable. That HQ check considers all approaches so a blocked reserved approach alone does not cause a warning. `tactical-congestion` means at least one frontage path remains but fewer than the configured redundancy. These are static diagnostics for initial building occupancy. The movement and combat resolver will determine which obstructions units can destroy and what happens when units claim the same tile.
 
@@ -57,7 +63,7 @@ After generation, preparation checks the actual footprint occupancy in a separat
 | `invalid-headquarters` | A side has no HQ or more than one. |
 | `invalid-footprint` | Invalid placement, unknown kind, duplicated ID, incorrect occupied cells or bounds, overlap, non-buildable terrain, or cells projected outside owned land. Includes side and building ID. |
 | `invalid-deployment` | Procedural output cannot spawn. The issues identify the buildings, cells and reasons. |
-| `permanent-terrain-obstruction` | Permanent terrain prevents the required frontage/endpoint routes or every approach to an HQ. Includes connectivity or the affected HQ sides. |
+| `permanent-terrain-obstruction` | Permanent terrain prevents the required frontage, endpoint, or output-to-HQ routes, or isolates an HQ. Connectivity lists the side and world cell of each affected output in `outputsWithoutHeadquartersRoute`. An isolated HQ report names its side. |
 | `neutral-generation-failed` | The neutral generator could not produce a field, with its cause and attempt count. Examples include impossible route geometry, composition quotas and exhausted route reservations. |
 | `route-inspection-failed` | The post-generation occupancy query rejected its inputs. Includes the route query's cause. |
 
@@ -85,12 +91,13 @@ After generation, preparation checks the actual footprint occupancy in a separat
 
 ## Verification
 
-Run the repeatable sample with `npm test -- src/sim/battlePreparationSample.test.ts --disableConsoleIntercept`. The fixed seed states are 0–1,599. Each matchup derives independent player, opponent and battle seeds. The four profiles are paired in all 16 combinations. Every eighth index attempts a seeded left-side expansion when both recipes are legal. Fixture failures and preparation failures are counted, with no replacement cities or seeds. 36 selected pairs were also checked in both side orders.
+Run the repeatable sample with `npm test -- src/sim/battlePreparationSample.test.ts --disableConsoleIntercept`. The fixed seed states are 0–1,599. Each matchup derives independent player, opponent and battle seeds. The four profiles are paired in all 16 combinations. Every eighth index attempts a seeded left-side expansion when both recipes are legal. Fixture, expansion and preparation failures are counted separately. The test requires every legal pair that reaches preparation to succeed on its original cities and seeds. 36 selected pairs were also checked in both side orders. An adversarial fixture with two disconnected cross-field components satisfies the frontage and endpoint checks but fails with `permanent-terrain-obstruction`. A one-tile neutral strip can bridge those components when the composition allows enough traversable tiles. A two-tile traversable budget in the same strip exhausts the reservation attempts.
 
 | Measure | Observed |
 |---|---:|
 | Matchups with two legal fixtures and successful preparation | 1,182 / 1,600 (73.9%) |
 | Successful preparations among calls | 1,182 / 1,182 (100%) |
+| Preparation failures / expansion failures | 0 / 0 |
 | Fixture failures | 418 matchups (198 left only, 182 right only, 38 both), all `no-legal-layout` |
 | Individual fixture failures by recipe | 53 economy, 109 military, 246 defensive, 48 mixed |
 | Expansion attempts on legal pairs | 159, all attached and prepared |
@@ -99,7 +106,7 @@ Run the repeatable sample with `npm test -- src/sim/battlePreparationSample.test
 | Width range and most frequent widths | 21–35 tiles, with 27 (216), 26 (190), and 25 (154) |
 | Height distribution | 12 (1,145), 13 (21), 14 (9), 15 (7) |
 | Separation distribution from 8 through 12 | 222, 252, 243, 225, 240 |
-| Preparation latency p50 / p95 / max | 1.220 / 1.819 / 41.529 ms |
-| Sample wall time | 15.444 s |
+| Preparation latency p50 / p95 / max | 1.230 / 1.873 / 11.399 ms |
+| Sample wall time | 15.101 s |
 
 The latency samples cover original-order preparation calls, including assembly, generation, route diagnostics and freezing. The wall clock includes fixture construction, expansions and swap checks. Measurements used Node 24.22.3 on an AMD EPYC 9V74 Codex Cloud host. This is headless evidence. Manual gameplay was outside this slice.

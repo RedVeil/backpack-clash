@@ -159,12 +159,17 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
   }
   const neutralRng = stream.derive('neutral')
   const generated = generateNeutralTerrain(
-    battlefield, neutralRng, procedural.neutral, rules.territory.terrain, { endpoints: plan.endpoints },
+    battlefield, neutralRng, procedural.neutral, rules.territory.terrain,
+    { endpoints: plan.endpoints, headquartersRoutes: plan.headquartersRoutes },
   )
   if (!generated.ok) {
     if (generated.code === 'owned-obstruction' || generated.code === 'protected-neutral-obstruction' ||
         generated.code === 'fixed-obstruction') {
-      return { ok: false, code: 'permanent-terrain-obstruction', message: generated.message, connectivity: generated.connectivity }
+      const connectivity = generated.connectivity
+      const message = connectivity?.outputsWithoutHeadquartersRoute?.length
+        ? 'Permanent terrain prevents one or more military outputs from reaching an opposing headquarters approach.'
+        : generated.message
+      return { ok: false, code: 'permanent-terrain-obstruction', message, connectivity }
     }
     return { ok: false, code: 'neutral-generation-failed', message: generated.message, cause: generated }
   }
