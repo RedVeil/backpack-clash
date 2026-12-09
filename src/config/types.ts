@@ -2,7 +2,7 @@ import type { UnitOrder, UnitRole } from '../balance'
 import type { PricingParams } from '../market/types'
 import type { TerrainKind, TerritoryLimits } from '../territory/types'
 import type { TerrainTable } from '../terrain/types'
-import type { ParcelParams, StartingBuildableParams, StartingTerritoryParams } from '../territory/generate/types'
+import type { ParcelBuildableParams, ParcelParams, StartingBuildableParams, StartingTerritoryParams } from '../territory/generate/types'
 import type { ConfigSchemaVersion } from './version'
 
 /**
@@ -75,7 +75,9 @@ export type StartingTerritoryConfig = Omit<StartingTerritoryParams, 'limits' | '
 }
 
 /** Market parcel generation. The offer id is assigned by the market, so the document has none. */
-export type ParcelGenerationConfig = Omit<ParcelParams, 'id'>
+export type ParcelGenerationConfig = Omit<ParcelParams, 'id' | 'buildable'> & {
+  readonly buildable?: Omit<ParcelBuildableParams, 'terrains'>
+}
 
 /**
  * `each-build-phase`: the market is replaced when a new build phase opens

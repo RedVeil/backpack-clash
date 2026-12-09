@@ -14,7 +14,7 @@ export {
 } from './document'
 export { loadCurrentConfig } from './current'
 export { upgradeToSchema2 } from './migrate'
-export { proceduralDevelopmentConfig } from './proceduralDev'
+export { proceduralDevelopmentConfig, SMALL_START_KEEP, smallStartDevelopmentConfig } from './proceduralDev'
 export type { ProceduralDevOptions } from './proceduralDev'
 export {
   MARKET_PARCEL_PLACEHOLDER_ID,

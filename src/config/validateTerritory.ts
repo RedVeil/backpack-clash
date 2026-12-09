@@ -2,7 +2,7 @@ import { validatePricing, validateMarketConfig } from '../market/pricing'
 import { MAX_GENERATION_ATTEMPTS, MAX_OFFER_COUNT } from '../market/types'
 import type { MarketConfig, PricingParams } from '../market/types'
 import { isPlainObject } from '../snapshot/canonical'
-import { validateParcelParams, validateStartingParams } from '../territory/generate/params'
+import { feasibleStartingSizes, validateParcelParams, validateStartingParams } from '../territory/generate/params'
 import type { ParcelParams, StartingTerritoryParams } from '../territory/generate/types'
 import { validateLimits } from '../territory/validate'
 import { TERRAIN_KINDS } from '../territory/types'
@@ -16,9 +16,18 @@ import { HEADQUARTERS_KIND } from './version'
 const SECTION_KEYS = ['constructionRules', 'limits', 'market', 'mode', 'parcel', 'pricing', 'starting', 'terrain'] as const
 const MARKET_KEYS = ['maxGenerationAttempts', 'offerCount', 'refresh', 'reroll'] as const
 const REFRESH_POLICIES = ['each-build-phase', 'manual'] as const
-const STARTING_KEYS = ['acceptance', 'buildable', 'maxAttempts', 'shape', 'terrain', 'tileCount'] as const
-const BUILDABLE_KEYS = ['minRectHeight', 'minRectWidth', 'minTiles'] as const
-const PARCEL_KEYS = ['maxHeight', 'maxTiles', 'maxWidth', 'minTiles', 'shape', 'terrain'] as const
+const STARTING_KEYS = ['acceptance', 'buildable', 'maxAttempts', 'shape', 'terrain', 'tileCount', 'tileRange'] as const
+const BUILDABLE_KEYS = ['minFraction', 'minRectHeight', 'minRectWidth', 'minTiles'] as const
+const PARCEL_KEYS = ['buildable', 'maxAttempts', 'maxHeight', 'maxTiles', 'maxWidth', 'minTiles', 'shape', 'terrain'] as const
+const PARCEL_BUILDABLE_KEYS = ['minFraction', 'minTiles', 'rects'] as const
+const RECT_KEYS = ['height', 'minParcelTiles', 'width'] as const
+const TILE_RANGE_KEYS = ['max', 'min'] as const
+const SHAPE_KEYS = ['maxAspectRatio', 'maxFillRatio', 'minFillRatio', 'minThickness'] as const
+const PARCEL_SHAPE_KEYS = ['compactMaxAspect', 'elongatedMinAspect', 'steppedMinFill', 'weights'] as const
+const TERRAIN_PARAM_KEYS = ['clustering', 'composition', 'weightJitter', 'weights'] as const
+const COMPOSITION_KEYS = ['groups', 'max', 'min'] as const
+const GROUP_KEYS = ['kinds', 'max', 'min'] as const
+const ACCEPTANCE_KEYS = ['maxTerrainFraction', 'minBuildableFraction', 'minFrontierTiles', 'minLargestBuildableRectArea'] as const
 const PRICING_KEYS = ['baseTilePrice', 'expansionRate', 'terrainModifiers'] as const
 
 type Footprint = { w: number | null; h: number | null }
@@ -58,7 +67,7 @@ export function validateTerritorySection(
   readMarket(value, issues)
   const keep = buildings?.get(HEADQUARTERS_KIND) ?? null
   readStarting(value, limits, table, keep, issues)
-  readParcel(value, issues)
+  readParcel(value, table, issues)
   readConstructionRules(value, buildings, issues)
 }
 
@@ -170,6 +179,8 @@ function readStarting(
       })
     }
   }
+  checkNestedKeys(raw, path, { shape: SHAPE_KEYS, acceptance: ACCEPTANCE_KEYS, tileRange: TILE_RANGE_KEYS }, issues)
+  checkTerrainParamKeys(raw.terrain, `${path}.terrain`, issues)
   if (!limits || !table) return null
   const params = {
     ...(raw as object),
@@ -182,8 +193,34 @@ function readStarting(
     issues.push({ code: check.code === 'unsatisfiable' ? 'contradiction' : 'range', path, message: `${path}: ${check.message}` })
     return null
   }
+  checkTileRangeIsFullyFeasible(params, path, issues)
   checkHeadquartersFits(params, keep, issues)
   return params
+}
+
+/**
+ * The generator skips tile counts it can prove infeasible, so a range could
+ * quietly shrink. A document states what it means: every count in `tileRange`
+ * must be generable, otherwise the configuration is rejected and names the
+ * counts that would never be drawn.
+ */
+function checkTileRangeIsFullyFeasible(params: StartingTerritoryParams, path: string, issues: ConfigIssue[]): void {
+  const range = params.tileRange
+  if (!range) return
+  const feasible = new Set(feasibleStartingSizes(params))
+  const missing: number[] = []
+  for (let n = range.min; n <= range.max; n++) if (!feasible.has(n)) missing.push(n)
+  if (missing.length === 0) return
+  issues.push({
+    code: 'contradiction',
+    path: `${path}.tileRange`,
+    message: `${path}.tileRange ${range.min}..${range.max} contains counts no territory can satisfy (${summarize(missing)}), so the range would silently shrink. Narrow the range or relax the constraints.`,
+  })
+}
+
+function summarize(counts: readonly number[]): string {
+  const shown = counts.slice(0, 6).join(', ')
+  return counts.length > 6 ? `${shown} and ${counts.length - 6} more` : shown
 }
 
 /**
@@ -205,7 +242,7 @@ function checkHeadquartersFits(params: StartingTerritoryParams, keep: Footprint 
   })
 }
 
-function readParcel(section: Record<string, unknown>, issues: ConfigIssue[]): void {
+function readParcel(section: Record<string, unknown>, table: TerrainTable | null, issues: ConfigIssue[]): void {
   const path = 'territory.parcel'
   const raw = required(section, 'parcel', path, issues)
   if (raw === undefined) return
@@ -217,7 +254,35 @@ function readParcel(section: Record<string, unknown>, issues: ConfigIssue[]): vo
   if (has(raw, 'id')) {
     issues.push({ code: 'unknown-field', path: `${path}.id`, message: 'The market assigns parcel ids; the document has none.' })
   }
-  const check = validateParcelParams({ ...raw, id: MARKET_PARCEL_PLACEHOLDER_ID } as unknown as ParcelParams)
+  checkNestedKeys(raw, path, { shape: PARCEL_SHAPE_KEYS }, issues)
+  checkTerrainParamKeys(raw.terrain, `${path}.terrain`, issues)
+  const buildable = raw.buildable
+  if (has(raw, 'buildable')) {
+    if (!isPlainObject(buildable)) {
+      issues.push({ code: 'type', path: `${path}.buildable`, message: `${path}.buildable must be an object.` })
+      return
+    }
+    unknownKeys(buildable, PARCEL_BUILDABLE_KEYS, `${path}.buildable`, issues)
+    if (has(buildable, 'terrains')) {
+      issues.push({
+        code: 'unknown-field',
+        path: `${path}.buildable.terrains`,
+        message: 'buildable terrain is derived from territory.terrain and is not stated in the document.',
+      })
+    }
+    if (Array.isArray(buildable.rects)) {
+      buildable.rects.forEach((rect, i) => {
+        if (isPlainObject(rect)) unknownKeys(rect, RECT_KEYS, `${path}.buildable.rects.${i}`, issues)
+      })
+    }
+    if (!table) return
+  }
+  const params = {
+    ...raw,
+    id: MARKET_PARCEL_PLACEHOLDER_ID,
+    ...(buildable === undefined ? {} : { buildable: { ...buildable, terrains: buildableTerrains(table as TerrainTable) } }),
+  } as unknown as ParcelParams
+  const check = validateParcelParams(params)
   if (!check.ok) {
     issues.push({ code: check.code === 'unsatisfiable' ? 'contradiction' : 'range', path, message: `${path}: ${check.message}` })
   }
@@ -259,6 +324,31 @@ function readConstructionRules(
     } else if (new Set(kinds as TerrainKind[]).size !== kinds.length) {
       issues.push({ code: 'duplicate', path: `${rulePath}.allowedTerrain`, message: `${rulePath}.allowedTerrain repeats a terrain kind.` })
     }
+  }
+}
+
+function checkNestedKeys(
+  record: Record<string, unknown>,
+  parent: string,
+  allowed: Record<string, readonly string[]>,
+  issues: ConfigIssue[],
+): void {
+  for (const [key, keys] of Object.entries(allowed)) {
+    const child = record[key]
+    if (isPlainObject(child)) unknownKeys(child, keys, `${parent}.${key}`, issues)
+  }
+}
+
+function checkTerrainParamKeys(value: unknown, path: string, issues: ConfigIssue[]): void {
+  if (!isPlainObject(value)) return
+  unknownKeys(value, TERRAIN_PARAM_KEYS, path, issues)
+  const composition = value.composition
+  if (!isPlainObject(composition)) return
+  unknownKeys(composition, COMPOSITION_KEYS, `${path}.composition`, issues)
+  if (Array.isArray(composition.groups)) {
+    composition.groups.forEach((group, i) => {
+      if (isPlainObject(group)) unknownKeys(group, GROUP_KEYS, `${path}.composition.groups.${i}`, issues)
+    })
   }
 }
 

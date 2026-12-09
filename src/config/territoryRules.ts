@@ -6,7 +6,7 @@ import type { ParcelParams, StartingTerritoryParams } from '../territory/generat
 import type { ConstructionRequirements } from '../terrain/construction'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 import type { TerrainTable } from '../terrain/types'
-import type { GameConfig, MarketRefreshPolicy } from './types'
+import type { GameConfig, MarketRefreshPolicy, ParcelGenerationConfig } from './types'
 
 /** Id of the starting parcel of a procedural territory. */
 export const STARTING_PARCEL_ID = 'starting'
@@ -97,12 +97,17 @@ export function prepareTerritoryRules(config: GameConfig): TerritoryRules {
         parcelId: STARTING_PARCEL_ID,
         buildable: { ...section.starting.buildable, terrains },
       },
-      parcel: { ...structuredClone(section.parcel), id: MARKET_PARCEL_PLACEHOLDER_ID },
+      parcel: parcelRules(section.parcel, terrains),
       pricing: structuredClone(section.pricing),
       market,
       refresh: section.market.refresh,
     },
   })
+}
+
+function parcelRules(config: ParcelGenerationConfig, terrains: readonly TerrainKind[]): ParcelParams {
+  const { buildable, ...rest } = structuredClone(config)
+  return { ...rest, id: MARKET_PARCEL_PLACEHOLDER_ID, ...(buildable ? { buildable: { ...buildable, terrains } } : {}) }
 }
 
 function deepFreeze<T>(value: T): T {
