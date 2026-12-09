@@ -119,6 +119,8 @@ No GDD system that is not already in `balance.ts` is given a field. That include
 
 ## Document shape
 
+E02.1 plans a `territory` section (limits, generator, pricing, market) for schema version 2. It is not in schema 1 and the shipped fingerprint is unchanged. See [TERRITORY](TERRITORY.md).
+
 Schema version is **1** (`CONFIG_SCHEMA_VERSION`).
 
 ```ts

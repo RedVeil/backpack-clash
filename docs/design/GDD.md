@@ -1,11 +1,11 @@
 # Backpack Clash — living game design v0.1
-Status: agreed target for prototype; numeric examples and content tuning provisional. Supersedes conflicting legacy code and earlier proposals.
+Status: agreed target for prototype; numeric examples and content tuning provisional. Territory and land-market rules were approved in E02.1. Supersedes conflicting legacy code and earlier proposals.
 
 ## Identity
 Spatial city-building autobattler inspired by Backpack Battles (placement and run builds), Clash of Clans (city warfare) and Thronefall (meaningful specialization). The city is the build. Optimize a well-rounded persistent city against hidden opponents; no scouting or combat micromanagement. Same rules for human/AI snapshots; identical starting conditions/catalogue for prototype. No factory tug-of-war crossover.
 
 ## Loop and progression
-Unlimited build phase: buy/place/rotate/upgrade buildings and parcels, manage economy and food priorities, inspect previews. Commit city and record snapshot before revealing opponent. Autonomous battle, configurable normal duration 60–120 seconds (initial value TBD); pause/speed controls affect playback, not simulation. At timeout both HQs take equal escalating chip damage bypassing mitigation/healing until one or both die. Simultaneous death/draw is a loss for both. Existing 10 wins / 3 losses retained as provisional configurable target. Each round grants base gold and building income; victory also grants guaranteed bonus gold and choice of reward (boons, gold, land; three options proposed). Loss no victory reward. City persists; buildings restore automatically except explicit scarring effects, repairable with gold. No generic persistent scars. Boons persist for run, stack across effects; configurable repeatability/caps, no rarity for now. Prefer changes that reward placement, not universal stat inflation.
+Unlimited build phase: buy/place/rotate/upgrade buildings and parcels, manage economy and food priorities, inspect previews. Commit city and record snapshot before revealing opponent. Autonomous battle, configurable normal duration 60–120 seconds (initial value TBD); pause/speed controls affect playback, not simulation. At timeout both HQs take equal escalating chip damage bypassing mitigation/healing until one or both die. Simultaneous death/draw is a loss for both. Existing 10 wins / 3 losses retained as provisional configurable target. Each round grants base gold and building income; victory also grants guaranteed bonus gold and choice of reward (boons, gold, land; three options proposed). Land rewards are parcels and raise later land prices. Loss no victory reward. City persists; buildings restore automatically except explicit scarring effects, repairable with gold. No generic persistent scars. Boons persist for run, stack across effects; configurable repeatability/caps, no rarity for now. Prefer changes that reward placement, not universal stat inflation.
 
 ## Economy
 Persistent gold for construction, upgrades, relocation, repairs, clearing and land. Fixed round settlement independent of combat duration; surviving economic buildings grant full income, destroyed ones reduced income (fraction TBD). Guaranteed base income prevents deadlocks. Raid loot only specialized effects, not universal. No mandatory gold upkeep.
@@ -13,9 +13,58 @@ Food is continuous allocated capacity, not stockpile or per-second currency. Pro
 Future: gold-consuming combat effects drawing remaining persistent reserves, reserve food/Granary (capacity backup vs consumable reserve semantics TBD), additional resources such as iron. Model extensibly but do not implement speculative systems prematurely.
 
 ## Territory and terrain
-Irregular procedurally generated starting area; identical starting conditions for prototype (same generation policy, exact seed fairness TBD). Expand via purchasable and reward parcels, variable shape/size, rotatable, connect orthogonally to owned land. Terrain generated with parcel and visible before selection/placement. New parcels can be repositioned during build; permanent after combat starts. Construction only on owned cells. Units can traverse passable unoccupied land. Fixed maximum boundaries proposed; world dimensions must handle unequal city shapes/sizes.
-Grass normal; forest clearable for gold, slows units, cannot shoot into or through forest but ranged units inside can shoot outward; rock permanent, blocks construction/movement/shots; water permanent, blocks construction/movement but permits shots across; fertile soil provides proportional food bonus based on footprint coverage; gold deposits enable mines. No hills/elevation. No-man's-land procedurally generated per battle, includes grass/forest/rock/water only. Seeded generation guarantees traversable routes between cities; avoid inaccessible HQs. Clarify exact line-of-sight endpoints and mine coverage in implementation specs.
-Buildings mostly square/rectangular, occasional irregular footprints; rotate. Upgrades preserve footprint. Newly placed buildings move/rotate free until committed; committed move/rotate costs gold. Spawn direction coupled to rotation (replace independent facing control). Demolish/sell for partial refund; permanent specialization. Preview deployment routes toward no-man's-land; show blocked outputs and inaccessible paths; do not reveal enemy.
+Status labels used here: **Approved** (owner decision, E02.1), **Proposed** (provisional, may change), **Open** (undecided), **Deferred** (not planned for the prototype). Territory data model and validation are specified in [TERRITORY](../architecture/TERRITORY.md).
+
+### Territory (approved)
+- Cities occupy irregular, tile-based owned territory. It is not one rectangular grid.
+- Starting territories use compact or moderately irregular shapes, never branching shapes. Starting conditions stay identical for every player in the prototype.
+- Players can expand in all four directions.
+- Land is acquired as randomized, rotatable parcels. A parcel is a set of tiles with a shape, a size and terrain per tile, all visible before purchase.
+- A newly acquired parcel stays repositionable (move and rotate) during the current build phase, subject to the building rules below. Committing the city makes it permanent. Previously committed territory is never repositioned.
+- Buildings may only occupy owned, buildable land. Units can traverse passable unoccupied land.
+- Owned territory must stay orthogonally connected (diagonal contact does not connect).
+- Every occupied row and every occupied column contains one uninterrupted sequence of owned tiles. Enclosed gaps and indentations that break this rule are forbidden. The rule applies to the whole resulting territory, not only to the new parcel.
+- Maximum territory width and height are configurable.
+- Ownership gaps are never silently filled. A parcel that would create one is rejected.
+
+### Land market
+Approved:
+- Land offers are randomized, and parcel shape, size and terrain composition are visible before purchase.
+- Parcels are also obtainable as progression rewards.
+- Price depends on tile count, terrain composition and total acquired territory. Price rises with the tiles owned beyond the starting territory. Free reward parcels count toward that total and so raise later prices. Prices update after each acquisition.
+- All balancing values are configurable.
+
+Proposed (initial formula, values undecided):
+```
+price = baseTilePrice × sumOfTerrainModifiers × (1 + expansionRate × additionalOwnedTiles)
+```
+`sumOfTerrainModifiers` is the sum of one modifier per parcel tile, by terrain. `additionalOwnedTiles` is current tile count minus starting tile count.
+
+Proposed (not final rules): three offers per round; how offers refresh; terrain price modifiers; parcel size ranges; paid rerolls.
+
+### Terrain categories
+Approved categories. Their gameplay effects are specified here and implemented in later slices; E02.1 stores terrain as data only.
+
+| Terrain | Rule |
+|---|---|
+| Grass | Standard buildable and traversable. |
+| Forest | Clearable for gold. Slows movement. Blocks ranged attacks into and through forest. Attacks out of forest are permitted. |
+| Rock | Blocks construction, movement and ranged attacks. |
+| Water | Blocks construction and movement. Ranged attacks may cross it. |
+| Fertile soil | Increases food production proportionally (footprint coverage). |
+| Mineral deposit | Enables mine construction. |
+
+Rock and water are permanent. No hills or elevation. Exact line-of-sight endpoints and mine coverage are for the implementation specs.
+
+### Battlefield (approved rules, open numbers)
+- Territory ownership must not create artificial movement barriers. Unowned gaps inside a city's bounding rectangle become traversable neutral terrain during combat.
+- Both cities must connect to the battlefield across their effective frontage. A minimum effective battlefield height and a minimum separation between opposing cities are enforced.
+- Neutral gap-fill tiles never become free owned construction space. Gap filling is a combat-assembly operation, separate from territory validation.
+- No-man's-land is generated per battle from grass, forest, rock and water only. Seeded generation guarantees traversable routes between cities and no inaccessible HQs.
+- Open: exact starting area, battlefield dimensions, terrain distribution, minimum height and separation values, and how territory fairness between cities is evaluated.
+
+### Buildings on land
+Buildings are mostly square or rectangular, occasionally irregular, and rotate. Upgrades preserve footprint. Newly placed buildings move and rotate freely until committed; committed move or rotate costs gold. Spawn direction is coupled to rotation (replacing the independent facing control). Demolish or sell for partial refund; permanent specialization. Preview deployment routes toward no-man's-land; show blocked outputs and inaccessible paths; do not reveal the enemy.
 
 ## Influence and synergies
 Square range from every occupied footprint tile (Chebyshev distance, including diagonals); configurable per building/effect. One overlapping target tile qualifies; ignores obstacles/terrain. Each source counts once, exclude self. Receiver defines synergy conditions based on influencing types/categories/combinations. Support threshold and scaling bonuses, configurable caps/stacking, multiple independent effects. Direct auras also supported (e.g. heal passing units). Global scope uses city-wide building counts/types/categories/levels/specializations; support thresholds/scaling; distinguish persistent unlocks from live effects. Live effects disappear when contributors destroyed. Food capacity allocation separate from synergy counts. Global effects must not incentivize mindless spam over placement.
