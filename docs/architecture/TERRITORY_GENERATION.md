@@ -1,0 +1,271 @@
+# Territory generation — E02.2
+
+Status: seeded starting-territory and parcel generators exist in `src/territory/generate/`. Nothing in the game, the commands, the configuration, the snapshot schema, `RunState`, `City` or combat uses them. The shipped configuration fingerprint, `SNAPSHOT_SCHEMA_VERSION` (1) and `RULES_VERSION` (`prototype-0.2`) are unchanged. `src/territory/index.ts` and every E02.1 module are untouched; import the generators from `src/territory/generate`.
+
+Parent: [TERRITORY](TERRITORY.md) (data model, validator, the contract this slice implements). Design rules: [GDD](../design/GDD.md). Parent issue: #4.
+
+Evidence tags: **[run]** executed in this slice, **[design]** a requirement on a later slice, not implemented.
+
+## Agreed, provisional, open
+
+| Item | State |
+|---|---|
+| Starting territory is compact or moderately irregular, orthogonally connected and convex, no enclosed gap, never branching; identical starting conditions in the prototype | Agreed (GDD) |
+| Maximum width and height are configurable | Agreed |
+| Every number below (tile counts, limits, fill ratios, thickness, buildable minimums, parcel sizes, terrain weights) | **Not decided.** Only `provisional.ts` contains values, they are for tests and the analysis, and nothing may import that file outside them |
+| Which terrain kinds count as buildable | Not decided here. The generator takes the list as a parameter; E02.4 owns the real table |
+| What "fair" means between two cities, and any threshold | **Open.** The metrics below describe a territory. No claim of competitive balance is made |
+| Parcel removal, rerolls, offer count, prices | Not in this slice (E02.3 and the owner) |
+
+## Exports (`src/territory/generate/index.ts`)
+
+```ts
+generateStartingTerritory(rng: Rng, params: StartingTerritoryParams): Territory
+generateStartingTerritoryDetailed(rng, params): { territory; metrics: TerritoryMetrics; attempts: number }
+generateParcel(rng: Rng, params: ParcelParams): Parcel
+generateParcelDetailed(rng, params): { parcel; kind: ParcelShapeKind }
+validateStartingParams(params): GenerationCheck      // never throws
+validateParcelParams(params): GenerationCheck        // never throws
+measureTerritory(territory, { limits, buildableTerrains }): TerritoryMetrics
+measureParcel(parcel): ParcelMetrics
+acceptanceViolations(metrics, acceptance): string[]
+class TerritoryGenerationError extends Error { code: 'invalid-params' | 'unsatisfiable' | 'attempts-exhausted' | 'internal-invalid' }
+```
+
+`Rng` is the `mulberry32-1` generator from `src/sim/rng.ts`. The generators import nothing else from `src/sim`, and nothing from Phaser, the DOM, the clock or `Math.random` [run: a test scans the sources].
+
+### Starting territory parameters
+
+```ts
+StartingTerritoryParams {
+  limits: TerritoryLimits            // maximum width and height
+  tileCount: number                  // exact number of owned tiles
+  parcelId?: string                  // default 'starting'
+  shape: { minFillRatio, maxFillRatio, maxAspectRatio, minThickness }
+  buildable: { terrains: TerrainKind[], minTiles, minRectWidth, minRectHeight }
+  terrain: { weights, clustering, weightJitter? }
+  acceptance?: { minBuildableFraction?, minLargestBuildableRectArea?, minFrontierTiles?, maxTerrainFraction? }
+  maxAttempts?: number               // 1..10000, default DEFAULT_MAX_ATTEMPTS (32)
+}
+```
+
+- `tileCount` is exact. There is no tolerance: the carve below removes exactly `boxArea - tileCount` tiles or reports failure.
+- `fillRatio` is tiles divided by bounding-box area. `minFillRatio` is the compactness floor. A `maxFillRatio` below 1 forces irregularity; 1 allows a rectangle.
+- `minThickness` is the fewest tiles in every occupied row and every occupied column. It is what rules out narrow extensions.
+- `buildable.minRectWidth` by `minRectHeight` is the contiguous all-buildable block reserved for the headquarters and the first buildings, in either orientation.
+- Nothing has a default except the attempt bound, which is an algorithm limit and not a gameplay value.
+
+### Parcel parameters
+
+```ts
+ParcelParams {
+  id: string                         // supplied by the caller, always
+  minTiles, maxTiles, maxWidth, maxHeight
+  shape: { weights: { rectangle?, elongated?, lShaped?, stepped? }, compactMaxAspect, elongatedMinAspect, steppedMinFill }
+  terrain: { weights, clustering, weightJitter? }
+}
+```
+
+### Terrain parameters
+
+`weights` are relative, need not sum to 1, and a missing kind has weight 0. Each weight is a number from 0 to `MAX_WEIGHT` (1e9, the same cap for shape weights). Larger, infinite, `NaN`, negative and non-numeric weights are `invalid-params`. The cap keeps every sum, including the sums after jitter (at most twice a weight), far inside the finite range, so selection needs no rescaling and ordinary configurations draw exactly as before [run: output fingerprints taken before and after this revision match]. `clustering` (0 to 1) is the probability that a tile copies its west or north neighbour instead of drawing from the weights. The marginal distribution of every tile is still the weights; clustering only changes the spatial correlation, so composition does not drift as clustering rises [run: frequency test with clustering 0 and 0.8]. `weightJitter` (0 to 1) scales each weight by a factor from `[1 - j, 1 + j]` once per call, so compositions differ between parcels. If jitter happens to leave every weight at 0 (a weight of 1 with jitter 1 and a draw of exactly 0, or an underflow), the configured weights are used for that call. There is no noise function and no biome model. Terrain has no gameplay effect here.
+
+## Starting territory algorithm
+
+Constructive. Nothing is generated and then tested for convexity.
+
+1. **Box.** List every bounding box `w x h` within the limits whose area, fill ratio, aspect ratio, thickness and room for the buildable rectangle are acceptable. Pick one uniformly. The list is empty exactly when the parameters are unsatisfiable, which is reported before any random draw.
+2. **Carve.** Remove `w * h - tileCount` tiles from the full box, one convex corner at a time (`carve.ts`). A tile is removable only if it ends both its row run and its column run, its row and column keep at least `minThickness` tiles, and, when it has two owned neighbours, the diagonal tile between them is owned. Each rule keeps its invariant, so the result is orthogonally connected and convex with no enclosed gap by construction. It is still run through `validateTerritory` before it is returned. A tile that is illegal now stays illegal, so it leaves the candidate list at once and the carve is O(area + removed).
+3. **Buildable block.** Choose uniformly among the positions where a `minRectWidth x minRectHeight` rectangle (either orientation) lies entirely on owned tiles and give those tiles buildable terrain.
+4. **Terrain.** (Buildable draws use the jittered weights restricted to the buildable kinds; if jitter left none of them positive, the configured weights restricted the same way. Validation guarantees those have a positive weight, so the reserved block and the top-up always draw a buildable kind. A draw with no positive weight at all throws instead of returning an undefined terrain.) Every other tile takes terrain from the weights, with clustering. If the territory then has fewer buildable tiles than `buildable.minTiles`, non-buildable tiles are converted in a seeded random order until it has enough. That is a repair, not a rejection, so it cannot loop. Because of the block and the repair, the buildable share ends above what the raw weights would give (provisional `small`: weights give 79% buildable tiles, results average 85%).
+5. **Result.** One `committed` parcel at (0, 0), rotation 0, tiles row-major, `startingTileCount` equal to the tile count.
+
+`acceptance` adds measurable constraints that the construction does not guarantee. A territory that violates one is discarded and the attempt repeats with a new box, carve and terrain.
+
+### Attempts, limits and fallback
+
+| Situation | Behavior |
+|---|---|
+| Parameters malformed, at any nesting depth (a missing, `null`, array or wrongly typed nested object, a bad weight or acceptance entry) | `invalid-params`, no draw. The validators check each nested object's type before reading it, so malformed input never surfaces as a `TypeError` [run: table of malformed shapes] |
+| Parameters well formed and provably impossible (tiles above the limits, rectangle outside the limits or larger than the tile count, buildable minimum above the tile count, no buildable terrain with weight, no admissible box) | `unsatisfiable`, no draw |
+| A box cannot be carved to the count | That box is dropped and the attempt counts. Other boxes remain |
+| The carved shape has no room for the buildable rectangle, or acceptance fails | The attempt counts |
+| `maxAttempts` attempts used, or every box dropped | `attempts-exhausted`; the message names the attempt count, the limit and the last reason |
+| A generated territory fails `validateTerritory` | `internal-invalid`. This is a generator defect and is never returned as a territory |
+
+There is no fallback shape. A caller never receives a territory that does not meet its parameters; it receives an exception. Each attempt costs one carve and one measurement, so a failing call costs at most `maxAttempts` of them.
+
+## Parcel algorithm
+
+A kind is drawn by `shape.weights`, then a tile count, then a shape of exactly that count.
+
+| Kind | Shape | Constraint |
+|---|---|---|
+| `rectangle` | Full `w x h` | Longest side at most `compactMaxAspect` times the shortest |
+| `elongated` | Full `w x h` | Longest side at least `elongatedMinAspect` times the shortest |
+| `lShaped` | `w x h` box minus an `a x b` notch in one corner, both arms at least 1 thick; all four corners occur | None beyond the limits |
+| `stepped` | A box carved by the same corner carve as the starting territory, thickness 1 | Tiles at least `steppedMinFill` of the box, at least one tile removed |
+
+- The tile count is drawn uniformly from the counts the kind can reach (a handful of uniform draws, then one scan from a random start), so it is not biased toward large parcels. The shape for that count is uniform over the solutions found.
+- Terrain is assigned after the shape. All four kinds produce orthogonally convex parcels. The generator never needs a non-convex parcel, but `validateParcel` accepts one (a U shape fits an indentation), and a test checks that. Deliberately non-convex offers are deferred.
+- Parcel limits come from `maxWidth` and `maxHeight` of the parameters. A parcel is not compared with any territory.
+
+**Strict feasibility.** A shape kind with a positive weight must be able to produce at least one parcel under the count and size constraints. If not, `validateParcelParams` returns `unsatisfiable` naming the kind, rather than silently drawing the other kinds more often. Set the weight to 0 to remove a kind. Example: exactly 7 tiles with a positive `rectangle` weight and a strict aspect is refused, because no rectangle has 7 tiles. For `stepped` the check is necessary, not sufficient: a carve can in principle be blocked, in which case 32 boxes are tried and then `generateParcel` throws `attempts-exhausted`. It did not occur in the randomized sweep below (1,110 parcels from 222 accepted configurations).
+
+## Deterministic randomness
+
+- `mulberry32-1` only, through the `Rng` passed in. No other source.
+- **One draw per call.** Each generator takes exactly one `nextUint32()` from the supplied `Rng` and builds a private root stream from it. `Rng.derive` does not advance its parent, so deriving alone would hand a caller who generates many parcels from one stream the same parcel every time. Taking one draw advances it by one step per call, whatever the parameters were, so changing one parcel's parameters does not change the parcel after it [run].
+- **Independent shape and terrain streams.** Inside a call the root derives `attempt:<n>`, and each attempt derives `shape` and `terrain`. Changing terrain weights keeps the silhouette for equal seeds [run, 50 starting seeds and 100 parcel seeds].
+- Same seed and parameters give an equal result, including key and tile order [run]. Iteration order is fixed: boxes, positions and terrain kinds are visited in sorted or declared order, never in object-key or set order.
+- Identical starting conditions for the prototype: every player builds the stream from the same seed, for example `createRng(runSeed).derive('territory:start')`, and gets the same territory. Comparable but not identical territories: give players different derived labels.
+
+## Parcel identity
+
+The generator invents no identity. `ParcelParams.id` is required and is copied to the parcel unchanged; it is not hashed from the shape, time or a counter. The caller owns uniqueness within the territory and the offer list. Suggested scheme for E02.3: `offer:<round>:<index>`, `reroll:<round>:<n>:<index>`, `reward:<round>`. The territory validator already refuses duplicate ids (`duplicate-parcel-id`). The starting parcel uses `parcelId` (default `starting`); a caller that later adds parcels must not reuse it.
+
+## Fairness metrics
+
+`measureTerritory(territory, { limits, buildableTerrains })` is cheap, pure, works on any valid territory, and reports:
+
+| Field | Meaning |
+|---|---|
+| `totalTiles`, `buildableTiles`, `buildableFraction` | Owned and buildable counts |
+| `width`, `height`, `boundingArea` | Bounding dimensions |
+| `compactness` | Tiles over bounding area; 1 is a rectangle |
+| `perimeter` | Unit edges between owned and unowned land |
+| `largestOwnedRect`, `largestBuildableRect` | Largest rectangles of owned or of buildable tiles (the room for a headquarters and first buildings) |
+| `terrain` | Tile count per terrain kind |
+| `expansion.frontierTiles`, `expansion.exposedEdges` (north, east, south, west) | Unowned tiles touching owned land; owned sides facing unowned land. They sum to `perimeter` |
+| `expansion.widthSlack`, `heightSlack` | Room left under the limits |
+
+`measureParcel` reports tiles, size, compactness and terrain. These describe opportunity; none is a fairness threshold.
+
+[run] The provisional `small` configuration (96 tiles, 14x14 limits) gave buildable tiles from 64 to 94 and a largest buildable rectangle from 25 to 72 tiles over 1,000 seeds. The rectangle varies by more than the buildable count (spread of 1.30 against 0.37, as maximum minus minimum over the mean). Terrain scattered by the weights breaks up large rectangles, and only the reserved block is guaranteed. If two cities must offer comparable room, `acceptance.minLargestBuildableRectArea` is the lever, at the cost of more attempts. The owner has not chosen a fairness criterion.
+
+## Generation analysis [run]
+
+`src/territory/generate/analysis.ts` and `analysis.test.ts`. The test runs 300 seeds by default and writes a Markdown report when `GENERATION_REPORT_OUT` is set; `GENERATION_SEEDS` changes the count:
+
+```
+GENERATION_REPORT_OUT=/tmp/generation.md GENERATION_SEEDS=1000 npx vitest run src/territory/generate/analysis.test.ts
+```
+
+It does not change `package.json`. The figures below are from that command on this slice's development machine (one run; runtime varies between runs and machines). All configurations are provisional test values.
+
+Starting territories, 1,000 seeds each:
+
+| Configuration | Tiles | Compactness min / mean / max | Width min..max | Buildable tiles min / mean | Largest buildable rect min / mean / max | Attempts mean / max | Runtime mean / p95 / max (ms) |
+|---|---:|---|---|---|---|---|---|
+| `small` (limits 14x14) | 96 | 0.727 / 0.799 / 0.889 | 9..14 | 64 / 81.3 | 25 / 36.1 / 72 | 1.00 / 2 | 0.29 / 0.60 / 6.6 |
+| `medium` (24x24, with acceptance) | 320 | 0.762 / 0.844 / 0.941 | 16..24 | 224 / 249.5 | 64 / 76.1 / 169 | 1.19 / 4 | 0.75 / 1.18 / 1.9 |
+| `rectangleOnly` (12x12) | 72 | 1.000 | 6..12 | 72 / 72 | 72 | 1.00 / 1 | 0.15 / 0.18 / 1.0 |
+
+Every `small` and `medium` seed produced a distinct silhouette (1,000 of 1,000). `rectangleOnly` has four, which is all that 72 tiles allows within a 2:1 aspect and 6-tile minimum side.
+
+Parcels, 1,000 seeds, provisional parameters (4 to 16 tiles, at most 6x6):
+
+| Metric | min | mean | p50 | p95 | max |
+|---|---:|---:|---:|---:|---:|
+| tiles | 4 | 9.4 | 9 | 16 | 16 |
+| compactness | 0.333 | 0.859 | 0.938 | 1.000 | 1.000 |
+| runtime (ms) | 0.009 | 0.023 | 0.019 | 0.033 | 0.66 |
+
+Shape share was rectangle 28.5%, elongated 21.2%, L 21.5%, stepped 28.8% against weights 3, 2, 2, 3 (30%, 20%, 20%, 30%). 409 of 1,000 parcels had distinct shapes ignoring terrain, which reflects the small size range. Mean terrain share was grass 54.7%, forest 14.2%, rock 8.3%, water 8.3%, fertile 9.1%, mineral 5.3%.
+
+## Performance
+
+| Case | Cost |
+|---|---|
+| Starting territory 96 to 320 tiles | Under 1 ms mean, 7 ms worst seen [run] |
+| Starting territory of 20,000 tiles under 256x256 limits | About 136 ms, one attempt [run, one measurement] |
+| Parcel, 6x6 limits | About 0.02 ms [run] |
+| Parcel, 256x256 limits, 100 to 5,000 tiles | About 6 ms per call [run, 20 calls] |
+
+Cost grows with the limits, because the box list and the feasibility checks scan up to `maxWidth x maxHeight` candidates, and with the tile count, because the carve is linear in the box area. A caller that draws many parcels per round with small limits pays almost nothing. `validateParcelParams` also scans for feasibility on every `generateParcel` call; a caller that has validated its configuration once and needs the last millisecond could skip it only with a change to this module, which is not exposed today.
+
+## Integration contract for later slices
+
+### The market agent (E02.3)
+
+E02.3 is merged: [LAND_MARKET](LAND_MARKET.md). It defines the generator contract and imports nothing from this module. `refreshMarket` hands the generator `rng.derive("market-refresh-<n>")`, calls it up to `maxGenerationAttempts` times with that same stream, and uses only the returned `tiles`. This module fits that shape:
+
+```ts
+const generate: ParcelGenerator = (rng) => generateParcel(rng, { ...config.territory.parcel, id: 'market' }).tiles
+```
+
+- Repeated calls on one stream give a different parcel each time and a reproducible sequence, because each call takes one draw (see Deterministic randomness). The market assigns the offer's identity, so the `id` here is a placeholder the market never reads.
+- The generator does not look at the territory. The market keeps a shape only if `enumeratePlacements` finds a legal attachment and counts the rest as `rejected`.
+- `generateParcel` throws on failure. The market accepts a returned `GenerationFailure` or a thrown `ParcelGenerationError` and lets every other throw propagate, so the integration layer adapts, with the adapter living in the integration layer, not in `src/market` or here:
+
+| `TerritoryGenerationError.code` | Meaning | Adapted to |
+|---|---|---|
+| `invalid-params` | The configuration is malformed | `impossible` |
+| `unsatisfiable` | The configuration can never produce a result | `impossible` |
+| `attempts-exhausted` | This draw ran out of attempts | `exhausted` |
+| `internal-invalid` | A generator defect | Not adapted: rethrown |
+| Any other error (`TypeError`, a bug in the caller) | A programming error | Not adapted: rethrown |
+
+```ts
+function toGenerationFailure(error: unknown): GenerationFailure {
+  if (error instanceof TerritoryGenerationError) {
+    if (error.code === 'invalid-params' || error.code === 'unsatisfiable') return { ok: false, code: 'impossible', message: error.message }
+    if (error.code === 'attempts-exhausted') return { ok: false, code: 'exhausted', message: error.message }
+  }
+  throw error
+}
+const generate: ParcelGenerator = (rng) => {
+  try { return generateParcel(rng, params).tiles } catch (e) { return toGenerationFailure(e) }
+}
+```
+
+- `impossible` stops a refresh at once with `generator-impossible`, which is the right outcome: `invalid-params` and `unsatisfiable` depend only on the parameters, so a retry cannot change them. Validate the configuration with `validateParcelParams` when it is loaded so this surfaces at load time instead of in round 3.
+- `exhausted` is counted in the market's `failed` and `attempts` and retried. For parcels it can only come from a blocked `stepped` carve, which did not occur in the randomized sweep.
+- The same adapter shape fits the starting territory, which the market does not use: `generateStartingTerritory` is called once at run creation, where `impossible` and `exhausted` should both fail run creation.
+- A test applies this mapping to every error code against the market's published failure shape, without importing `src/market` [run].
+
+### Configuration, RunState, snapshots [design]
+
+Nothing here edits those modules. Requirements for the integration slice:
+
+- **Configuration.** The `territory` section planned in [TERRITORY](TERRITORY.md) must carry `StartingTerritoryParams` (without `parcelId`) and `ParcelParams` (without `id`). The configuration validator should call `validateStartingParams` and `validateParcelParams` (passing a placeholder `id`) so an impossible configuration fails when it is loaded, not in round 3. The generator's types stay the source of truth; the document must not copy them.
+- **Buildable terrain.** `StartingBuildableParams.terrains` should be derived from E02.4's terrain property table rather than listed twice. This slice cannot import `src/terrain/` while E02.4 is in parallel development.
+- **Barrel export.** `src/territory/index.ts` does not re-export `generate/`. Add the export in the integration PR or keep importing the subpath.
+- **Seeds.** Derive the territory stream from the run seed with a fixed label so a recorded run reproduces its starting land. Store only the run seed and configuration fingerprint; the territory itself belongs in the snapshot content in any case, because the generator's output is allowed to change between versions.
+- **Versioning.** The algorithm is part of the rules. A change to the generator that alters output for an existing seed must bump `RULES_VERSION` or the generator needs its own version id, in the way `RNG_ALGORITHM` names its algorithm. Not done here.
+- **Legacy.** The legacy square remains a single hand-built `committed` grass parcel of `grid x grid`; it does not go through this generator.
+
+## Open balancing questions
+
+- Starting tile count, maximum width and height, and whether the maximums differ per axis or per round.
+- The fairness criterion between two cities, and thresholds on buildable tiles, largest buildable rectangle, compactness and expansion room. The current metrics do not claim any.
+- Whether every player really gets the same starting territory (one seed) or comparable ones, and whether the second player sees a mirrored one.
+- Minimum fill ratio, thickness and aspect ratio for "compact or moderately irregular", and whether a rectangle is allowed.
+- Which terrain is buildable (forest is clearable at a cost; fertile and mineral are assumed buildable in the test configuration only), terrain weights, clustering strength, and whether the starting territory should exclude water or rock entirely.
+- Parcel size range, shape mix, whether non-convex parcels should ever be offered, and whether very thin parcels belong in the market.
+- Whether an offer that fits nowhere should be redrawn.
+
+## Tests [run]
+
+`src/territory/generate/generate.test.ts`, `hardening.test.ts` and `analysis.test.ts` cover:
+
+- 1,000 seeds per starting configuration (three configurations) checked against `validateTerritory` and against the independent predicates from `geometry.ts`: connectivity, convexity, no enclosed gap; exact tile count; one committed parcel; limits, fill ratio, aspect ratio, row and column thickness; buildable minimum and a buildable rectangle of the required size.
+- 1,000 seeds of parcels: `validateParcel` with the limits, status `new`, rotation 0, origin (0, 0), normalized row-major, count and size in range, connected.
+- Determinism, one draw per call, parent stream unchanged beyond that draw, independent shape and terrain streams, different seeds varying, derived streams of one parent differing.
+- Each parcel shape kind alone, including all four L corners; exact tile counts of 7 and 12; narrow and flat limits; one-tile and full-width strip parcels.
+- Terrain: single-kind and zero-weight kinds, frequency against weights with and without clustering, clustering raising neighbour agreement, jitter raising variance, a mostly blocked mix still reaching the buildable minimum and rectangle.
+- 26 invalid or impossible starting configurations and 21 for parcels, each with the expected error code, plus an unreachable acceptance constraint ending after the stated attempt bound and a carve that cannot reach the count.
+- Boundaries of the existing geometry: 256x256 limits filled exactly, a 1x1 territory, a 1xN strip, one tile under a full box, one tile over the limits, a hand-built U parcel accepted by `validateParcel`, generated parcels attached with `enumeratePlacements` and `attachParcel`.
+- Metrics against a hand-computed L-shaped territory and an empty territory.
+- A randomized sweep of 400 starting and 400 parcel configurations: each produced a legal result or a named failure, never `internal-invalid`.
+- `hardening.test.ts`: fingerprints of ordinary output taken before the hardening and unchanged after; weights at `MAX_WEIGHT` on every kind with jitter; rejection of oversized, infinite, `NaN`, negative and non-numeric weights; underflowing weights; zero effective buildable weights after jitter (forced with a scripted stream) falling back to the configured weights; 500 jittered territories meeting the buildable minimum; malformed nested objects, including `acceptance.maxTerrainFraction`, at every level of both parameter types, each giving `invalid-params`; the documented error adaptation, with `internal-invalid` and a `TypeError` propagating.
+- A scan of the generator sources for platform random calls, the clock (outside the analysis timer), Phaser and DOM access.
+
+## Limitations
+
+- No manual gameplay check: nothing is wired into the playable build.
+- The carve takes tiles from corners one at a time, so shapes tend toward rounded or stepped corners. Other irregular silhouettes that satisfy the same rules, for example a deliberate offset between the top and the bottom half, are not generated.
+- Terrain clustering is a copy-from-neighbour rule over row-major order, so clusters lean to the south and east. It is simple on purpose.
+- `buildableFraction`, rectangle size and expansion room vary between seeds with no enforced bound beyond what the parameters and `acceptance` give.
+- The runtime figures come from one run on one machine.
+- Parcels are always orthogonally convex and always rectangles, L shapes or carved boxes. A parcel built to fill a particular indentation is the market's job.
