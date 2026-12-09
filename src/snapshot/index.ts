@@ -5,6 +5,15 @@ export { canonicalEqual, canonicalJson } from './canonical'
 export { contentFingerprint, fingerprintBalance } from './fingerprint'
 export { battleRecordFromFight, captureCityContent, createOccurrence } from './validate'
 export { parseBattleRecord, parseCityContent, parseOccurrence } from './validate'
+export {
+  ESTIMATED_PARCEL_ID,
+  legacyGridOf,
+  readCityTerritory,
+  simulationTerritory,
+  territoryFromSnapshot,
+  validateSnapshotTerritory,
+} from './territory'
+export type { ReadTerritory, TerritorySource } from './territory'
 export type {
   ArchivedRecord,
   ArchiveReason,
@@ -12,8 +21,20 @@ export type {
   BattleRecord,
   BuildingSnapshot,
   CitySnapshotContent,
+  CitySnapshotContentV1,
+  CitySnapshotContentV2,
+  ParcelSnapshot,
   SnapshotCell,
   SnapshotOccurrence,
   SnapshotOrigin,
+  TerritorySnapshot,
+  TerritoryRunSnapshot,
 } from './types'
-export { LIBRARY_FORMAT_VERSION, RULES_VERSION, SNAPSHOT_DATABASE_NAME, SNAPSHOT_SCHEMA_VERSION } from './version'
+export {
+  LEGACY_SNAPSHOT_SCHEMA_VERSION,
+  LIBRARY_FORMAT_VERSION,
+  RULES_VERSION,
+  SNAPSHOT_DATABASE_NAME,
+  SNAPSHOT_SCHEMA_VERSION,
+  isReadableSnapshotSchema,
+} from './version'

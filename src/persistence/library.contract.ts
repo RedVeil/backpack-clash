@@ -69,8 +69,9 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         expect(ids(await library.query({ origin: 'ai' }))).toEqual(['occ-ai'])
         expect(ids(await library.query({ rulesVersion: 'prototype-0.1' }))).toEqual(['occ-late'])
         expect(ids(await library.query({ balanceFingerprint: BALANCE_B }))).toEqual(['occ-late'])
-        expect(ids(await library.query({ schemaVersion: 1 }))).toEqual(['occ-ai', 'occ-human', 'occ-late', 'occ-scripted'])
-        expect(await library.query({ schemaVersion: 2 })).toEqual([])
+        expect(ids(await library.query({ schemaVersion: 2 }))).toEqual(['occ-ai', 'occ-human', 'occ-late', 'occ-scripted'])
+        expect(await library.query({ schemaVersion: 1 })).toEqual([])
+        expect(await library.query({ schemaVersion: 3 })).toEqual([])
         expect(ids(await library.query({ contentId: seeded.idA }))).toEqual(['occ-human', 'occ-scripted'])
         expect(ids(await library.query({ runId: 'run-2' }))).toEqual(['occ-ai'])
       } finally {
@@ -221,7 +222,7 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
           formatVersion: 1,
           appVersion: APP,
           exportedAt: EXPORTED_AT,
-          contents: [{ contentId: 'future-city', content: { schemaVersion: 2, parcels: [{ id: 'p1' }] } }],
+          contents: [{ contentId: 'future-city', content: { schemaVersion: 3, parcels: [{ id: 'p1' }] } }],
           occurrences: [{ occurrenceId: 'future-occ', contentId: 'future-city', note: 'keep me' }],
           battles: [{ battleId: 'future-battle', playerOccurrenceId: 'future-occ', enemyOccurrenceId: 'future-occ' }],
           balances: [],
@@ -457,7 +458,7 @@ async function seed(library: SnapshotLibrary): Promise<{ idA: string }> {
   await save(library, early, 'occ-scripted', { type: 'scripted', agent: 'rival-0' }, 'run-1')
   await save(library, city({ gold: 20, round: 2, wins: 1 }), 'occ-ai', { type: 'ai', agent: 'heuristic-v1', profile: 'generalist' }, 'run-2')
   // Stored under the previous rules version, so a version query still returns one row
-  // after the live constant moved to prototype-0.2.
+  // after the live constant moved on.
   await save(
     library,
     city({ gold: 30, round: 2, wins: 1, losses: 1, rulesVersion: 'prototype-0.1', balanceFingerprint: BALANCE_B }),

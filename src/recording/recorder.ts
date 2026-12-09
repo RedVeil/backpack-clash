@@ -29,6 +29,26 @@ export type OpponentSpec = {
   losses: number
 }
 
+/**
+ * One city snapshot written without a battle, for build-phase records. A retry
+ * passes this object back so the ids, timestamp and captured body stay as they were.
+ */
+export type CityCapture = {
+  runId: string
+  balanceFingerprint: string
+  balanceConfig: unknown
+  rulesVersion: string
+  appVersion: string
+  city: City
+  content: CitySnapshotContent
+  occurrence: SnapshotOccurrence
+  saved: boolean
+}
+
+export type CityRecordResult =
+  | { ok: true; capture: CityCapture }
+  | { ok: false; capture: CityCapture | null; error: unknown }
+
 export type AttemptPhase = 'player' | 'opponent' | 'battle' | 'done'
 
 /**
@@ -106,8 +126,29 @@ export class BattleRecorder {
     }
   }
 
-  private begin(player: PlayerCommit, seed: string): BattleAttempt {
-    const canonicalSeed = formatSeed(parseSeedState(seed))
+  /**
+   * Record a city on its own, with no opponent and no fight. Used for build-phase
+   * cities, such as procedural territory runs, where no battle exists to record.
+   * A failed write returns the capture; passing it back retries the same snapshot.
+   */
+  async recordCity(input: { capture: CityCapture | null; player: PlayerCommit }): Promise<CityRecordResult> {
+    let capture = input.capture
+    try {
+      if (!capture) {
+        const made = this.captureCity(input.player)
+        capture = { ...made, saved: false }
+      }
+      if (!capture.saved) {
+        await this.library.commitSnapshot(capture.content, capture.occurrence, capture.balanceConfig)
+        capture.saved = true
+      }
+      return { ok: true, capture }
+    } catch (error) {
+      return { ok: false, capture, error }
+    }
+  }
+
+  private captureCity(player: PlayerCommit) {
     const balanceConfig = frozenCopy(this.options.balanceConfig)
     const balanceFingerprint = fingerprintBalance(balanceConfig)
     const city = structuredClone(player.city)
@@ -133,9 +174,24 @@ export class BattleRecorder {
       balanceConfig,
       rulesVersion: this.options.rulesVersion,
       appVersion: this.options.appVersion,
-      playerCity: city,
-      playerContent: content,
-      playerOccurrence: occurrence,
+      city,
+      content,
+      occurrence,
+    }
+  }
+
+  private begin(player: PlayerCommit, seed: string): BattleAttempt {
+    const canonicalSeed = formatSeed(parseSeedState(seed))
+    const captured = this.captureCity(player)
+    return {
+      runId: captured.runId,
+      balanceFingerprint: captured.balanceFingerprint,
+      balanceConfig: captured.balanceConfig,
+      rulesVersion: captured.rulesVersion,
+      appVersion: captured.appVersion,
+      playerCity: captured.city,
+      playerContent: captured.content,
+      playerOccurrence: captured.occurrence,
       enemyOccurrenceId: this.clock.newId(),
       battleId: this.clock.newId(),
       enemyCity: null,

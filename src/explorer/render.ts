@@ -30,6 +30,15 @@ const PALETTE = [
 
 const CELL = 18
 
+const TERRAIN_COLOR: Record<string, string> = {
+  grass: '#46603a',
+  forest: '#24402a',
+  rock: '#74726a',
+  water: '#2f5f8f',
+  fertile: '#7a8f2e',
+  mineral: '#8a6a3a',
+}
+
 export function renderOverview(overview: Overview, scanMs: number): string {
   return `
     <dl class="explorer-stats">
@@ -335,6 +344,14 @@ export function renderCitySvg(inspection: CityInspection): string {
   const { minX, minY, maxX, maxY } = inspection.bounds
   const width = (maxX - minX + 1) * CELL
   const height = (maxY - minY + 1) * CELL
+  const owned = new Set(inspection.territory.tiles.map((tile) => `${tile.x},${tile.y}`))
+  const land = inspection.territory.tiles
+    .map(
+      (tile) =>
+        `<rect data-tile="${tile.x},${tile.y}" data-terrain="${tile.terrain}" data-parcel="${escapeHtml(tile.parcelId)}" data-approximate="${inspection.territory.approximate ? 'true' : 'false'}" x="${(tile.x - minX) * CELL}" y="${(tile.y - minY) * CELL}" width="${CELL}" height="${CELL}" fill="${TERRAIN_COLOR[tile.terrain] ?? '#444'}" ${inspection.territory.approximate ? 'fill-opacity="0.45" stroke="#c9b458" stroke-dasharray="2 2" stroke-width="1"' : ''}></rect>`,
+    )
+    .join('')
+  const unowned = unownedCount(inspection, owned)
   const cells = inspection.buildings
     .flatMap((building) =>
       building.cells.map(
@@ -368,14 +385,48 @@ export function renderCitySvg(inspection: CityInspection): string {
     : ''
   return `
     ${gridText}
+    ${territoryNote(inspection, unowned)}
     ${outside}
     ${clip}
     <svg class="explorer-city" data-city-svg="drawn" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Captured city layout">
-      <rect x="0" y="0" width="${width}" height="${height}" fill="#12140f"></rect>
+      <defs>
+        <pattern id="explorer-unowned" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="6" height="6" fill="#12140f"></rect>
+          <line x1="0" y1="0" x2="0" y2="6" stroke="#2a2d24" stroke-width="2"></line>
+        </pattern>
+      </defs>
+      <rect data-unowned-background="true" x="0" y="0" width="${width}" height="${height}" fill="url(#explorer-unowned)"></rect>
+      ${land}
       ${cells}
       ${outputs}
     </svg>
   `
+}
+
+function unownedCount(inspection: CityInspection, owned: ReadonlySet<string>): number {
+  if (!inspection.bounds) return 0
+  const { minX, minY, maxX, maxY } = inspection.bounds
+  const total = (maxX - minX + 1) * (maxY - minY + 1)
+  let inside = 0
+  for (const tile of inspection.territory.tiles) {
+    if (tile.x >= minX && tile.x <= maxX && tile.y >= minY && tile.y <= maxY && owned.has(`${tile.x},${tile.y}`)) inside += 1
+  }
+  return total - inside
+}
+
+function territoryNote(inspection: CityInspection, unowned: number): string {
+  const land = inspection.territory
+  const tiles = land.tiles.length
+  const parcels = land.parcels.length
+  const fresh = land.parcels.filter((parcel) => parcel.status === 'new').length
+  if (land.approximate) {
+    return `<p class="explorer-note" data-territory="approximate" data-source="${land.source}">Territory is approximate: no stored grid was available, so the rectangle covering the captured buildings stands in for the land. It is drawn dashed and is never used for simulation.</p>`
+  }
+  const origin =
+    land.source === 'stored'
+      ? 'stored with this city'
+      : 'rebuilt from the stored grid of the balance document (this record predates territory)'
+  return `<p class="explorer-note" data-territory="exact" data-source="${land.source}" data-tiles="${tiles}" data-parcels="${parcels}" data-unowned="${unowned}">Territory: ${tiles} tiles in ${parcels} parcel${parcels === 1 ? '' : 's'} (${land.startingTileCount} starting, ${fresh} uncommitted), ${origin}. Hatched cells in the frame are not owned.</p>`
 }
 
 function renderRow(

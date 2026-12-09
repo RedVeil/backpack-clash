@@ -1,4 +1,7 @@
+import { readCityTerritory, type TerritorySource } from '../snapshot/territory'
 import type { BuildingSnapshot, CitySnapshotContent } from '../snapshot/types'
+import { ownedTiles } from '../territory/geometry'
+import type { ParcelStatus, TerrainKind } from '../territory/types'
 import type { HistoricalDefinitions } from './definitions'
 
 /**
@@ -44,10 +47,24 @@ export type GridBounds = {
   maxY: number
 }
 
+export type InspectedTile = { x: number; y: number; terrain: TerrainKind; parcelId: string }
+
+export type InspectedTerritory = {
+  source: TerritorySource
+  /** The land is a guess. It is drawn marked and never simulated. */
+  approximate: boolean
+  startingTileCount: number
+  /** Derived from the stored parcels, in row order. Not a second stored list. */
+  tiles: readonly InspectedTile[]
+  parcels: readonly { id: string; status: ParcelStatus; tileCount: number }[]
+  bounds: GridBounds | null
+}
+
 export type CityInspection = {
   /** `missing` is no stored document. `unreadable` failed schema validation. */
   definitions: 'ready' | 'unreadable' | 'missing'
   storedGrid: number | null
+  territory: InspectedTerritory
   /** Null when the stored grid itself is unavailable. Not reported as zero. */
   cellsOutsideGrid: number | null
   bounds: GridBounds | null
@@ -100,10 +117,22 @@ export function inspectCity(
   const markers = buildings.flatMap((building) =>
     building.military.status === 'direction' ? [{ x: building.military.x, y: building.military.y }] : [],
   )
-  const frame = drawBounds(captured, markers, usable?.grid ?? null)
+  const read = readCityTerritory(content, usable?.grid ?? null)
+  const tiles = ownedTiles(read.territory).map((tile) => ({ x: tile.x, y: tile.y, terrain: tile.terrain, parcelId: tile.parcelId }))
+  const territoryBounds = span(tiles)
+  const territory: InspectedTerritory = {
+    source: read.source,
+    approximate: read.approximate,
+    startingTileCount: read.territory.startingTileCount,
+    tiles,
+    parcels: read.territory.parcels.map((parcel) => ({ id: parcel.id, status: parcel.status, tileCount: parcel.tiles.length })),
+    bounds: territoryBounds,
+  }
+  const frame = drawBounds(captured, markers, usable?.grid ?? null, read.source === 'stored' ? territoryBounds : null)
   return {
     definitions: state,
     storedGrid: usable ? usable.grid : null,
+    territory,
     cellsOutsideGrid: usable ? cellsOutside(captured, usable.grid) : null,
     bounds: frame.bounds,
     clippedToOccupied: frame.clippedToOccupied,
@@ -182,9 +211,15 @@ function drawBounds(
   captured: readonly { x: number; y: number }[],
   markers: readonly { x: number; y: number }[],
   grid: number | null,
+  land: GridBounds | null,
 ): { bounds: GridBounds | null; clippedToOccupied: boolean } {
   const occupied = span(captured)
   const withMarkers = span([...captured, ...markers])
+  if (land) {
+    const framed = union(withMarkers, land)
+    const wide = framed.maxX - framed.minX > MAX_DRAW_SPAN || framed.maxY - framed.minY > MAX_DRAW_SPAN
+    return wide ? { bounds: withMarkers ?? framed, clippedToOccupied: true } : { bounds: framed, clippedToOccupied: false }
+  }
   if (!withMarkers && grid === null) return { bounds: null, clippedToOccupied: false }
   const occupiedTooWide =
     occupied !== null && (occupied.maxX - occupied.minX > MAX_DRAW_SPAN || occupied.maxY - occupied.minY > MAX_DRAW_SPAN)

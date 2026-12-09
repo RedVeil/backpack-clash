@@ -8,6 +8,8 @@ export type {
   AttemptPhase,
   BattleAttempt,
   BattleSimContext,
+  CityCapture,
+  CityRecordResult,
   OpponentSpec,
   PlayerCommit,
   RecordRequest,

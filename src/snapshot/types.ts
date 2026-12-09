@@ -1,5 +1,5 @@
 import type { FightEnd, FightOutcome } from '../sim/types'
-import type { SNAPSHOT_SCHEMA_VERSION } from './version'
+import type { LEGACY_SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_SCHEMA_VERSION } from './version'
 
 /** One occupied tile, stored in the order the city had at capture. */
 export type SnapshotCell = {
@@ -28,12 +28,42 @@ export type BuildingSnapshot = {
 }
 
 /**
- * Immutable city body. Identical bodies share one content row.
- * Round, wins, losses, and gold are part of the body: the same layout on a later round is a new content.
- * `buildings` keeps the captured array order. That order is part of the fingerprint.
+ * A run of tiles in consecutive columns of one row of a parcel's own (rotation 0)
+ * coordinates. `terrain` has one letter per tile, from `x` rightwards: g grass,
+ * f forest, r rock, w water, e fertile, m mineral. A run keeps 900 tiles of
+ * legacy land to a few hundred bytes.
  */
-export type CitySnapshotContent = {
-  schemaVersion: typeof SNAPSHOT_SCHEMA_VERSION
+export type TerritoryRunSnapshot = {
+  x: number
+  y: number
+  terrain: string
+}
+
+/**
+ * One parcel as stored. `runs` is the authoritative shape at rotation 0 in local
+ * coordinates, in row-major order (y, then x; runs never touch or overlap).
+ * `x`, `y` and `rot` place it in the city.
+ */
+export type ParcelSnapshot = {
+  id: string
+  x: number
+  y: number
+  rot: 0 | 1 | 2 | 3
+  status: 'new' | 'committed'
+  runs: TerritoryRunSnapshot[]
+}
+
+/**
+ * The land of a city. `parcels` keeps acquisition order, so the first entry is
+ * the starting parcel. Owned tiles are derived from the parcels; there is no
+ * second list of them.
+ */
+export type TerritorySnapshot = {
+  startingTileCount: number
+  parcels: ParcelSnapshot[]
+}
+
+type CityBody = {
   rulesVersion: string
   /** Lowercase SHA-256 of the canonical balance document stored under this key. */
   balanceFingerprint: string
@@ -44,6 +74,22 @@ export type CitySnapshotContent = {
   nextId: number
   buildings: BuildingSnapshot[]
 }
+
+/** Historical city body. It has no territory; see `readCityTerritory`. */
+export type CitySnapshotContentV1 = CityBody & { schemaVersion: typeof LEGACY_SNAPSHOT_SCHEMA_VERSION }
+
+/**
+ * Immutable city body. Identical bodies share one content row.
+ * Round, wins, losses, and gold are part of the body: the same layout on a later round is a new content.
+ * `buildings` keeps the captured array order. That order is part of the fingerprint,
+ * and so is the order of `territory.parcels`.
+ */
+export type CitySnapshotContentV2 = CityBody & {
+  schemaVersion: typeof SNAPSHOT_SCHEMA_VERSION
+  territory: TerritorySnapshot
+}
+
+export type CitySnapshotContent = CitySnapshotContentV1 | CitySnapshotContentV2
 
 /** Immutable balance configuration. The fingerprint is the SHA-256 of the canonical config. */
 export type BalanceDocument = {
