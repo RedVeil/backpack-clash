@@ -1,7 +1,7 @@
-import { buyParcel, priceForTerritory, repositionNewParcel, rerollOffers } from '../market'
+import { buyParcel, grantRewardParcel as grantParcel, priceForTerritory, repositionNewParcel, rerollOffers } from '../market'
 import type { MarketRejection } from '../market/types'
 import { parcelTiles } from '../territory'
-import type { Rotation } from '../territory'
+import type { ParcelTile, Rotation } from '../territory'
 import { clearTerrain } from '../terrain/clearing'
 import { buildingCheck, buildingsStayLegal, marketRoot, parcelGenerator } from './land'
 import { territoryIndex } from './landCheck'
@@ -250,4 +250,39 @@ function reroll(run: RunState): LandOutcome {
     quote,
     run: { ...run, city: { ...run.city, gold: result.gold }, market: { ...run.market, state: result.market } },
   }
+}
+
+export type RewardParcel = {
+  tiles: readonly ParcelTile[]
+  x: number
+  y: number
+  rot: Rotation
+}
+
+export type RewardResult =
+  | { ok: true; run: RunState; parcelId: string }
+  | { ok: false; code: LandCode | 'wrong-phase' | 'run-complete'; message: string }
+
+/**
+ * Trusted lifecycle operation, not a player command: grants a free parcel, for a
+ * future reward system. The parcel joins as `new` at the given place, counts toward
+ * later prices and must leave every building legal. Allowed while the run is
+ * building or settled. A rejection returns no run, so the caller keeps its own.
+ */
+export function grantRewardParcel(run: RunState, reward: RewardParcel): RewardResult {
+  if (!run.rules.territory.procedural) {
+    return { ok: false, code: 'not-procedural', message: 'Land rewards need procedural territory mode.' }
+  }
+  if (run.over) return { ok: false, code: 'run-complete', message: 'The run is over.' }
+  if (run.phase !== 'build' && run.phase !== 'settled') {
+    return { ok: false, code: 'wrong-phase', message: `A land reward is not available during ${run.phase}.` }
+  }
+  const parcelId = `reward-${run.city.territory.parcels.length}`
+  const granted = grantParcel({
+    ...context(run),
+    parcel: { id: parcelId, tiles: reward.tiles, x: reward.x, y: reward.y, rot: reward.rot, status: 'new' },
+    buildings: buildingCheck(run.city, run.rules),
+  })
+  if (!granted.ok) return { ok: false, code: mapRejection(granted), message: granted.message }
+  return { ok: true, parcelId, run: { ...run, city: { ...run.city, territory: granted.territory } } }
 }
