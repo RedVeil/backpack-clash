@@ -12,7 +12,7 @@ Checked against `src/sim/placement.ts`, `src/sim/upgrade.ts`, `src/sim/facing.ts
 |---|---|---|---|
 | Buy and place a shop building | Yes. `placeBuilding` | Gold, bounds, and overlap are in `placeBuilding`. A free military output was checked only by the scene before that call | Shop highlight, ghost offset, wall staying armed after a place, connection tint |
 | Move a building | Yes. `moveBuilding` | Bounds, overlap, and the locked move fee are in `moveBuilding`. The scene never starts a move on the keep | Ghost follow, grab bias, rotation of the ghost before the click |
-| Rotate a footprint | Only as `rot` on place and move. `nextRot` flips non-square footprints between 0 and 1 and leaves squares unchanged. There is no rotate-in-place command | `placeBuilding` / `moveBuilding` store the passed `rot`. Footprint swap uses `rot % 2` | `R` turns the ghost. `originKeepingSpawn` keeps the cursor anchor |
+| Rotate a footprint | Only as `rot` on place and move. `nextRot` leaves a one-orientation footprint unchanged, toggles a two-orientation footprint between 0 and 1, and steps any other footprint through all four. There is no rotate-in-place command | `placeBuilding` / `moveBuilding` store the passed `rot` and the cells of that orientation. A rectangle still follows the old 0/1 rule | `R` turns the ghost. `originKeepingSpawn` keeps the cursor anchor for a calculated output. An authored output turns with the building |
 | Military output direction | Yes. `setFacing` writes the field and does not check it | The scene refused a non-military building and a blocked or out-of-bounds output. Facing stays free after lock | `F` on an unplaced ghost edits the ghost, not the city |
 | Upgrade | Yes. `upgradeBuilding` swaps `kind`, keeps the footprint and id, and spends the catalogue cost | The function. The scene only listed the options and disabled the button | Upgrade panel |
 | Sell or remove | No | — | — |
@@ -105,6 +105,8 @@ Check order, first match wins:
 | `not-military` | Only a building that spawns a unit has an output direction |
 | `output-blocked` | The output tile is on another building |
 | `output-out-of-bounds` | The output tile is outside the grid, or the footprint has no output cell |
+| `output-direction-fixed` | The kind authors its output, so facing is the rotation of that anchor. Rotate the building instead |
+| `footprint-changed` | The specialization's occupied cells or facing at this origin and rotation are not the building's |
 | `unknown-upgrade` | That building has no specialization into `into` |
 | `already-settled` | `applyBattleResult` already ran for this battle |
 | `invalid-coordinate` | `x` or `y` is not a safe integer. `NaN` and infinities are included |
