@@ -119,12 +119,12 @@ No GDD system that is not already in `balance.ts` is given a field. That include
 
 ## Document shape
 
-E02.1 plans a `territory` section (limits, generator, pricing, market) for schema version 2. It is not in schema 1 and the shipped fingerprint is unchanged. See [TERRITORY](TERRITORY.md).
+There are two schema versions. Schema 1 is the shipped document: no `territory` section, the city is a square of side `grid`. Schema 2 adds a `territory` section ([Schema 2 and the territory section](#schema-2-and-the-territory-section)). The versions are told apart by the section: a body with `territory` is schema 2, a body without it is schema 1 and hashes exactly as before.
 
-Schema version is **1** (`CONFIG_SCHEMA_VERSION`).
+Current version is **2** (`CONFIG_SCHEMA_VERSION`). Schema 1 is `LEGACY_CONFIG_SCHEMA_VERSION`.
 
 ```ts
-{ schemaVersion: 1, config: GameConfig }
+{ schemaVersion: 1 | 2, config: GameConfig }
 ```
 
 `configFingerprint` hashes `config` with `fingerprintBalance` from `src/snapshot/fingerprint.ts`. That is SHA-256 of `canonicalJson`. The envelope is not part of the hash. A bare body, which is what the snapshot library already stores, is also accepted by `deserializeConfig`. Hashing the envelope on purpose produces a different id. The 32-bit FNV in `src/sim/regression/record.ts` is a regression drift check. It is not this fingerprint.
@@ -147,15 +147,15 @@ Section views (`economySettings`, `worldSettings`, `progressionSettings`) are fr
 |---|---|
 | `syntax` | The text is not JSON, or it has trailing data |
 | `duplicate` | A JSON object repeats a key, or two upgrade rows name the same specialization |
-| `schema` | `schemaVersion` is not 1. The inner document is not migrated or filled in |
+| `schema` | `schemaVersion` is not 1 or 2, or it disagrees with the body (schema 2 needs a `territory` section, schema 1 must not have one). The inner document is not migrated or filled in |
 | `required` | A schema 1 field is missing |
 | `type` | Wrong JSON type, a bad role or order, a shape other than `rect`, or an id that is not a letter followed by letters and digits (1–64 characters) |
 | `finite` | `NaN` or `Infinity` |
 | `integer` | A grid, count, or coordinate is not a safe integer |
 | `range` | Outside the safety bounds below |
 | `reference` | `spawns`, an upgrade base, or `into` does not name a unit or building in this document |
-| `contradiction` | Mixed class markers, keep or wall given a class, footprint mismatch, upgrade graph disagreement, `breakCost !== smashBreakCost`, keep that does not fit, a break cost whose worst-case path does not fit in the flow field, or a duration/tick pair whose rounded tick count is outside 1…100,000 |
-| `unknown-field` | A key schema 1 does not define. A typo is not dropped |
+| `contradiction` | A territory section that cannot work (see below), mixed class markers, keep or wall given a class, footprint mismatch, upgrade graph disagreement, `breakCost !== smashBreakCost`, keep that does not fit, a break cost whose worst-case path does not fit in the flow field, or a duration/tick pair whose rounded tick count is outside 1…100,000 |
+| `unknown-field` | A key the schema does not define, including inside `territory`. A typo is not dropped |
 
 The bounds are safety limits, not tuning targets. Today's numbers sit inside them.
 
@@ -195,14 +195,51 @@ The pathfinder and the tick loop force the joint checks above. They are limits o
 
 Other schema 1 checks are current prototype rules, and several will change when the GDD system that replaces them lands: scars are a penalty so `scarYield` stays in `[0, 1]`; `shape` is `rect` because placement fills a rectangle; `keep` and `wall` are hardcoded ids; class markers are mutually exclusive because the fight loop checks tower, then eco, then military; specializations keep the base footprint because upgrade swaps kind and does not resize. Those are not permanent content limits. Grid, gold, and label ceilings in the table above are validator safety caps of the same sort.
 
-A version other than 1 is an error. This module does not archive it and does not fill missing keys from today's table.
+A version other than 1 or 2 is an error. This module does not archive it and does not fill missing keys from today's table.
+
+## Schema 2 and the territory section
+
+`territory` is one of two modes.
+
+```ts
+{ mode: 'legacy' }
+{ mode: 'procedural', limits, starting, parcel, terrain, pricing, market, constructionRules? }
+```
+
+`legacy` is the shipped game: a rectangular grid city whose side is the document's `grid`, every tile owned grass, no market. It carries nothing else. `procedural` is available only through headless tests and explicit development configurations. The shipped game never selects it, and procedural combat stays disabled until E02.5.
+
+| Field | Meaning |
+|---|---|
+| `limits` | Largest territory width and height in tiles |
+| `starting` | Starting territory generator parameters ([TERRITORY_GENERATION](TERRITORY_GENERATION.md)): tile count, shape, buildable block, terrain weights, acceptance. The buildable terrain list is derived from `terrain` and may not be stated here |
+| `parcel` | Market parcel generator parameters. The market assigns ids, so none is stated |
+| `terrain` | The terrain property table: construction, movement, ranged, clearing, food bonus per terrain ([TERRAIN](TERRAIN.md)) |
+| `pricing` | `baseTilePrice`, a modifier per terrain, `expansionRate` ([LAND_MARKET](LAND_MARKET.md)) |
+| `market` | `offerCount`, `maxGenerationAttempts`, `refresh` (`each-build-phase` or `manual`), optional `reroll: { cost }`. Rerolls are disabled unless `reroll` is present |
+| `constructionRules` | Optional. Building id to `{ allowedTerrain }`, replacing the table's default for that building. The keep cannot be overridden |
+
+`loadConfig` validates a procedural section as a whole at load, not per command: limits, the approved structural terrain rules (water and rock do not allow building, forest requires clearing and becomes buildable, and so on), pricing, market counts and attempt limits, generator parameters, and the contradictions between them. In particular, the starting territory's guaranteed buildable block must be able to hold the headquarters footprint, upright or turned, or the document is rejected with a `contradiction`. Run creation can still fail with `run-creation-failed` when a valid document draws an unlucky seed that exhausts the generator's attempts. That is a failed start, not a corrupted run.
+
+Rules are immutable and prepared once. `prepareRules` copies, validates and deep-freezes `TerritoryRules` (`src/config/territoryRules.ts`) into `SimRules.territory`, so there is no global mutable territory config and no validation or cloning per command.
+
+### Versioning and migration
+
+- A schema 1 document stays readable, keeps its fingerprint, and is never rewritten by reading it. `prepareRules` derives legacy territory rules from its `grid`, so a stored schema 1 document, however large, plays the legacy game on a square of that side. The shipped regression reference (`balanceFingerprint` `71f237d3`) and `fingerprintBalance(balance)` are unchanged.
+- `upgradeToSchema2(doc)` is the explicit conversion. It adds `territory: { mode: 'legacy' }` and returns a new document with its own fingerprint. Combat, rivals and gameplay from the migrated configuration are the same as the original. The input is not modified and a schema 2 document is returned as it is. Stored documents are never rewritten by the game.
+- `proceduralDevelopmentConfig(options?)` in `src/config/proceduralDev.ts` is the one explicit procedural configuration (options: `startGold`, `offerCount`, `refresh`, `rerollCost`).
+
+All numbers in it are PROVISIONAL test values, not balance decisions: limits 24×24; starting area 320 tiles with at least 220 buildable and an 8×8 buildable block; market parcels 4–16 tiles, at most 6×6; base price 2 gold per tile with terrain modifiers and an expansion rate of 0.01; three offers, 60 generation attempts, refresh each build phase. The GDD leaves the starting area, limits, parcel sizes, terrain mix, prices, offer count and refresh timing open. The `each-build-phase` refresh and the rule that a bought offer stays unavailable until the next refresh are test policies, not approved market rules.
+
+How the three versions relate: the config schema version says how to read a configuration document; the snapshot schema version says how to read a stored city; `RULES_VERSION` says which simulation rules produced a record. A config schema bump does not force a snapshot schema bump (schema 2 of both happened together here because a stored city must now carry its land). See [SNAPSHOTS](SNAPSHOTS.md#schema-2-and-versions).
 
 ## Utilities
 
 | Function | Behavior |
 |---|---|
 | `loadCurrentConfig()` | Validate and clone `balance`. Does not freeze the global |
-| `loadConfig(value)` | Validate a body and return a frozen `{ schemaVersion, config }` |
+| `loadConfig(value)` | Validate a body and return a frozen `{ schemaVersion, config }`. `schemaVersion` is 2 when the body has a `territory` section |
+| `upgradeToSchema2(doc)` | Explicit schema 1 to schema 2 conversion with a legacy territory section and a new fingerprint |
+| `proceduralDevelopmentConfig(options?)` | The explicit provisional procedural configuration for headless tests and dev |
 | `cloneConfig(doc)` | Deep writable copy for a draft |
 | `serializeConfig` / `deserializeConfig` | Canonical envelope, or a bare body on the way in |
 | `configFingerprint(doc)` | `fingerprintBalance(doc.config)` |
@@ -212,7 +249,7 @@ Two sealed documents do not share objects. Editing a clone does not change the s
 
 ## Tests
 
-`src/config/config.test.ts` covers the shipped table, canonical equality with `balance`, the envelope round trip, a bare snapshot body, a catalogue with a new unit and without `academy`, missing fields, wrong types, unknown fields, `NaN` and both infinities, range and integer failures, bad unit and building references, repeated and shared upgrade targets, footprint and class contradictions, duplicate JSON keys, and schema 2. It also checks that sealed objects throw on write and that the global `balance` object stays mutable.
+`src/config/config.test.ts` covers the shipped table, canonical equality with `balance`, the envelope round trip, a bare snapshot body, a catalogue with a new unit and without `academy`, missing fields, wrong types, unknown fields, `NaN` and both infinities, range and integer failures, bad unit and building references, repeated and shared upgrade targets, footprint and class contradictions, duplicate JSON keys, and the old schema 2 rejection (now an envelope/body disagreement). `src/config/territory.test.ts` covers the territory section: legacy and procedural documents, each validation failure, fingerprints (schema 1 unchanged, a migrated document new), immutability and `upgradeToSchema2`. It also checks that sealed objects throw on write and that the global `balance` object stays mutable.
 
 Boundary cases for the pathfinder: the largest break cost the shipped lane can store, the next integer, the same pair on a 128×128 city with 64 neutral columns, a zero cost, a fractional cost, a negative cost, and a cost past the Int32 maximum. Tick cases: a pair that rounds to 1, a pair that rounds to 0, exactly 100,000 ticks, 100,001 ticks, a duration and tick that are each modest but schedule 1,000,000 iterations, and a ratio that is not finite. After those drafts, the shipped break costs, tick, duration, canonical JSON, and `fingerprintBalance` are still the original values.
 

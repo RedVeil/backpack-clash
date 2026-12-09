@@ -15,6 +15,8 @@ Future: gold-consuming combat effects drawing remaining persistent reserves, res
 ## Territory and terrain
 Status labels used here: **Approved** (owner decision, E02.1), **Proposed** (provisional, may change), **Open** (undecided), **Deferred** (not planned for the prototype). Territory data model and validation are specified in [TERRITORY](../architecture/TERRITORY.md).
 
+**Implementation status (E02.I).** Implemented headlessly and not yet playable: territory ownership in the city and run, seeded starting territory, the land market with price quotes, buying, repositioning new parcels and committing, forest clearing for gold, terrain-aware placement, and snapshots and the Snapshot Explorer carrying territory. The shipped game still plays the legacy 30×30 city with all land owned and no market. Not implemented: battlefield assembly and terrain-aware combat (E02.5), the territory and market UI (E02.6), food, rewards and boons, and the procedural rival AI. Provisional implementation choices (none approved): the headquarters placement policy, the market refreshing each build phase with bought offers staying unavailable until then, rerolls disabled by default, forest clearing cost and the starting area size, limits, prices and parcel sizes in the development configuration, and the rule that a military output tile must be owned, walkable and unoccupied. See [TERRITORY](../architecture/TERRITORY.md#integration-e02i-run).
+
 ### Territory (approved)
 - Cities occupy irregular, tile-based owned territory. It is not one rectangular grid.
 - Starting territories use compact or moderately irregular shapes, never branching shapes. Starting conditions stay identical for every player in the prototype.

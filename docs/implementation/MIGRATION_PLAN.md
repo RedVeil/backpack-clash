@@ -71,6 +71,14 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 ## Resolved for E00.3d
 - Side asymmetry is corrected. Mirrored cities draw. Outcomes that moved are listed in [SYMMETRY](../architecture/SYMMETRY.md). New snapshots use `prototype-0.2`. Records stored as `prototype-0.1` are left as they were.
 
+## Resolved for E02.I (territory integration)
+- **Config schema 2.** The `territory` section is optional and selects `legacy` (default, the shipped game) or `procedural` (headless and dev configs). Schema 1 documents stay valid with unchanged fingerprints; `upgradeToSchema2` is the explicit, fingerprint-changing conversion. See [CONFIG](../architecture/CONFIG.md).
+- **Run state.** `City.territory` is the only owned-land field, `RunState.market` holds the market. All creation paths supply a territory. The legacy square is shared and frozen.
+- **Commands.** `buyParcel`, `repositionParcel`, `clearTerrain` and `rerollLandMarket` are shared commands; reward parcels are a trusted lifecycle operation. Terrain-aware placement applies in procedural mode only. See [COMMANDS](../architecture/COMMANDS.md).
+- **Snapshot schema 2** stores parcels in run-length form. Schema 1 records are read through an adapter that takes the grid from the stored balance document, and marks the land approximate (never simulated) when none is usable. `RULES_VERSION` is `prototype-0.3`; combat results under it are unchanged for legacy cities. See [SNAPSHOTS](../architecture/SNAPSHOTS.md).
+- **Combat guard.** `src/sim/battleMode.ts` refuses procedural combat at every simulation entry point. E02.5 replaces `battleModeSupported` with a check that the assembled battlefield is valid; nothing else in pathfinding or the regression references needs to change for that.
+- **Open from the integration:** all provisional values listed in the [GDD](../design/GDD.md) implementation status are still awaiting owner decisions.
+
 ## Resolved for E01.1
 - Scripted rival cities are recorded as `origin: 'scripted'` snapshots. Battle records cite those occurrence ids. A layout index is not a participant.
 - E01.1 browser storage is IndexedDB plus JSON import/export. See [SNAPSHOTS](../architecture/SNAPSHOTS.md).

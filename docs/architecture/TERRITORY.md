@@ -1,6 +1,6 @@
 # Territory foundation — E02.1
 
-Status: the pure territory model and validator exist in `src/territory/`. Nothing in the game, the commands, the configuration, the snapshot schema or combat uses them yet. The shipped configuration fingerprint, `SNAPSHOT_SCHEMA_VERSION` (1) and `RULES_VERSION` (`prototype-0.2`) are unchanged. Design rules are in the [GDD](../design/GDD.md); this file is the technical contract for E02.2 to E02.6.
+Status: the pure territory model and validator live in `src/territory/`. E02.I integrated them: `City.territory`, `RunState.market`, the configuration `territory` section, the shared land commands, snapshot schema 2 and the Explorer use them. The shipped game still runs the legacy square. Procedural mode is available through headless tests and explicit development configurations only, and combat for it is disabled until E02.5. `CONFIG_SCHEMA_VERSION` is 2, `SNAPSHOT_SCHEMA_VERSION` is 2 and `RULES_VERSION` is `prototype-0.3`. Design rules are in the [GDD](../design/GDD.md); this file is the technical contract.
 
 Evidence tags: **[run]** executed in this slice, **[design]** a plan for later slices, not implemented.
 
@@ -100,39 +100,43 @@ E02.2, E02.3 and E02.4 share only the types in `src/territory/types.ts`. None of
 
 An **integration slice** (name and issue number not assigned) follows E02.2 to E02.4 and precedes E02.5/E02.6. It alone edits `RunState`, `City`, `src/sim/commands.ts`, `src/config/`, `src/snapshot/`, `src/explorer/` and the build scene. It is the single point where the schema, fingerprint and rules version change.
 
-## Integration plan [design]
+## Integration (E02.I) [run]
 
-Nothing below is implemented. Each item needs an owner review before it ships, because it changes a fingerprint or schema.
+The single integration slice described above is implemented. Where it chose a rule, the choice is listed here. Provisional choices are marked **provisional**.
 
 ### RunState and City
 
-- Add `territory: Territory` to `City` (`src/sim/types.ts`). It is the only owned-land field. `GRID` and `inBoundsCells` become a lookup on the occupancy index. `City.cells`, building footprints and `Cell` stay as they are.
-- `createRun` builds the legacy territory (one `committed` grass parcel of `rules.grid` × `rules.grid` tiles; 30×30 and `startingTileCount` 900 for the shipped document) so the playable build stays behaviorally unchanged until the generator is switched on by configuration.
-- `place`, `move` and `upgrade` validity adds "every footprint cell is owned" (E02.4 adds buildable terrain). The existing `out-of-bounds` code is kept for legacy footprints outside owned land; new terrain-specific codes are added next to it, not instead of it.
-- `City` must be copy-on-write like the rest of the run: a rejected command returns the same `run` reference.
+- `City.territory: Territory` is the only owned-land field. There is no second owned-tile list. `RunState.market` holds `{ state: MarketState, refreshedRound }`.
+- Legacy runs share one frozen, memoised `legacySquareTerritory(grid)` (one `committed` grass parcel with id `legacy`, `startingTileCount` = grid²). `isLegacySquare(territory, grid)` is the identity check on the fast path. Every creation path supplies a valid territory: `createRun`, `startRun`, rival cities (`src/content/rivals.ts`) and the bench scenarios.
+- Edits are copy-on-write. A rejected command returns the same run reference.
+- `src/sim/landCheck.ts` holds the low-level checks (`constructionBlock`, `outputLandIssue`, the cached occupancy index). `src/sim/land.ts` holds the starting streams, the generator adapter, `placeHeadquarters`, `buildingsStayLegal` and the market refresh. `src/sim/landCommands.ts` holds the commands.
+- Footprint checks: legacy mode keeps the grid check and its `out-of-bounds` code unchanged. Procedural mode checks every cell against the territory instead: `not-owned`, `terrain-blocked`, `needs-clearing`, `terrain-not-allowed`. Eligibility is the terrain table's `construction` value, optionally overridden per building by `territory.constructionRules`. A military output must be owned, walkable (not rock or water) and unoccupied (**provisional**, `output-impassable` / `output-out-of-bounds`).
+
+### Starting territory and headquarters
+
+The starting territory comes from a stream derived from the run seed with the fixed label `territory:start`. It does not depend on the market, the run key, combat or the number of commands. Buildable terrain is derived from the terrain table. Failures surface as a structured `RunCreationError` (`starting-territory`, `headquarters`, `land-market`), which `startRun` reports as `run-creation-failed`.
+
+Headquarters policy (**provisional**): among the placements whose footprint is wholly owned and buildable, the centre closest to the centre of the territory's bounding box, compared on integer doubled coordinates. Ties go to the smaller y, then the smaller x, then the upright rotation. The configuration validator reserves a buildable block that holds the footprint, so every successful run has one.
 
 ### Versioned configuration
 
-- Add a `territory` section: `limits { maxWidth, maxHeight }`, starting-territory generator parameters, parcel size and terrain weights, `pricing { baseTilePrice, terrainModifiers, expansionRate }`, offers per round, rerolls. Values marked provisional in the GDD stay provisional in the document.
-- This changes the document shape, so `CONFIG_SCHEMA_VERSION` goes from 1 to 2 with a migrator that fills defaults reproducing today's game (limits equal to the document's `grid`, no market). Schema 1 documents stay readable. `fingerprintBalance` of a schema 2 document is a new id; schema 1 documents keep theirs, and snapshots keep the fingerprint of the document they were captured under. The shipped document moves to schema 2 only in the integration PR, with the regression references re-verified unchanged.
-- The market and generator read `run.rules` like every other rule. No global configuration.
+See [CONFIG](CONFIG.md#schema-2-and-the-territory-section). The territory section is optional, and schema 1 documents keep their fingerprints and play the legacy game. A migrated document is a new document with a new fingerprint. The market and generator read `run.rules`. There is no global configuration.
 
 ### Shared gameplay commands
 
-- New `GameplayCommand` members: `buyParcel`, `repositionParcel`, `claimRewardParcel`. Each is a branch in `evaluateCommand` and `applyCommand`, with the territory rejection codes passed through unchanged and the phase, gold and `run-complete` order of [COMMANDS](COMMANDS.md). `commitCity` also runs `commitParcels`.
-- AI uses the same commands and `enumeratePlacements`; there is no second path that skips price or placement.
-- Parcel randomness comes from a generator derived from the run seed and round, passed in. The command layer stays free of `Math.random` and the clock.
+`buyParcel`, `repositionParcel`, `clearTerrain` and `rerollLandMarket` are `GameplayCommand` members ([COMMANDS](COMMANDS.md)). `commitCity` commits every parcel in procedural mode. Reward parcels are granted by the trusted operation `grantRewardParcel`, not a player command. The reward-parcel claim command of the earlier plan was not added: whether a reward is chosen or fixed is still open.
+
+Repositioning is conservative (**provisional**): buildings never move with a parcel. A reposition, a clearing or a reward is refused when any building would be left off owned buildable land or any military output off owned walkable land. This settles the "parcel orphaning" question for now: a parcel with a building on it cannot move away from under it.
+
+Clearing a tile changes the authoritative tile in the territory (forest becomes grass for the configured cost, atomically), on `new` and `committed` parcels alike, and the parcel keeps its status.
 
 ### Snapshot capture and persistence
 
-- `SNAPSHOT_SCHEMA_VERSION` 2 adds `territory` to `CitySnapshotContent`: `startingTileCount` and parcels (`id`, `status`, `x`, `y`, `rot`, `tiles`). Canonical JSON, parcel array order and tile order are part of the content id, as building order is today.
-- Capture happens at the existing point in `commitCity`/the commit controller, so every pre-battle city is recorded with its territory.
-- Schema 1 records are never rewritten. A read-time adapter maps a schema 1 city to a rectangular legacy territory for display and re-evaluation; the stored row and its `contentId` do not change. The side length is **not assumed to be 30**. The city's `balanceFingerprint` names the stored configuration document (the library keeps it under that fingerprint), and that document's `grid` is the side of the square: one `committed` grass parcel of `grid` × `grid` tiles at (0, 0), `startingTileCount` = `grid`². Fallback when the document is missing or unreadable: the city is shown on the smallest rectangle from (0, 0) that covers every stored building cell, is marked `approximate`, and is excluded from rules re-evaluation until a document is supplied. Silently using the shipped 30 is not allowed, because a wrong size changes which cells are owned. Whether `approximate` cities may enter matchmaking is open. This is a plan; the adapter is not implemented. A schema 2 reader archives unknown versions as today. `RULES_VERSION` is bumped in the same PR that makes territory rules active, so old records keep the rules they were recorded under.
-- Library file `formatVersion` is bumped only if the file layout changes; adding a content schema does not require it, but the importer must accept both content schemas.
+See [SNAPSHOTS](SNAPSHOTS.md#schema-2-and-versions). Schema 2 stores the territory in run-length parcels. Schema 1 is read through an adapter that takes the grid from the stored configuration document, and marks the land approximate when no usable grid exists. Approximate land is never simulated.
 
 ### Snapshot Explorer
 
-- Render owned tiles and terrain from the stored territory, buildings on top. Schema 1 cities render with the adapter above and say so. No placeholder fields on schema 1.
+The Explorer draws the stored land and terrain with buildings on top, hatches unowned cells, handles negative coordinates and marks approximate land. There is no market UI.
 
 ### Combat geometry
 
@@ -143,6 +147,10 @@ Nothing below is implemented. Each item needs an owner review before it ships, b
 ### Preservation
 
 Historical snapshots, battle records, balance documents and regression references are not edited by this slice or by the migration above; they are read through adapters.
+
+## Integrated headless scenario [run]
+
+`playTerritoryScenario({ seed })` in `src/recording/headlessTerritory.ts` runs the sixteen integration steps through the real modules: procedural run, starting territory, legal headquarters, initial market, buying a parcel that touches a buildable 2×2 block, repricing, repositioning, rejecting a reposition that would strand a building, clearing forest for gold, building on the cleared tile, rejecting water, rock and unowned construction, rejecting stale, duplicate, unknown, overlapping and unaffordable purchases, committing and locking every parcel, capturing a schema 2 snapshot (no battle is recorded), export, import into a second library, and exact reconstruction. Each rejection asserts that the original run reference came back. A seed must contain forest with a clear neighbourhood, water and rock; `src/recording/headlessTerritory.test.ts` runs five seeds, runs one seed twice and compares the full reports for determinism.
 
 ## Tests [run]
 
@@ -159,6 +167,6 @@ Review revision: the `parcel connectivity` and `hardened bounds` groups cover a 
 - Maximum width and height values, and whether limits differ per axis by round.
 - Whether a reward parcel is chosen from offers or fixed, and whether it can be refused.
 - Whether a `new` parcel can be removed or returned, and whether that refunds gold. Only repositioning is approved.
-- Parcel orphaning: if buildings sit on a `new` parcel that is moved, the building move rule (all buildings must stay on owned land; are they moved with it?) is for the integration slice.
-- Whether forest clearing changes a tile's terrain in the stored territory (it must, for snapshots) and what it costs.
+- Parcel orphaning: E02.I refuses any reposition that would leave a building or output illegal, and never moves buildings. Whether a future design lets buildings move with their parcel is open.
+- The forest clearing cost and clearing of non-forest terrain. Clearing changes the stored territory, as the snapshot requires; the cost is a provisional table value.
 - Battlefield dimensions, minimum height and separation, terrain distribution.

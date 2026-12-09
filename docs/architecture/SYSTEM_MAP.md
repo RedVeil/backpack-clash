@@ -1,7 +1,7 @@
 # System map — baseline v0.1 prototype
 Status: describes code at `main` a7664f1 (E00.2 audit). Describes what exists, not target design; see [GDD](../design/GDD.md). Evidence tags: **[run]** observed by executing code, **[read]** code inspection, **[assume]** inference not verified. E01.1a added the snapshot library after this audit; see [SNAPSHOTS](SNAPSHOTS.md). E01.1c adds `src/explorer`, a DOM inspector over that library. It is not a Phaser scene. The paragraphs below describe the audited tree.
 
-Territory model (E02.1, not yet used by the game): `src/territory/`, see [TERRITORY](TERRITORY.md).
+Territory (E02.I): `src/territory/` (model and generators), `src/market/` (land market) and `src/terrain/` (terrain rules) are pure modules. `src/sim/land.ts`, `landCheck.ts`, `landCommands.ts` and `battleMode.ts` integrate them into `RunState`, the shared commands and the combat guard. `City.territory` is the only owned-land field and `RunState.market` the market. The playable game runs the legacy square (all land owned, no market); procedural mode is headless and dev-config only, and its combat is refused until E02.5. Config and snapshot schemas are 2, `RULES_VERSION` is `prototype-0.3`. See [TERRITORY](TERRITORY.md), [CONFIG](CONFIG.md), [SNAPSHOTS](SNAPSHOTS.md) and [COMMANDS](COMMANDS.md).
 
 ## Layers and dependencies
 ```
@@ -52,7 +52,7 @@ Unit orders: `smash` (keep, break through), `rush` (keep, avoid buildings, falls
 
 ## Configuration
 - E01.2b passes a `SimRules` value through the fight and the current UI. `prepareRules` and `createRun` validate once and keep a frozen copy. `shippedRules()` reads the live `balance` object when a public call omits rules. There is no active-config singleton. See [CONFIG](CONFIG.md) and [INJECTION](INJECTION.md).
-- E01.2a adds `src/config`: schema 1 validation, frozen copies, and the snapshot balance fingerprint.
+- E01.2a adds `src/config`: schema 1 validation, frozen copies, and the snapshot balance fingerprint. E02.I adds schema 2 with the `territory` section; schema 1 stays valid with unchanged fingerprints.
 - Content (kinds, labels) and tuning (numbers) are still mixed in `balance.ts` **[read]**.
 - Unused/deprecated keys: `fight.breakCost` (deprecated alias of `smashBreakCost`), `fight.unitSize` only re-exported as unused `UNIT_SPACING` **[read]**.
 - `mulberry32-1` seeds a run and each battle. Combat does not draw from the seed. New records store it. Historical records keep `null`.

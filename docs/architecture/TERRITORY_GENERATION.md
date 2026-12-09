@@ -1,6 +1,6 @@
 # Territory generation — E02.2
 
-Status: seeded starting-territory and parcel generators exist in `src/territory/generate/`. Nothing in the game, the commands, the configuration, the snapshot schema, `RunState`, `City` or combat uses them. The shipped configuration fingerprint, `SNAPSHOT_SCHEMA_VERSION` (1) and `RULES_VERSION` (`prototype-0.2`) are unchanged. `src/territory/index.ts` and every E02.1 module are untouched; import the generators from `src/territory/generate`.
+Status: seeded starting-territory and parcel generators exist in `src/territory/generate/`. E02.I wired them into run creation (the starting territory), the land market adapter and the configuration's `territory` section, for procedural mode only. The shipped game uses the legacy square. `CONFIG_SCHEMA_VERSION` and `SNAPSHOT_SCHEMA_VERSION` are 2 and `RULES_VERSION` is `prototype-0.3`. `src/territory/index.ts` and every E02.1 module are untouched; import the generators from `src/territory/generate`.
 
 Parent: [TERRITORY](TERRITORY.md) (data model, validator, the contract this slice implements). Design rules: [GDD](../design/GDD.md). Parent issue: #4.
 
@@ -224,9 +224,9 @@ const generate: ParcelGenerator = (rng) => {
 - The same adapter shape fits the starting territory, which the market does not use: `generateStartingTerritory` is called once at run creation, where `impossible` and `exhausted` should both fail run creation.
 - A test applies this mapping to every error code against the market's published failure shape, without importing `src/market` [run].
 
-### Configuration, RunState, snapshots [design]
+### Configuration, RunState, snapshots (E02.I) [run]
 
-Nothing here edits those modules. Requirements for the integration slice:
+Done in E02.I. The requirements below were the plan. How each was met: the configuration `territory` section carries the generator parameters and `validateTerritorySection` calls `validateStartingParams` and `validateParcelParams` at load; buildable terrains are derived from the terrain table and may not be stated in the document; the starting territory stream is `deriveSeed(seed, 'territory:start')`; the territory is stored in the snapshot. The generator is still not covered by a version id of its own: a change that alters output for an existing seed must bump `RULES_VERSION`. Original requirements:
 
 - **Configuration.** The `territory` section planned in [TERRITORY](TERRITORY.md) must carry `StartingTerritoryParams` (without `parcelId`) and `ParcelParams` (without `id`). The configuration validator should call `validateStartingParams` and `validateParcelParams` (passing a placeholder `id`) so an impossible configuration fails when it is loaded, not in round 3. The generator's types stay the source of truth; the document must not copy them.
 - **Buildable terrain.** `StartingBuildableParams.terrains` should be derived from E02.4's terrain property table rather than listed twice. This slice cannot import `src/terrain/` while E02.4 is in parallel development.
