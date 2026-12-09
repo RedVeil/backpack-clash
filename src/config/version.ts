@@ -1,12 +1,22 @@
 /**
  * Configuration documents this module can validate.
- * A different version is rejected. This module does not migrate it.
  *
  * The fingerprinted body is the balance-shaped object. `schemaVersion` lives
- * on the serialized envelope, not inside that body, so a schema 1 body hashes
- * the same way as the global `balance` object.
+ * on the serialized envelope, not inside that body. A body is schema 2 exactly
+ * when it has a `territory` section; without one it is schema 1 and hashes the
+ * same way as the global `balance` object.
+ *
+ * Schema 1 documents stay readable and keep their fingerprints. A schema 1
+ * body is never rewritten into schema 2 by reading it: `prepareRules` derives
+ * the legacy territory rules from its `grid` at run time. `upgradeToSchema2`
+ * is the explicit, fingerprint-changing conversion.
  */
-export const CONFIG_SCHEMA_VERSION = 1 as const
+export const CONFIG_SCHEMA_VERSION = 2 as const
+
+/** First schema. No territory section; the city is a square of side `grid`. */
+export const LEGACY_CONFIG_SCHEMA_VERSION = 1 as const
+
+export type ConfigSchemaVersion = typeof LEGACY_CONFIG_SCHEMA_VERSION | typeof CONFIG_SCHEMA_VERSION
 
 /**
  * Headquarters kind. `createRun`, smash/rush goals, and keep death all look

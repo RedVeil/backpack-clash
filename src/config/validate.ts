@@ -2,6 +2,7 @@ import type { UnitOrder, UnitRole } from '../balance'
 import { isPlainObject } from '../snapshot/canonical'
 import type { ConfigIssue } from './errors'
 import { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
+import { validateTerritorySection } from './validateTerritory'
 import { HEADQUARTERS_KIND, WALL_KIND } from './version'
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{0,63}$/
@@ -16,6 +17,7 @@ const ROOT_KEYS = [
   'shop',
   'startGold',
   'stipend',
+  'territory',
   'units',
   'upgrades',
   'winsToEnd',
@@ -144,6 +146,7 @@ export function validateConfig(value: unknown): readonly ConfigIssue[] {
   const units = readUnits(value, issues)
   const buildings = readBuildings(value, issues, grid)
   const upgrades = readUpgrades(value, issues)
+  if (Object.prototype.hasOwnProperty.call(value, 'territory')) validateTerritorySection(value.territory, buildings, issues)
   if (fight.breakCost !== null && fight.smash !== null && fight.breakCost !== fight.smash) {
     issues.push({
       code: 'contradiction',
@@ -899,7 +902,7 @@ function rejectUnknown(
   for (const key of Object.keys(record)) {
     if (allowed.includes(key)) continue
     const path = parent ? `${parent}.${key}` : key
-    issues.push({ code: 'unknown-field', path, message: `${path} is not part of configuration schema 1.` })
+    issues.push({ code: 'unknown-field', path, message: `${path} is not part of the configuration schema.` })
   }
 }
 

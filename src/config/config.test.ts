@@ -5,7 +5,7 @@ import {
   accumulatedExceeds,
   cloneConfig,
   configFingerprint,
-  CONFIG_SCHEMA_VERSION,
+  LEGACY_CONFIG_SCHEMA_VERSION,
   deserializeConfig,
   economySettings,
   FLOW_INT32_MAX,
@@ -50,8 +50,7 @@ describe('configuration schema', () => {
   it('accepts the shipped balance object and does not freeze it', () => {
     expect(validateConfig(balance)).toEqual([])
     const doc = loadCurrentConfig()
-    expect(doc.schemaVersion).toBe(CONFIG_SCHEMA_VERSION)
-    expect(doc.schemaVersion).toBe(1)
+    expect(doc.schemaVersion).toBe(LEGACY_CONFIG_SCHEMA_VERSION)
     expect(Object.isFrozen(balance)).toBe(false)
     expect(Object.isFrozen(balance.buildings)).toBe(false)
     expect(Object.isFrozen(balance.buildings.barracks)).toBe(false)
@@ -384,7 +383,7 @@ describe('configuration schema', () => {
     expect(duplicated.issues[0]?.code).toBe('duplicate')
     expect(duplicated.issues[0]?.path).toBe('grid')
 
-    const future = capture(() => deserializeConfig('{"schemaVersion":2,"config":{}}'))
+    const future = capture(() => deserializeConfig('{"schemaVersion":3,"config":{}}'))
     expect(future.issues.map((entry) => entry.code)).toEqual(['schema'])
     expect(future.issues[0]?.path).toBe('schemaVersion')
 

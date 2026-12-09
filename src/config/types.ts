@@ -1,5 +1,9 @@
 import type { UnitOrder, UnitRole } from '../balance'
-import type { CONFIG_SCHEMA_VERSION } from './version'
+import type { PricingParams } from '../market/types'
+import type { TerrainKind, TerritoryLimits } from '../territory/types'
+import type { TerrainTable } from '../terrain/types'
+import type { ParcelParams, StartingBuildableParams, StartingTerritoryParams } from '../territory/generate/types'
+import type { ConfigSchemaVersion } from './version'
 
 /**
  * Wide configuration types. Identifiers are strings, not the current catalogue,
@@ -61,6 +65,53 @@ export type CombatConfig = {
 }
 
 /**
+ * Starting land generation. The generator's own parameter type is the source
+ * of truth. The document leaves out what the integration layer supplies: the
+ * limits come from `territory.limits`, the parcel id is fixed, and the buildable
+ * terrain list is derived from the terrain table so it is never stated twice.
+ */
+export type StartingTerritoryConfig = Omit<StartingTerritoryParams, 'limits' | 'parcelId' | 'buildable'> & {
+  readonly buildable: Omit<StartingBuildableParams, 'terrains'>
+}
+
+/** Market parcel generation. The offer id is assigned by the market, so the document has none. */
+export type ParcelGenerationConfig = Omit<ParcelParams, 'id'>
+
+/**
+ * `each-build-phase`: the market is replaced when a new build phase opens
+ * (provisional development policy, not an approved rule).
+ * `manual`: only the initial market exists; replacing it needs a reroll.
+ */
+export type MarketRefreshPolicy = 'each-build-phase' | 'manual'
+
+export type MarketSettings = {
+  readonly offerCount: number
+  readonly maxGenerationAttempts: number
+  readonly refresh: MarketRefreshPolicy
+  /** Absent means rerolls are disabled. */
+  readonly reroll?: { readonly cost: number }
+}
+
+/** Data-driven terrain eligibility for one building kind. Replaces the terrain table's default allowed set. */
+export type BuildingTerrainRule = { readonly allowedTerrain: readonly TerrainKind[] }
+
+/** The shipped rectangular city. Its side is the document's `grid`. No land market, no terrain. */
+export type LegacyTerritoryConfig = { readonly mode: 'legacy' }
+
+export type ProceduralTerritoryConfig = {
+  readonly mode: 'procedural'
+  readonly limits: TerritoryLimits
+  readonly starting: StartingTerritoryConfig
+  readonly parcel: ParcelGenerationConfig
+  readonly terrain: TerrainTable
+  readonly pricing: PricingParams
+  readonly market: MarketSettings
+  readonly constructionRules?: { readonly [buildingId: string]: BuildingTerrainRule }
+}
+
+export type TerritoryConfig = LegacyTerritoryConfig | ProceduralTerritoryConfig
+
+/**
  * Schema 1 body. This is the object `fingerprintBalance` hashes.
  * Economy, world, and progression are split across these fields; see `sections.ts`.
  * They are not nested a second time, because that would change the fingerprint.
@@ -78,6 +129,12 @@ export type GameConfig = {
   readonly upgrades: { readonly [id: string]: readonly UpgradeOptionConfig[] }
   readonly units: { readonly [id: string]: UnitConfig }
   readonly buildings: { readonly [id: string]: BuildingConfig }
+  /**
+   * Schema 2 only. A document without it is schema 1 and runs as the legacy
+   * rectangular city. Reading it never adds the field, because adding it would
+   * change the document's fingerprint.
+   */
+  readonly territory?: TerritoryConfig
 }
 
 export type EconomySettings = {
@@ -103,7 +160,7 @@ export type ProgressionSettings = {
 }
 
 export type ValidatedConfig = {
-  readonly schemaVersion: typeof CONFIG_SCHEMA_VERSION
+  readonly schemaVersion: ConfigSchemaVersion
   readonly config: GameConfig
 }
 

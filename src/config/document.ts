@@ -12,13 +12,25 @@ import type {
   WorldSettings,
 } from './types'
 import { validateConfig } from './validate'
-import { CONFIG_SCHEMA_VERSION } from './version'
+import { CONFIG_SCHEMA_VERSION, LEGACY_CONFIG_SCHEMA_VERSION, type ConfigSchemaVersion } from './version'
 
 const ENVELOPE_KEYS = ['config', 'schemaVersion'] as const
 
 /**
- * Validate a schema 1 body and return a frozen copy.
+ * Schema of a body. A body with a `territory` section is schema 2. Anything
+ * else is schema 1, so a stored balance document keeps its schema and its
+ * fingerprint when it is read.
+ */
+export function bodySchemaVersion(config: unknown): ConfigSchemaVersion {
+  return isPlainObject(config) && Object.prototype.hasOwnProperty.call(config, 'territory')
+    ? CONFIG_SCHEMA_VERSION
+    : LEGACY_CONFIG_SCHEMA_VERSION
+}
+
+/**
+ * Validate a schema 1 or schema 2 body and return a frozen copy.
  * The input is left as it was, including the global `balance` object.
+ * A schema 1 body is not given a territory section.
  */
 export function loadConfig(value: unknown): ValidatedConfig {
   const issues = validateConfig(value)
@@ -43,7 +55,7 @@ export function serializeConfig(doc: ValidatedConfig): string {
 }
 
 /**
- * Accept a schema 1 envelope, or a bare schema 1 body such as a balance
+ * Accept an envelope of either schema, or a bare body such as a balance
  * document already stored by the snapshot library.
  */
 export function deserializeConfig(text: string): ValidatedConfig {
@@ -112,11 +124,11 @@ function loadEnvelope(value: Record<string, unknown>): ValidatedConfig {
   }
   if (!Object.prototype.hasOwnProperty.call(value, 'schemaVersion')) {
     issues.push({ code: 'required', path: 'schemaVersion', message: 'schemaVersion is required.' })
-  } else if (value.schemaVersion !== CONFIG_SCHEMA_VERSION) {
+  } else if (value.schemaVersion !== LEGACY_CONFIG_SCHEMA_VERSION && value.schemaVersion !== CONFIG_SCHEMA_VERSION) {
     issues.push({
       code: 'schema',
       path: 'schemaVersion',
-      message: `schemaVersion must be ${CONFIG_SCHEMA_VERSION}. This module does not migrate other versions.`,
+      message: `schemaVersion must be ${LEGACY_CONFIG_SCHEMA_VERSION} or ${CONFIG_SCHEMA_VERSION}. This module does not migrate other versions.`,
     })
     throw new ConfigValidationError(issues)
   }
@@ -125,13 +137,24 @@ function loadEnvelope(value: Record<string, unknown>): ValidatedConfig {
     throw new ConfigValidationError(issues)
   }
   const inner = validateConfig(value.config)
+  const actual = bodySchemaVersion(value.config)
+  if (value.schemaVersion !== actual) {
+    issues.push({
+      code: 'schema',
+      path: 'schemaVersion',
+      message:
+        actual === CONFIG_SCHEMA_VERSION
+          ? 'A body with a territory section is schema 2.'
+          : 'A schema 2 envelope requires a territory section. Use upgradeToSchema2 to convert a schema 1 body.',
+    })
+  }
   if (issues.length > 0 || inner.length > 0) throw new ConfigValidationError([...issues, ...inner])
   return seal(value.config as GameConfig)
 }
 
 function seal(config: GameConfig): ValidatedConfig {
   const doc: ValidatedConfig = {
-    schemaVersion: CONFIG_SCHEMA_VERSION,
+    schemaVersion: bodySchemaVersion(config),
     config: cloneData(config),
   }
   freezeDeep(doc)
