@@ -1,0 +1,102 @@
+import { rangedBlocks, type RangedRole, type TerrainTable } from '../../terrain'
+import type { TerrainKind } from '../../territory'
+import type { Battlefield } from '../assembly'
+import type { BattlefieldSide } from '../geometry'
+import { traverseRangedTiles, type RangedRay, type RangedTileRole } from './traversal'
+
+export * from './traversal'
+
+/** Explicit opt-in for development and tests, pending owner approval. */
+export const PROVISIONAL_FOREST_POLICY = 'provisional-exact-origin'
+
+export type RangedTerrainRules = Readonly<{
+  table: TerrainTable
+  forestPolicy: typeof PROVISIONAL_FOREST_POLICY
+}>
+
+export type RangedBuildingIdentity = Readonly<{ side: BattlefieldSide; id: string }>
+export type RangedBuilding = RangedBuildingIdentity & Readonly<{ isWall: boolean; alive: boolean }>
+/** Return the occupant of the exact world cell, including its current liveness. */
+export type RangedBuildingOccupancy = (index: number) => RangedBuilding | null | undefined
+
+export type RangedBuildingRules = Readonly<{
+  buildingAt: RangedBuildingOccupancy
+  shooterSide: BattlefieldSide
+  shootOverFriendlyWalls?: boolean
+  originBuilding?: RangedBuildingIdentity
+  targetBuilding?: RangedBuildingIdentity
+}>
+
+export type RangedEligibility =
+  | Readonly<{ eligible: true }>
+  | Readonly<{ eligible: false; reason: 'invalid-origin' | 'invalid-target' }>
+  | Readonly<{ eligible: false; reason: 'terrain'; index: number; role: RangedRole; terrain: TerrainKind }>
+  | Readonly<{ eligible: false; reason: 'building'; index: number; role: RangedTileRole; building: RangedBuildingIdentity }>
+
+const CLEAR: RangedEligibility = Object.freeze({ eligible: true })
+
+function blockedTerrainRole(table: TerrainTable, kind: TerrainKind, role: RangedTileRole): RangedRole | undefined {
+  if (role === 'both') {
+    if (rangedBlocks(table, kind, 'origin')) return 'origin'
+    if (rangedBlocks(table, kind, 'target')) return 'target'
+  } else if (rangedBlocks(table, kind, role)) return role
+  return undefined
+}
+
+function isBuilding(building: RangedBuilding, other: RangedBuildingIdentity | undefined): boolean {
+  return building.side === other?.side && building.id === other.id
+}
+
+function checkSight(
+  battlefield: Battlefield,
+  ray: RangedRay,
+  terrainRules?: RangedTerrainRules,
+  buildingRules?: RangedBuildingRules,
+): RangedEligibility {
+  const table = terrainRules?.table
+  let obstruction: RangedEligibility = CLEAR
+  const result = traverseRangedTiles(battlefield, ray, (index, role) => {
+    if (table) {
+      // Traversal emits only in-bounds indices from this battlefield.
+      const terrain = battlefield.terrainAtIndex(index)!
+      const blockedRole = blockedTerrainRole(table, terrain, role)
+      if (blockedRole) {
+        obstruction = { eligible: false, reason: 'terrain', index, role: blockedRole, terrain }
+        return false
+      }
+    }
+
+    if (buildingRules) {
+      const building = buildingRules.buildingAt(index)
+      if (building?.alive &&
+          !isBuilding(building, buildingRules.originBuilding) &&
+          !isBuilding(building, buildingRules.targetBuilding) &&
+          !(building.isWall && buildingRules.shootOverFriendlyWalls && building.side === buildingRules.shooterSide)) {
+        obstruction = {
+          eligible: false, reason: 'building', index, role, building: { side: building.side, id: building.id },
+        }
+        return false
+      }
+    }
+  })
+  if (result === 'invalid-origin' || result === 'invalid-target') return { eligible: false, reason: result }
+  return obstruction
+}
+
+export function checkRangedTerrain(battlefield: Battlefield, ray: RangedRay, rules: RangedTerrainRules): RangedEligibility {
+  return checkSight(battlefield, ray, rules)
+}
+
+export function checkRangedBuildings(battlefield: Battlefield, ray: RangedRay, rules: RangedBuildingRules): RangedEligibility {
+  return checkSight(battlefield, ray, undefined, rules)
+}
+
+/** Checks sight only. Candidate selection, range and damage belong to combat. */
+export function checkRangedEligibility(
+  battlefield: Battlefield,
+  ray: RangedRay,
+  terrainRules: RangedTerrainRules,
+  buildingRules: RangedBuildingRules,
+): RangedEligibility {
+  return checkSight(battlefield, ray, terrainRules, buildingRules)
+}
