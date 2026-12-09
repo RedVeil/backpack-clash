@@ -136,7 +136,7 @@ See [SNAPSHOTS](SNAPSHOTS.md#schema-2-and-versions). Schema 2 stores the territo
 
 ### Snapshot Explorer
 
-The Explorer draws the stored land and terrain with buildings on top, hatches unowned cells, handles negative coordinates and marks approximate land. There is no market UI.
+The Explorer draws the stored land and terrain with buildings on top, hatches unowned cells, handles negative coordinates and marks approximate land. Land that cannot be reconstructed within the technical limits is shown as unavailable instead of being invented or crashing the view ([SNAPSHOTS](SNAPSHOTS.md#reading-land-from-a-record)). There is no market UI.
 
 ### Combat geometry
 

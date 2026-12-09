@@ -211,14 +211,14 @@ A version other than 1 or 2 is an error. This module does not archive it and doe
 | Field | Meaning |
 |---|---|
 | `limits` | Largest territory width and height in tiles |
-| `starting` | Starting territory generator parameters ([TERRITORY_GENERATION](TERRITORY_GENERATION.md)): tile count, shape, buildable block, terrain weights, acceptance. The buildable terrain list is derived from `terrain` and may not be stated here |
-| `parcel` | Market parcel generator parameters. The market assigns ids, so none is stated |
+| `starting` | Starting territory generator parameters ([TERRITORY_GENERATION](TERRITORY_GENERATION.md)): exactly one of `tileCount` and `tileRange` (`{ min, max }`, inclusive), shape, buildable block (`minTiles`, `minRectWidth`, `minRectHeight`, optional `minFraction`), terrain weights and optional hard `composition` (per-kind `min`/`max` fractions and combined `groups`), acceptance, `maxAttempts`. The buildable terrain list is derived from `terrain` and may not be stated here |
+| `parcel` | Market parcel generator parameters: size and shape, terrain weights and optional hard `composition`, optional `buildable` (`minTiles`, `minFraction`, size-dependent `rects` of `{ minParcelTiles, width, height }`), `maxAttempts`. The market assigns ids, so none is stated. The buildable terrain list is derived from `terrain`, as for the starting territory, and may not be stated here |
 | `terrain` | The terrain property table: construction, movement, ranged, clearing, food bonus per terrain ([TERRAIN](TERRAIN.md)) |
 | `pricing` | `baseTilePrice`, a modifier per terrain, `expansionRate` ([LAND_MARKET](LAND_MARKET.md)) |
 | `market` | `offerCount`, `maxGenerationAttempts`, `refresh` (`each-build-phase` or `manual`), optional `reroll: { cost }`. Rerolls are disabled unless `reroll` is present |
 | `constructionRules` | Optional. Building id to `{ allowedTerrain }`, replacing the table's default for that building. The keep cannot be overridden |
 
-`loadConfig` validates a procedural section as a whole at load, not per command: limits, the approved structural terrain rules (water and rock do not allow building, forest requires clearing and becomes buildable, and so on), pricing, market counts and attempt limits, generator parameters, and the contradictions between them. In particular, the starting territory's guaranteed buildable block must be able to hold the headquarters footprint, upright or turned, or the document is rejected with a `contradiction`. Run creation can still fail with `run-creation-failed` when a valid document draws an unlucky seed that exhausts the generator's attempts. That is a failed start, not a corrupted run.
+`loadConfig` validates a procedural section as a whole at load, not per command: limits, the approved structural terrain rules (water and rock do not allow building, forest requires clearing and becomes buildable, and so on), pricing, market counts and attempt limits, generator parameters, and the contradictions between them. In particular, the starting territory's guaranteed buildable block must be able to hold the headquarters footprint, upright or turned, or the document is rejected with a `contradiction`. Every count in a `tileRange` must be generable: the generator skips counts it can prove infeasible, so a range that would quietly shrink is rejected, naming the counts that could never be drawn. Misspelled keys inside `starting`, `parcel`, `terrain`, `composition`, `groups`, `tileRange` and `rects` are `unknown-field` issues, so a typo cannot silently drop a constraint. The new keys carry no schema bump: a document without them has the same fingerprint as before, and `tileCount` documents behave exactly as they did. Run creation can still fail with `run-creation-failed` when a valid document draws an unlucky seed that exhausts the generator's attempts. That is a failed start, not a corrupted run.
 
 Rules are immutable and prepared once. `prepareRules` copies, validates and deep-freezes `TerritoryRules` (`src/config/territoryRules.ts`) into `SimRules.territory`, so there is no global mutable territory config and no validation or cloning per command.
 
@@ -226,9 +226,22 @@ Rules are immutable and prepared once. `prepareRules` copies, validates and deep
 
 - A schema 1 document stays readable, keeps its fingerprint, and is never rewritten by reading it. `prepareRules` derives legacy territory rules from its `grid`, so a stored schema 1 document, however large, plays the legacy game on a square of that side. The shipped regression reference (`balanceFingerprint` `71f237d3`) and `fingerprintBalance(balance)` are unchanged.
 - `upgradeToSchema2(doc)` is the explicit conversion. It adds `territory: { mode: 'legacy' }` and returns a new document with its own fingerprint. Combat, rivals and gameplay from the migrated configuration are the same as the original. The input is not modified and a schema 2 document is returned as it is. Stored documents are never rewritten by the game.
-- `proceduralDevelopmentConfig(options?)` in `src/config/proceduralDev.ts` is the one explicit procedural configuration (options: `startGold`, `offerCount`, `refresh`, `rerollCost`).
+- `proceduralDevelopmentConfig(options?)` in `src/config/proceduralDev.ts` is the integration fixture (options: `startGold`, `offerCount`, `refresh`, `rerollCost`). `smallStartDevelopmentConfig(options?)` is the representative small-start configuration with the E02.2b constraints, described below. Both are explicit development documents; the shipped game uses neither.
 
 All numbers in it are PROVISIONAL test values, not balance decisions: limits 24×24; starting area 320 tiles with at least 220 buildable and an 8×8 buildable block; market parcels 4–16 tiles, at most 6×6; base price 2 gold per tile with terrain modifiers and an expansion rate of 0.01; three offers, 60 generation attempts, refresh each build phase. The GDD leaves the starting area, limits, parcel sizes, terrain mix, prices, offer count and refresh timing open. The `each-build-phase` refresh and the rule that a bought offer stays unavailable until the next refresh are test policies, not approved market rules.
+
+`smallStartDevelopmentConfig` (all PROVISIONAL test values, not balance decisions): limits 24×24. Starting land: a random 48–64 tiles, compactness 70–100 % (`minFillRatio` 0.7, `maxFillRatio` 1), aspect ratio at most 1.5, minimum thickness 2, at least 65 % immediately buildable, grass 45–80 %, forest 5–25 %, rock, water and mineral at most 10 %, fertile at most 20 %, rock plus water at most 15 %. Acquired parcels: 4–16 tiles (at most 6×6), at least 60 % buildable, grass 40–85 %, forest at most 30 %, rock and water at most 15 %, fertile at most 40 %, mineral at most 25 %, rock plus water at most 20 %, and construction rectangles of 2×2 from 6 tiles and 2×4 from 12 tiles.
+
+Calibration against the catalogue footprints (wall 2×2; most buildings 4×4 or 4×6; keep 8×8):
+
+| Combination | Result |
+|---|---|
+| 8×8 headquarters on a 48–64 tile start | Infeasible. The block needs 64 buildable tiles and forest must be at least 5 %, so at least 68 tiles. No count in 48–64 works, and the configuration is rejected |
+| Largest headquarters keeping every count in 48–64 feasible | 7×6 (42 tiles). 7×7 loses 48–51; 8×6 loses 48–50 |
+| Adjustment used | The configuration's `buildings.keep` is 7×6 (`SMALL_START_KEEP`) and the reserved block matches. All other building footprints are the shipped ones. This is the smallest change that keeps the requested 48–64 range intact. The alternative that keeps the 8×8 keep is a tile range from 68 |
+| 4×4 or 4×6 buildings on a parcel | Not guaranteed. A 4×4 can be guaranteed only on a 16 tile parcel that is itself a 4×4 square, which would remove shape variety, so the tiers stop at the wall's 2×2 and a 2×4 (two walls) |
+
+Consequence to weigh: with a 7×6 headquarters, a 48 tile start leaves at most 3 buildable tiles beside it (45 buildable at most). A player on a small draw can build elsewhere only after buying land. This is a design question for the owner, not a rule decided here.
 
 How the three versions relate: the config schema version says how to read a configuration document; the snapshot schema version says how to read a stored city; `RULES_VERSION` says which simulation rules produced a record. A config schema bump does not force a snapshot schema bump (schema 2 of both happened together here because a stored city must now carry its land). See [SNAPSHOTS](SNAPSHOTS.md#schema-2-and-versions).
 
@@ -239,7 +252,8 @@ How the three versions relate: the config schema version says how to read a conf
 | `loadCurrentConfig()` | Validate and clone `balance`. Does not freeze the global |
 | `loadConfig(value)` | Validate a body and return a frozen `{ schemaVersion, config }`. `schemaVersion` is 2 when the body has a `territory` section |
 | `upgradeToSchema2(doc)` | Explicit schema 1 to schema 2 conversion with a legacy territory section and a new fingerprint |
-| `proceduralDevelopmentConfig(options?)` | The explicit provisional procedural configuration for headless tests and dev |
+| `proceduralDevelopmentConfig(options?)` | The explicit provisional procedural configuration for headless tests and dev (320 tile start, exact `tileCount`) |
+| `smallStartDevelopmentConfig(options?)` | The small-start configuration with a 48–64 tile range and the E02.2b hard constraints; 7×6 headquarters, see above |
 | `cloneConfig(doc)` | Deep writable copy for a draft |
 | `serializeConfig` / `deserializeConfig` | Canonical envelope, or a bare body on the way in |
 | `configFingerprint(doc)` | `fingerprintBalance(doc.config)` |

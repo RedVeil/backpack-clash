@@ -61,7 +61,7 @@ territory: {
 
 ### Reading land from a record
 
-`readCityTerritory(content, legacyGrid)` returns `{ territory, source, approximate }`.
+`readCityTerritory(content, legacyGrid)` returns `{ status: 'available', territory, source, approximate }`, or `{ status: 'unavailable', source, reason }` when the land cannot be rebuilt within the technical limits.
 
 | Source | When | Approximate |
 |---|---|---|
@@ -69,7 +69,9 @@ territory: {
 | `legacy-config` | A schema 1 record whose stored balance document names a usable `grid` (integer 1–256) that holds every building. Every schema 1 city stood on that square, so the land is rebuilt exactly. The dimensions come from the stored document, not from the live table and not from 30 | no |
 | `legacy-estimate` | A schema 1 record with no stored document, no usable grid, or buildings outside the grid. The smallest rectangle covering the buildings (and the origin) stands in for the land, as grass | yes |
 
-Approximate land is for drawing only. `simulationTerritory` throws for it, so approximate land is never simulated. The Explorer's `legacyGridOf` source is the stored document, and a document that current validation rejects counts as unavailable, so such a record is shown as approximate.
+Approximate land is for drawing only. `simulationTerritory` throws for it, so approximate land is never simulated.
+
+**Safety bounds.** Reconstruction is bounded before any tile is allocated, with the existing technical limits (`MAX_TERRITORY_DIMENSION` 256 per axis, `MAX_COORDINATE` 2^30). A building coordinate is any safe integer in a stored record, so an estimate whose covering rectangle (including the origin) is wider or taller than 256, or that has a coordinate beyond ±2^30, is `unavailable`: no ownership is invented. Stored land is read as recorded, with no rule newer than the record applied, and is `unavailable` only when it exceeds 256×256 tiles or spans more than 256 in either axis. Reading never changes a record, so content ids are unchanged. The Explorer then states "Territory unavailable" (`data-territory="unavailable"`), draws no land, and still lists the buildings. When the captured cells themselves span more than 256 tiles the layout is not drawn at all (`data-city-svg="unavailable"`). Land tiles outside the drawn frame are no longer rendered. `readAvailableTerritory` is the throwing variant for callers that cannot continue without land. The Explorer's `legacyGridOf` source is the stored document, and a document that current validation rejects counts as unavailable, so such a record is shown as approximate.
 
 ### Recording without a battle
 
