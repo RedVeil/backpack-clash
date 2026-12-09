@@ -136,7 +136,7 @@ export function renderCityPanel(input: {
   return `
     <article class="explorer-detail" data-panel="city" data-occurrence="${escapeHtml(occurrence.occurrenceId)}">
       <h2>City ${escapeHtml(occurrence.occurrenceId)}</h2>
-      <p class="explorer-note">Tiles are the captured cells. The footprint is not rebuilt from a balance document.</p>
+      <p class="explorer-note">Buildings are drawn from the captured cells. Land is the stored territory, or for older records the stored balance grid.</p>
       ${renderCitySvg(inspection)}
       <h3>Composition</h3>
       ${renderComposition(inspection)}
