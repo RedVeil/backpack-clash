@@ -1,6 +1,6 @@
-# Territory generation — E02.2
+# Territory generation — E02.2 and E02.2b
 
-Status: seeded starting-territory and parcel generators exist in `src/territory/generate/`. E02.I wired them into run creation (the starting territory), the land market adapter and the configuration's `territory` section, for procedural mode only. The shipped game uses the legacy square. `CONFIG_SCHEMA_VERSION` and `SNAPSHOT_SCHEMA_VERSION` are 2 and `RULES_VERSION` is `prototype-0.3`. `src/territory/index.ts` and every E02.1 module are untouched; import the generators from `src/territory/generate`.
+Status (E02.2b adds optional constraints, see "Generation constraints"): seeded starting-territory and parcel generators exist in `src/territory/generate/`. E02.I wired them into run creation (the starting territory), the land market adapter and the configuration's `territory` section, for procedural mode only. The shipped game uses the legacy square. `CONFIG_SCHEMA_VERSION` and `SNAPSHOT_SCHEMA_VERSION` are 2 and `RULES_VERSION` is `prototype-0.3`. `src/territory/index.ts` and every E02.1 module are untouched; import the generators from `src/territory/generate`.
 
 Parent: [TERRITORY](TERRITORY.md) (data model, validator, the contract this slice implements). Design rules: [GDD](../design/GDD.md). Parent issue: #4.
 
@@ -69,6 +69,139 @@ ParcelParams {
 ### Terrain parameters
 
 `weights` are relative, need not sum to 1, and a missing kind has weight 0. Each weight is a number from 0 to `MAX_WEIGHT` (1e9, the same cap for shape weights). Larger, infinite, `NaN`, negative and non-numeric weights are `invalid-params`. The cap keeps every sum, including the sums after jitter (at most twice a weight), far inside the finite range, so selection needs no rescaling and ordinary configurations draw exactly as before [run: output fingerprints taken before and after this revision match]. `clustering` (0 to 1) is the probability that a tile copies its west or north neighbour instead of drawing from the weights. The marginal distribution of every tile is still the weights; clustering only changes the spatial correlation, so composition does not drift as clustering rises [run: frequency test with clustering 0 and 0.8]. `weightJitter` (0 to 1) scales each weight by a factor from `[1 - j, 1 + j]` once per call, so compositions differ between parcels. If jitter happens to leave every weight at 0 (a weight of 1 with jitter 1 and a draw of exactly 0, or an underflow), the configured weights are used for that call. There is no noise function and no biome model. Terrain has no gameplay effect here.
+
+## Generation constraints (E02.2b)
+
+All additions are optional. A configuration that uses none of them takes the original code path and draws the same random numbers, so every earlier output is unchanged [run: the fingerprints in `hardening.test.ts` pass untouched]. Every number in this section is **provisional**; the game does not use any of it.
+
+### Agreed design, provisional values
+
+| Item | State |
+|---|---|
+| Starting territories are relatively small, independently randomized, and may differ in size, terrain and construction opportunity; some imbalance is wanted | Agreed |
+| Minimum viability constraints prevent excessively disadvantageous starts; starting territories and parcels both guarantee usable buildable space | Agreed |
+| Acquired parcels may vary more in terrain and shape than starting territories | Agreed |
+| Starting size 48-64 tiles; every percentage in the example below; rectangle sizes | **Provisional test values** |
+
+### New optional parameters
+
+```ts
+StartingTerritoryParams {
+  tileCount?: number                  // exact (existing). Now optional: give exactly one of the two
+  tileRange?: { min, max }            // inclusive; a size is drawn per territory
+  buildable: { ...existing, minFraction?: number }
+  terrain: { ...existing, composition?: CompositionConstraints }
+}
+ParcelParams {
+  ...existing
+  buildable?: { terrains, minTiles?, minFraction?, rects?: { minParcelTiles, width, height }[] }
+  terrain: { ...existing, composition?: CompositionConstraints }
+  maxAttempts?: number                // 1..10000, default 32; used only when constraints are enabled
+}
+CompositionConstraints {
+  min?: Partial<Record<TerrainKind, fraction>>
+  max?: Partial<Record<TerrainKind, fraction>>
+  groups?: { kinds: TerrainKind[]; min?: fraction; max?: fraction }[]   // combined share of several kinds
+}
+```
+
+`generateParcelDetailed` also returns `attempts` (1 on the original path). New exports: `feasibleStartingSizes`, `compositionViolations`, `buildCountConstraints`, `solveCounts`, `minCount`, `maxCount`.
+
+**Type compatibility note.** `StartingTerritoryParams.tileCount` changed from `number` to `number | undefined` so a range can replace it. Code that builds parameters is unaffected. Code that reads `params.tileCount` as a `number` needs `?? params.tileRange.min` or a cast; at run time every existing configuration behaves identically.
+
+Weights, composition and acceptance are different tools:
+
+| Tool | Kind | Effect |
+|---|---|---|
+| `terrain.weights` | Relative sampling weights | Bias the target composition. A kind with weight 0 never appears |
+| `terrain.composition` | Hard constraints, constructive | Guaranteed. Counts are chosen to satisfy them, nothing is rejected |
+| `buildable.minFraction`, `minTiles`, `rects` | Hard constraints, constructive | Guaranteed |
+| `acceptance` (starting only) | Measured after generation | Rejection: a violating territory is discarded and the attempt repeats. Unchanged |
+
+Buildable terrain kinds stay an explicit caller input (`buildable.terrains`) to be derived from E02.4's table during integration. Forest is buildable only if the caller lists it. No kind, including mineral, is hardcoded.
+
+### Integer rounding semantics
+
+Fractions are inclusive shares of the tile count `N`, in `0..1`.
+
+- A minimum of fraction `f` means at least `ceil(f * N)` tiles. A maximum means at most `floor(f * N)` tiles. Both round inward, so the integer count always satisfies the stated fraction. `minCount` and `maxCount` are exported.
+- A tolerance of 1e-9 absorbs binary error: 15% of 40 tiles is 6, not 7.
+- Examples: 5% minimum on a 3-tile parcel is 1 tile; 20% maximum on 3 tiles is 0 tiles; 60% buildable on 3 tiles is 2 tiles; 65% of 64 is 42.
+- Small parcels can therefore be infeasible. Equal minimum and maximum of 5% on 3 tiles needs at least 1 and at most 0 tiles, and is reported as `unsatisfiable` [run].
+- The buildable group's minimum is the largest of `minTiles`, `ceil(minFraction * N)` and the rectangle area (the reserved rectangle must be buildable).
+
+### Constraint precedence
+
+1. Hard composition, buildable and rectangle constraints win over everything else.
+2. Weight 0 caps a kind at 0 tiles. A positive minimum on a zero-weight kind is a conflict and is reported, not resolved by overriding the weight.
+3. Shape limits (size, thickness, fill, aspect) are never relaxed to meet terrain constraints, and terrain constraints are never relaxed to meet shape limits.
+4. Clustering and weights apply only inside what the constraints leave open.
+
+### Constructive algorithm
+
+1. **Size.** Starting: the feasible sizes are the counts in `tileRange` that pass the size checks and have an integer composition; one is drawn from a dedicated `size` stream, per attempt. Sizes that fail are skipped, so a result never leaves the range. Parcels: the count is drawn only among counts with a feasible composition and rectangle.
+2. **Shape.** As before (box and carve for starting territories; kind and shape for parcels).
+3. **Counts.** Integer count constraints are built (`buildCountConstraints`): a range per kind, a sum range per group, and the buildable group. A multinomial draw from the (jittered) weights gives the composition an unconstrained generator would have produced. `solveCounts` moves it to the nearest integer composition that satisfies every constraint: interval propagation over all sum constraints, plus depth-first search over the six kinds, ordered by distance from the draw. If the draw already satisfies everything it is kept.
+4. **Reserved space.** A rectangle position that lies on owned tiles is chosen (either orientation) and filled first with buildable kinds taken from the counts. Because the counts already include the rectangle area in the buildable group, the final composition cannot be pushed out of range by the reservation.
+5. **Assignment.** Remaining tiles are visited row-major: with probability `clustering` a tile copies its west or north neighbour if that kind still has tiles left, otherwise it draws from the remaining counts. The totals match the solved counts exactly.
+6. **Validation.** The result is re-counted against the integer constraints (`compositionViolations`) and run through the shared validators. A failure is `internal-invalid`, a generator defect.
+
+Parcel rectangle requirements are tiered by parcel size: the entry with the largest `minParcelTiles` not above the parcel's tile count applies; smaller parcels have none. A 1x3 entry suits strips, 2x2 or 3x2 entries larger compact parcels; orientation is free. Rectangle and elongated parcels are filtered by size exactly (their box must hold the rectangle). L and stepped parcels cannot be filtered exactly, so the shape is drawn and checked: if it cannot hold the rectangle the attempt is spent and a new shape is drawn.
+
+### Infeasibility and failure handling
+
+| Situation | Result |
+|---|---|
+| Malformed constraint (fraction outside 0..1, unknown kind, min above max, empty or duplicate group, `tileCount` together with `tileRange`, bad rectangle entry) | `invalid-params`, no draw |
+| Propagation or search proves no integer composition exists for a size (minimums above 100%, group maximum below member minimums, buildable minimum above what the maximums allow, positive minimum on a zero-weight kind, rounding conflicts, rectangle larger than the parcel or the limits) | That size is infeasible. Starting: if no size in the range is feasible, `unsatisfiable` naming the smallest size's reason. Parcel: if no count in the range is feasible, `unsatisfiable` |
+| A positive-weight parcel shape kind has no feasible shape under the constraints | `unsatisfiable` (existing strictness) |
+| The search budget (20,000 nodes) ends before an answer | Not a proof. The size stays in play and a failed attempt counts; `attempts-exhausted` if every attempt ends that way |
+| Shape cannot be carved, or cannot hold the rectangle | The attempt counts; the next attempt draws a new shape |
+| `maxAttempts` used up | `attempts-exhausted`, naming the last reason |
+
+Detection is exact for the common cases because the constraints are interval constraints over six counts and propagation resolves them. A non-nested family of group constraints could in principle leave an integer gap that propagation misses; the bounded search then finds it or ends at the budget (reported as above, never as a proof). Nothing is weakened silently: a caller receives a result that meets every constraint, or an error.
+
+Rejection is bounded and structural. Terrain composition never rejects: counts are solved before terrain is placed. The only rejections are shape-related (a starting carve that cannot reach the count, an L or stepped parcel that cannot hold the rectangle). Both are capped by `maxAttempts`.
+
+### Determinism
+
+Same sources as before: one `nextUint32()` per call, `attempt:<n>` streams with independent `shape` and `terrain` streams; the starting size comes from a separate `size` stream so it never shifts the shape or terrain draws. A one-value range generates the same territory as the equivalent `tileCount` [run].
+
+### Review hardening
+
+- **Duplicate buildable kinds.** `buildable.terrains` (starting and parcel) must list each kind at most once; a repeat is `invalid-params`. The count constraints also deduplicate indices, so a repeated kind could never be counted twice [run: regression tests].
+- **Bounded range cost.** `tileRange` may span at most `MAX_TILE_RANGE_SPAN` (512) sizes, otherwise `invalid-params` before any scan. Feasibility stops at the first admissible bounding box per size instead of listing them all, and the box pools used for generation are built lazily, only for sizes actually drawn. Worst-case validation is about 512 x (maxWidth x maxHeight) steps. Ordinary configurations draw identically [run: fingerprints unchanged].
+- **Independent post-generation check.** `verify.ts` recounts buildable tiles, the buildable fraction and the required contiguous rectangle(s) directly from the final tiles, sharing nothing with the solver. A failure is `internal-invalid`. It runs for every starting territory and for parcels with a `buildable` block.
+
+### Provisional example
+
+`provisional.ts` holds `PROVISIONAL_CONSTRAINED_STARTING` (10x10 limits, 48-64 tiles, 4x4 block, grass 45-80%, forest 5-25%, rock/water/mineral at most 10%, fertile at most 20%, rock+water at most 15%, buildable at least 65%) and `PROVISIONAL_CONSTRAINED_PARCEL` (3-16 tiles within 8x8, grass 40-85%, forest at most 30%, rock/water at most 15%, fertile at most 40%, mineral at most 25%, rock+water at most 20%, buildable at least 60%, rectangle tiers 1x3 from 3 tiles, 2x2 from 8, 3x2 from 12). Test-only; not balance values.
+
+### Results [run]
+
+`constraints.test.ts`, 1,000 seeds each, one machine, one run:
+
+| Configuration | Failures | Attempts mean / max | Attempts rejected | Runtime mean / p95 / max (ms) |
+|---|---:|---|---:|---|
+| Starting, 48-64 tiles, all constraints | 0 | 1.96 / 10 | 49% | 0.43-0.53 / 0.8-1.5 / 7-9 |
+| Parcel, 3-16 tiles, all constraints | 0 | 1.09 / 3 | 7.8% | 0.08-0.12 / 0.11-0.14 / 1-6 |
+| L-only 5-tile parcel needing 2x2, `maxAttempts` 1 | 104 of 300 `attempts-exhausted` | | | |
+| The same with `maxAttempts` 64 | 0 of 300 | | | |
+
+All 17 sizes in 48-64 occurred. Compositions were re-counted in the tests by integer cross-multiplication, independently of the generator. The starting rejections are all carve failures of the existing shape rules (minimum thickness 5 on 8x7-like boxes), not terrain: with `maxAttempts` 1, every failure was a box that could not be carved. The constraint solver itself never rejected. A looser thickness lowers the rate.
+
+### Compatibility requirements for E02.I
+
+- No change is needed to existing configuration, `RunState`, `City`, commands, the market adapter or snapshots. `generateParcel(rng, params).tiles` and the error adaptation table above are unchanged.
+- Constraints are all optional in the configuration the integration slice carries. The configuration validator should keep calling `validateStartingParams` and `validateParcelParams`: impossible constraints surface there as `unsatisfiable`, at load time.
+- Parcel `buildable.terrains` and starting `buildable.terrains` should be derived from the E02.4 table. Percentages in a configuration are fractions in `0..1`.
+- `startingTileCount` is the drawn count. Record it with the territory in the snapshot; the range itself belongs to the configuration.
+- Changing constraints changes output for the same seed, like any generator change, and falls under the versioning note below.
+- Readers of `params.tileCount` must handle `undefined` (see the type note).
+
+### Remaining balancing decisions
+
+Starting range and limits; every composition percentage; whether starting and acquired terrain should differ in clustering; rectangle sizes per parcel size once building footprints are known; whether starting territories should exclude water or rock; how much imbalance between players is acceptable; and whether constraints should depend on the round.
 
 ## Starting territory algorithm
 

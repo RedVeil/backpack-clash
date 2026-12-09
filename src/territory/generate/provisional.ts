@@ -49,3 +49,50 @@ export const PROVISIONAL_PARCEL: ParcelParams = {
   },
   terrain: { weights: { grass: 55, forest: 15, rock: 8, water: 8, fertile: 9, mineral: 5 }, clustering: 0.5, weightJitter: 0.5 },
 }
+
+/** Provisional constrained starting territory: 48..64 owned tiles, hard composition and buildable constraints. */
+export const PROVISIONAL_CONSTRAINED_STARTING: StartingTerritoryParams = {
+  limits: { maxWidth: 10, maxHeight: 10 },
+  tileRange: { min: 48, max: 64 },
+  shape: { minFillRatio: 0.7, maxFillRatio: 0.95, maxAspectRatio: 1.6, minThickness: 5 },
+  buildable: { terrains: PROVISIONAL_BUILDABLE, minTiles: 0, minRectWidth: 4, minRectHeight: 4, minFraction: 0.65 },
+  terrain: {
+    weights: { grass: 62, forest: 14, rock: 5, water: 4, fertile: 10, mineral: 5 },
+    clustering: 0.5,
+    weightJitter: 0.3,
+    composition: {
+      min: { grass: 0.45, forest: 0.05 },
+      max: { grass: 0.8, forest: 0.25, rock: 0.1, water: 0.1, fertile: 0.2, mineral: 0.1 },
+      groups: [{ kinds: ['rock', 'water'], max: 0.15 }],
+    },
+  },
+}
+
+/** Provisional constrained parcel: acquired land is allowed wider variation than the starting territory. */
+export const PROVISIONAL_CONSTRAINED_PARCEL: ParcelParams = {
+  id: 'provisional-constrained-parcel',
+  minTiles: 3,
+  maxTiles: 16,
+  maxWidth: 8,
+  maxHeight: 8,
+  shape: PROVISIONAL_PARCEL.shape,
+  terrain: {
+    weights: { grass: 50, forest: 15, rock: 8, water: 8, fertile: 12, mineral: 7 },
+    clustering: 0.5,
+    weightJitter: 0.5,
+    composition: {
+      min: { grass: 0.4 },
+      max: { grass: 0.85, forest: 0.3, rock: 0.15, water: 0.15, fertile: 0.4, mineral: 0.25 },
+      groups: [{ kinds: ['rock', 'water'], max: 0.2 }],
+    },
+  },
+  buildable: {
+    terrains: PROVISIONAL_BUILDABLE,
+    minFraction: 0.6,
+    rects: [
+      { minParcelTiles: 3, width: 1, height: 3 },
+      { minParcelTiles: 8, width: 2, height: 2 },
+      { minParcelTiles: 12, width: 3, height: 2 },
+    ],
+  },
+}

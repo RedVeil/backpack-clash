@@ -24,6 +24,25 @@ export class TerritoryGenerationError extends Error {
 /** Relative terrain weights. A missing kind has weight 0. Weights need not sum to 1. */
 export type TerrainWeights = Partial<Record<TerrainKind, number>>
 
+/** A hard limit on the combined share of several terrain kinds, as fractions of the tiles in 0..1. */
+export type TerrainGroupConstraint = {
+  kinds: readonly TerrainKind[]
+  min?: number
+  max?: number
+}
+
+/**
+ * Hard composition constraints, as inclusive fractions of the tile count in 0..1.
+ * Unlike `weights` they are guaranteed: the generator picks integer counts that
+ * satisfy every one, or reports a structured failure. See `compositionBounds`
+ * for the integer rounding.
+ */
+export type CompositionConstraints = {
+  min?: Partial<Record<TerrainKind, number>>
+  max?: Partial<Record<TerrainKind, number>>
+  groups?: readonly TerrainGroupConstraint[]
+}
+
 export type TerrainParams = {
   weights: TerrainWeights
   /**
@@ -37,6 +56,8 @@ export type TerrainParams = {
    * [1 - weightJitter, 1 + weightJitter], so compositions differ between calls.
    */
   weightJitter?: number
+  /** Optional hard constraints. Absent: terrain is sampled tile by tile exactly as before. */
+  composition?: CompositionConstraints
 }
 
 export type StartingShapeParams = {
@@ -58,7 +79,12 @@ export type StartingBuildableParams = {
   /** A contiguous all-buildable rectangle of at least this size must exist, in either orientation. */
   minRectWidth: number
   minRectHeight: number
+  /** Optional. Fewest buildable tiles as a fraction of the territory, in 0..1, rounded up. Guaranteed. */
+  minFraction?: number
 }
+
+/** Optional inclusive range of owned tile counts. The generator picks one deterministically. */
+export type TileRange = { min: number; max: number }
 
 /** Extra measurable constraints. A result that violates one is discarded and the attempt repeats. */
 export type StartingAcceptance = {
@@ -71,8 +97,10 @@ export type StartingAcceptance = {
 
 export type StartingTerritoryParams = {
   limits: TerritoryLimits
-  /** Exact number of owned tiles. */
-  tileCount: number
+  /** Exact number of owned tiles. Give exactly one of `tileCount` and `tileRange`. */
+  tileCount?: number
+  /** Randomized owned tile count, inclusive. The result's `startingTileCount` is the count drawn. */
+  tileRange?: TileRange
   /** Id of the single committed starting parcel. Default `starting`. */
   parcelId?: string
   shape: StartingShapeParams
@@ -97,6 +125,24 @@ export type ParcelShapeParams = {
   steppedMinFill: number
 }
 
+/** Contiguous all-buildable rectangle a parcel of at least `minParcelTiles` tiles must contain, in either orientation. */
+export type ParcelRectRequirement = { minParcelTiles: number; width: number; height: number }
+
+export type ParcelBuildableParams = {
+  /** Terrain kinds that count as buildable. An explicit input, never inferred. */
+  terrains: readonly TerrainKind[]
+  /** Fewest buildable tiles. Default 0. */
+  minTiles?: number
+  /** Fewest buildable tiles as a fraction of the parcel in 0..1, rounded up. */
+  minFraction?: number
+  /**
+   * Size-appropriate rectangle requirements. A parcel must satisfy the entry
+   * with the largest `minParcelTiles` that is at most its tile count; a parcel
+   * smaller than every entry has no rectangle requirement.
+   */
+  rects?: readonly ParcelRectRequirement[]
+}
+
 export type ParcelParams = {
   /** Caller-controlled identity. Generation never invents one. */
   id: string
@@ -106,6 +152,10 @@ export type ParcelParams = {
   maxHeight: number
   shape: ParcelShapeParams
   terrain: TerrainParams
+  /** Optional guaranteed construction space. */
+  buildable?: ParcelBuildableParams
+  /** Bound on shape attempts when constraints are enabled, 1..10000. Default `DEFAULT_MAX_ATTEMPTS`. */
+  maxAttempts?: number
 }
 
 /**

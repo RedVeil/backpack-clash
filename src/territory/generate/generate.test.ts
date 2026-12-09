@@ -708,7 +708,7 @@ describe('randomized parameter sweep', () => {
         const t = generateStartingTerritory(createRng(seed(i + 1)), params)
         made++
         expect(validateTerritory(t, params.limits)).toEqual({ ok: true })
-        expect(ownedTiles(t)).toHaveLength(params.tileCount)
+        expect(ownedTiles(t)).toHaveLength(params.tileCount as number)
       } catch (error) {
         expect(error).toBeInstanceOf(TerritoryGenerationError)
         expect(['unsatisfiable', 'attempts-exhausted']).toContain((error as TerritoryGenerationError).code)
