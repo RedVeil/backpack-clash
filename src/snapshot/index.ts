@@ -3,7 +3,7 @@ export type { ImportIssue, ImportIssueCode } from './errors'
 export { ImportRejectedError } from './errors'
 export { canonicalEqual, canonicalJson } from './canonical'
 export { contentFingerprint, fingerprintBalance } from './fingerprint'
-export { battleRecordFromFight, captureCityContent, createOccurrence } from './validate'
+export { battleRecordFromFight, buildingFootprintIssue, captureCityContent, createOccurrence } from './validate'
 export { parseBattleRecord, parseCityContent, parseOccurrence } from './validate'
 export {
   ESTIMATED_PARCEL_ID,

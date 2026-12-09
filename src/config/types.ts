@@ -24,12 +24,20 @@ export type UnitConfig = {
   readonly label: string
 }
 
-export type BuildingConfig = {
+/** A tile of an explicit footprint, in the building's own local coordinates. */
+export type FootprintCellConfig = { readonly x: number; readonly y: number }
+
+/**
+ * Where units appear, relative to the canonical (unrotated) footprint, and the
+ * direction they leave in: 0 east, 1 south, 2 west, 3 north. Military only.
+ * A complete rectangle may omit it and keep the calculated midpoint. An
+ * irregular military footprint must state one: there is no midpoint to use.
+ */
+export type OutputAnchorConfig = { readonly x: number; readonly y: number; readonly facing: 0 | 1 | 2 | 3 }
+
+type BuildingBase = {
   readonly cost: number
   readonly hp: number
-  readonly shape: 'rect'
-  readonly w: number
-  readonly h: number
   readonly loot: number
   readonly scars: boolean
   readonly label: string
@@ -42,7 +50,28 @@ export type BuildingConfig = {
   readonly damage?: number
   readonly base?: boolean
   readonly upgradeOf?: string
+  /** Schema 2 only. */
+  readonly output?: OutputAnchorConfig
 }
+
+/** Rectangular shorthand: every tile of a `w` by `h` rectangle. */
+export type RectBuildingConfig = BuildingBase & {
+  readonly shape: 'rect'
+  readonly w: number
+  readonly h: number
+}
+
+/**
+ * Explicit footprint (schema 2 only). Local tile coordinates with the minimum x and y at 0,
+ * orthogonally connected, with no enclosed hole. The bounding width and height are derived
+ * from `cells`, so they are not stated.
+ */
+export type CellsBuildingConfig = BuildingBase & {
+  readonly shape: 'cells'
+  readonly cells: readonly FootprintCellConfig[]
+}
+
+export type BuildingConfig = RectBuildingConfig | CellsBuildingConfig
 
 export type UpgradeOptionConfig = {
   readonly into: string

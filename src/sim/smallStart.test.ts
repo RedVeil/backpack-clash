@@ -141,8 +141,9 @@ describe('acquired market parcels', () => {
           expect(n, label).toBeGreaterThanOrEqual(4)
           expect(n, label).toBeLessThanOrEqual(16)
           expectComposition(offer.tiles, PARCEL, label)
-          if (n >= 6) expect(holdsRect(offer.tiles, 2, 2), `${label} 2x2`).toBe(true)
-          if (n >= 12) expect(holdsRect(offer.tiles, 2, 4), `${label} 2x4`).toBe(true)
+          if (n < 6) expect(holdsRect(offer.tiles, 1, 2), `${label} 1x2`).toBe(true)
+          else if (n < 10) expect(holdsRect(offer.tiles, 2, 2), `${label} 2x2`).toBe(true)
+          else expect(holdsRect(offer.tiles, 2, 3), `${label} 2x3`).toBe(true)
         }
         run = must(executeCommand(run, { type: 'rerollLandMarket' }))
       }
@@ -164,7 +165,10 @@ describe('acquired market parcels', () => {
       const tiles = ownedTiles(after.city.territory).filter((tile) => tile.parcelId === parcel.id)
       expect(tiles).toHaveLength(parcel.tiles.length)
       expectComposition(tiles, PARCEL, `seed ${seed} bought`)
-      if (tiles.length >= 6) expect(holdsRect(tiles, 2, 2)).toBe(true)
+      const n = tiles.length
+      if (n < 6) expect(holdsRect(tiles, 1, 2)).toBe(true)
+      else if (n < 10) expect(holdsRect(tiles, 2, 2)).toBe(true)
+      else expect(holdsRect(tiles, 2, 3)).toBe(true)
       bought++
     }
     expect(bought).toBeGreaterThan(15)

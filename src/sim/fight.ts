@@ -21,7 +21,7 @@ import {
 } from './economy'
 import { assertBattleSupported } from './battleMode'
 import { shippedRules, type SimRules } from './rules'
-import { outputCell } from './facing'
+import { authoredOutput, outputCell } from './facing'
 import type {
   Cell,
   City,
@@ -63,6 +63,11 @@ type SimBuilding = {
   w: number
   h: number
   cells: Cell[]
+  /** Centre of the occupied cells. For a rectangle this is the centre of its bounding box. */
+  centerX: number
+  centerY: number
+  /** Authored output in lane coordinates, or null for the calculated midpoint rule. */
+  output: Cell | null
   facing: Facing
   scarred: boolean
   range: number
@@ -334,6 +339,7 @@ function makeSimBuildings(rules: SimRules, city: City, side: 0 | 1): SimBuilding
     const world = worldBuilding(side, building, rules.geometry)
     const facing = side === 0 ? building.facing : mirrorFacing(building.facing)
     const interval = pulseInterval(building, rules)
+    const authored = authoredOutput(building, rules)
     return {
       id: building.id,
       kind: building.kind,
@@ -343,6 +349,9 @@ function makeSimBuildings(rules: SimRules, city: City, side: 0 | 1): SimBuilding
       w: world.w,
       h: world.h,
       cells: world.cells,
+      centerX: centerOf(world.cells, 'x'),
+      centerY: centerOf(world.cells, 'y'),
+      output: authored ? (side === 0 ? { ...authored.cell } : { x: mirrorCityX(authored.cell.x, rules.geometry), y: authored.cell.y }) : null,
       facing,
       scarred: building.scarred,
       range: isTowerKind(rules, building.kind) ? towerRange(building, rules) : 0,
@@ -358,7 +367,15 @@ function makeSimBuildings(rules: SimRules, city: City, side: 0 | 1): SimBuilding
   })
 }
 
+/** Mean of the cell centres along one axis. Exact for a rectangle, where it equals `origin + size / 2`. */
+function centerOf(cells: readonly Cell[], axis: 'x' | 'y'): number {
+  let sum = 0
+  for (const cell of cells) sum += cell[axis] + 0.5
+  return sum / cells.length
+}
+
 function worldOutput(rules: SimRules, building: SimBuilding): Cell | null {
+  if (building.output) return building.output
   // outputCell picks the upper-middle of an even front after sorting by
   // ascending x. Doing that in world space walks the enemy front the other
   // way, so a north or south door on an even width is not the mirror of the
@@ -1164,8 +1181,8 @@ function towerMayEngage(rules: SimRules, tower: SimBuilding, unit: Unit): boolea
 }
 
 function nearestEnemyUnit(rules: SimRules, tower: SimBuilding, units: Unit[]): Unit | null {
-  const cx = tower.x + tower.w / 2
-  const cy = tower.y + tower.h / 2
+  const cx = tower.centerX
+  const cy = tower.centerY
   const range = tower.range
   let best: Unit | null = null
   let bestDist = range * range
@@ -1844,8 +1861,8 @@ function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace 
     return {
       intent: 'assault',
       target: requireBuilding(grid.rules, building.kind).label,
-      targetX: building.x + building.w / 2,
-      targetY: building.y + building.h / 2,
+      targetX: building.centerX,
+      targetY: building.centerY,
       tiles: [slot.x, slot.y],
     }
   }
@@ -1894,8 +1911,8 @@ function traceMarch(grid: Grid, unit: Unit): Trace {
   return {
     intent: 'march',
     target: requireBuilding(grid.rules, hit.kind).label,
-    targetX: hit.x + hit.w / 2,
-    targetY: hit.y + hit.h / 2,
+    targetX: hit.centerX,
+    targetY: hit.centerY,
     tiles,
   }
 }

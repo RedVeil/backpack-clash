@@ -5,10 +5,11 @@ import { ParcelGenerationError } from '../market/types'
 import { boundingRect, ownedTiles } from '../territory'
 import type { Territory } from '../territory'
 import { TerritoryGenerationError, generateParcel, generateStartingTerritory } from '../territory/generate'
-import { requireBuilding, isMilitaryKind } from './catalog'
-import { outputCell } from './facing'
+import { isMilitaryKind } from './catalog'
+import { buildingOutput } from './facing'
 import { constructionBlock, outputLandIssue } from './landCheck'
-import { cellsFor, boundsOf } from './placement'
+import { distinctRotations, rotateFootprint } from '../geometry/footprint'
+import { cellsFor, boundsOf, footprintFor } from './placement'
 import { createRng, deriveSeed, type Rng } from './rng'
 import type { SimRules } from './rules'
 import type { Cell, City, LandMarket, PlacedBuilding, RunState } from './types'
@@ -25,7 +26,7 @@ export function buildingsStayLegal(buildings: readonly PlacedBuilding[], territo
     const block = constructionBlock(territory, building.kind, building.cells, rules)
     if (block) return { ok: false, message: `${building.id} would no longer be legal: ${block.message}.` }
     if (!isMilitaryKind(rules, building.kind)) continue
-    const probe = outputCell(building)
+    const probe = buildingOutput(building, rules)
     if (!probe) continue
     if (outputLandIssue(territory, probe, rules)) {
       return { ok: false, message: `The output tile of ${building.id} would no longer be on owned, walkable land.` }
@@ -131,14 +132,12 @@ export function placeHeadquarters(territory: Territory, rules: SimRules): Placed
   const owned = ownedTiles(territory)
   const rect = boundingRect(owned)
   if (!rect) return null
-  const spec = requireBuilding(rules, HEADQUARTERS_KIND)
-  const rotations: readonly (0 | 1)[] = spec.w === spec.h ? [0] : [0, 1]
+  const shape = footprintFor(HEADQUARTERS_KIND, rules)
   const centreX2 = 2 * rect.x + rect.w
   const centreY2 = 2 * rect.y + rect.h
-  let best: { cells: Cell[]; rot: 0 | 1; score: number; x: number; y: number } | null = null
-  for (const rot of rotations) {
-    const w = rot === 1 ? spec.h : spec.w
-    const h = rot === 1 ? spec.w : spec.h
+  let best: { cells: Cell[]; rot: 0 | 1 | 2 | 3; score: number; x: number; y: number } | null = null
+  for (const rot of distinctRotations(shape)) {
+    const { w, h } = rotateFootprint(shape, rot)
     for (let y = rect.y; y + h <= rect.y + rect.h; y++) {
       for (let x = rect.x; x + w <= rect.x + rect.w; x++) {
         const cells = cellsFor(HEADQUARTERS_KIND, x, y, rot, rules)

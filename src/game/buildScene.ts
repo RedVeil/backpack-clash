@@ -3,10 +3,11 @@ import type { BuildingKind, Facing, ShopKind } from '../balance'
 import { RIVAL_COUNT } from '../content/rivals'
 import { isMilitaryKind, requireBuilding } from '../sim/catalog'
 import { canAffordShopPrice, evaluateCommand, executeCommand, type CommandPreview } from '../sim/commands'
+import { developmentConfig } from './devCatalogue'
 import { freshRunSeed } from './runSeed'
-import { facingLabel, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
+import { buildingOutput, facingLabel, hasAuthoredOutput, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
 import { resolveSiege } from '../sim/fight'
-import { buildingAt, cellsFor, nextRot, orthogonalNeighbors } from '../sim/placement'
+import { buildingAt, cellsFor, facingAt, nextRot, orthogonalNeighbors } from '../sim/placement'
 import { createRun } from '../sim/run'
 import type { Cell, RunState } from '../sim/types'
 import {
@@ -17,6 +18,7 @@ import {
   type CommitController,
   type CommitResult,
 } from '../recording/index'
+import { outlineSegments } from './footprintDraw'
 import { downloadSnapshotLibrary, gameRecorder, openGameLibrary } from './snapshotLibrary'
 import { upgradeOptions } from '../sim/upgrade'
 import { buildingTooltip } from './buildingInfo'
@@ -67,7 +69,17 @@ export class BuildScene extends Phaser.Scene {
       this.controller.reset()
       this.failure = ''
       this.runId = crypto.randomUUID()
-      const started = executeCommand(this.run, { type: 'startRun', seed: freshRunSeed(), runKey: this.runId })
+      const devConfig = typeof window === 'undefined' ? undefined : developmentConfig(window.location.search)
+      const started = executeCommand(this.run, {
+        type: 'startRun',
+        seed: freshRunSeed(),
+        runKey: this.runId,
+        ...(devConfig ? { config: devConfig } : {}),
+      })
+      if (devConfig) {
+        document.documentElement.dataset.catalogue = 'compact'
+        Object.assign(globalThis, { __clashScene: this })
+      }
       if (!started.ok) throw new Error(started.message)
       this.run = started.run
     } else {
@@ -164,6 +176,11 @@ export class BuildScene extends Phaser.Scene {
 
   private cycleFacing() {
     if (this.run.over || this.run.phase !== 'build' || this.committed()) return
+    if (this.ghost && hasAuthoredOutput(this.ghost.kind, this.run.rules)) {
+      this.alert = 'This building turns its output with its rotation. Press R to rotate.'
+      this.refresh()
+      return
+    }
     if (this.ghost?.mode === 'place') {
       this.ghost.facing = nextFacing(this.ghost.facing)
       this.refresh()
@@ -184,6 +201,7 @@ export class BuildScene extends Phaser.Scene {
     const next = executeCommand(this.run, { type: 'setOutputDirection', buildingId: building.id, facing })
     if (!next.ok) {
       if (next.code === 'not-military') this.alert = 'Only military buildings use an output facing.'
+      else if (next.code === 'output-direction-fixed') this.alert = 'This building turns its output with its rotation. Press R to rotate.'
       else if (next.code === 'output-blocked') this.alert = `Output ${facingLabel(facing)} is blocked by a building.`
       else if (next.code === 'output-out-of-bounds') this.alert = `Output ${facingLabel(facing)} is out of bounds.`
       this.refresh()
@@ -198,7 +216,7 @@ export class BuildScene extends Phaser.Scene {
     if (!this.ghost || this.run.phase !== 'build' || this.committed()) return
     const next = nextRot(this.ghost.kind, this.ghost.rot, this.run.rules)
     const facing = this.ghostFacing()
-    if (facing !== null && next !== this.ghost.rot) {
+    if (facing !== null && next !== this.ghost.rot && !hasAuthoredOutput(this.ghost.kind, this.run.rules)) {
       const origin = this.ghostOrigin()
       const spawn = outputCell({
         cells: cellsFor(this.ghost.kind, origin.x, origin.y, this.ghost.rot, this.run.rules),
@@ -217,9 +235,9 @@ export class BuildScene extends Phaser.Scene {
   private ghostFacing(): Facing | null {
     const ghost = this.ghost
     if (!ghost || !isMilitaryKind(this.run.rules, ghost.kind)) return null
-    if (ghost.mode === 'place') return ghost.facing
+    if (ghost.mode === 'place') return facingAt(ghost.kind, ghost.rot, ghost.facing, this.run.rules)
     const building = this.run.city.buildings.find((entry) => entry.id === ghost.id)
-    return building?.facing ?? null
+    return building ? facingAt(building.kind, ghost.rot, building.facing, this.run.rules) : null
   }
 
   private ghostOrigin(): Cell {
@@ -569,21 +587,20 @@ export class BuildScene extends Phaser.Scene {
       }
       const color = strokeFor(this.ghost.kind)
       graphics.lineStyle(2, legal ? color : 0xc4554a, 1)
-      const box = boundsFromCells(cells)
-      graphics.strokeRect(box.x * TILE + 1.5, box.y * TILE + 1.5, box.w * TILE - 3, box.h * TILE - 3)
+      for (const segment of outlineSegments(cells, TILE, 1.5)) {
+        graphics.lineBetween(segment.x1, segment.y1, segment.x2, segment.y2)
+      }
 
       const facing = this.ghostFacing()
-      if (facing !== null) {
-        const out = outputCell({ cells, facing })
-        if (out) {
-          drawSpawnTriangle(graphics, out.x * TILE, out.y * TILE, facing, color)
-        }
+      const out = this.ghostPreview()?.output ?? (facing === null ? null : outputCell({ cells, facing }))
+      if (facing !== null && out) {
+        drawSpawnTriangle(graphics, out.x * TILE, out.y * TILE, facing, color)
       }
     }
 
     const selected = this.selectedBuilding()
     if (selected && isMilitaryKind(this.run.rules, selected.kind) && this.ghost?.mode !== 'move') {
-      const out = outputCell(selected)
+      const out = buildingOutput(selected, this.run.rules)
       if (out) {
         drawSpawnTriangle(
           graphics,
@@ -595,18 +612,4 @@ export class BuildScene extends Phaser.Scene {
       }
     }
   }
-}
-
-function boundsFromCells(cells: Cell[]): { x: number; y: number; w: number; h: number } {
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const cell of cells) {
-    minX = Math.min(minX, cell.x)
-    minY = Math.min(minY, cell.y)
-    maxX = Math.max(maxX, cell.x)
-    maxY = Math.max(maxY, cell.y)
-  }
-  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
 }

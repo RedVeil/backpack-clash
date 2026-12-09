@@ -1,9 +1,10 @@
+import { placedOutput, resolveFootprint } from '../geometry/footprint'
 import { readCityTerritory, type ReadTerritory, type TerritorySource } from '../snapshot/territory'
 import type { BuildingSnapshot, CitySnapshotContent } from '../snapshot/types'
 import { ownedTiles } from '../territory/geometry'
 import { MAX_TERRITORY_DIMENSION } from '../territory/types'
 import type { ParcelStatus, TerrainKind } from '../territory/types'
-import type { HistoricalDefinitions } from './definitions'
+import type { BuildingDefinition, HistoricalDefinitions } from './definitions'
 
 /**
  * Schema 1 stores facing as 0 east, 1 south, 2 west, 3 north.
@@ -208,11 +209,17 @@ function inspectBuilding(
 
 function militaryOutput(
   building: BuildingSnapshot,
-  definition: { military: boolean } | null,
+  definition: BuildingDefinition | null,
   state: CityInspection['definitions'],
 ): MilitaryOutput {
   if (state !== 'ready' || !definition) return { status: 'unavailable' }
   if (!definition.military) return { status: 'none' }
+  const authored = definition.footprint?.output
+  if (authored && definition.footprint) {
+    const placed = placedOutput(resolveFootprint(definition.footprint), building.rot, building.x, building.y)
+    if (!placed) return { status: 'unavailable' }
+    return { status: 'direction', facing: STORED_FACING[placed.facing].name, x: placed.cell.x, y: placed.cell.y }
+  }
   const cell = storedOutputCell(building.cells, building.facing)
   const facing = STORED_FACING[building.facing].name
   if (!cell) return { status: 'unavailable' }

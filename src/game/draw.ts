@@ -1,12 +1,13 @@
 import Phaser from 'phaser'
 import { FACE_DELTA, type BuildingKind, type Facing, type UnitKind } from '../balance'
 import { isEcoKind, isMilitaryKind, isTowerKind, requireBuilding, requireUnit } from '../sim/catalog'
-import { outputCell } from '../sim/facing'
+import { authoredOutput, buildingOutput } from '../sim/facing'
 import type { SimRules } from '../sim/rules'
 import type { LaneGeometry } from '../sim/rules'
 import type { Cell, GridFrame } from '../sim/types'
-import { LANE_W, NEUTRAL, worldBuilding } from '../sim/world'
+import { LANE_W, NEUTRAL, mirrorCityX, worldBuilding } from '../sim/world'
 import { linkFamily, shortLabel } from './buildingInfo'
+import { bottomRun, labelAnchor, outlineSegments, topRun } from './footprintDraw'
 
 export const TILE = 16
 /** Shipped neutral width. A scene draws `run.rules.geometry` instead. */
@@ -198,7 +199,10 @@ export type DrawBuilding = {
   w: number
   h: number
   cells: Cell[]
+  rot?: 0 | 1 | 2 | 3
   facing?: Facing
+  /** Output tile to draw. Left out, it is the authored output of the kind, or the calculated one. */
+  output?: Cell | null
   scarred?: boolean
 }
 
@@ -288,35 +292,44 @@ export function drawBuildingShell(
   options: { hpRatio?: number | null; cycle?: number | null } = {},
 ) {
   const color = strokeFor(building.kind)
-  const px = originX + building.x * TILE
-  const py = originY + building.y * TILE
-  const pw = building.w * TILE
-  const ph = building.h * TILE
+  const { cells } = building
 
   graphics.fillStyle(color, building.scarred ? 0.08 : 0.05)
-  graphics.fillRect(px + 1, py + 1, pw - 2, ph - 2)
+  for (const cell of cells) graphics.fillRect(originX + cell.x * TILE, originY + cell.y * TILE, TILE, TILE)
   graphics.lineStyle(building.scarred ? 3 : 2, building.scarred ? 0xe07a5f : color, 1)
-  graphics.strokeRect(px + 1.5, py + 1.5, pw - 3, ph - 3)
+  for (const segment of outlineSegments(cells, TILE, 1.5)) {
+    graphics.lineBetween(originX + segment.x1, originY + segment.y1, originX + segment.x2, originY + segment.y2)
+  }
 
   if (options.hpRatio !== undefined && options.hpRatio !== null) {
     const ratio = Math.max(0, Math.min(1, options.hpRatio))
+    const run = topRun(cells)
+    const bx = originX + run.x * TILE + 2
+    const by = originY + run.y * TILE + 2
+    const bw = run.length * TILE - 4
     graphics.fillStyle(0x12140f, 0.85)
-    graphics.fillRect(px + 2, py + 2, pw - 4, 3)
+    graphics.fillRect(bx, by, bw, 3)
     graphics.fillStyle(ratio > 0.35 ? 0x7dce7a : 0xc4554a, 1)
-    graphics.fillRect(px + 2, py + 2, (pw - 4) * ratio, 3)
+    graphics.fillRect(bx, by, bw * ratio, 3)
   }
 
   if (options.cycle !== undefined && options.cycle !== null) {
     const ratio = Math.max(0, Math.min(1, options.cycle))
-    const barY = py + ph - 6
+    const run = bottomRun(cells)
+    const bx = originX + run.x * TILE + 3
+    const barY = originY + (run.y + 1) * TILE - 6
+    const bw = run.length * TILE - 6
     graphics.fillStyle(0x12140f, 0.9)
-    graphics.fillRect(px + 3, barY, pw - 6, 4)
+    graphics.fillRect(bx, barY, bw, 4)
     graphics.fillStyle(0xf0c419, 1)
-    graphics.fillRect(px + 3, barY, (pw - 6) * ratio, 4)
+    graphics.fillRect(bx, barY, bw * ratio, 4)
   }
 
   if (building.facing !== undefined && isMilitaryKind(rules, building.kind)) {
-    const local = outputCell({ cells: building.cells, facing: building.facing })
+    const local =
+      building.output !== undefined
+        ? building.output
+        : buildingOutput({ kind: building.kind, rot: building.rot ?? 0, cells, facing: building.facing }, rules)
     if (local) {
       drawSpawnTriangle(
         graphics,
@@ -380,11 +393,12 @@ export function labelEntriesForCity(
   for (const building of buildings) {
     if (building.id && building.id === hiddenId) continue
     const color = `#${strokeFor(building.kind).toString(16).padStart(6, '0')}`
+    const anchor = labelAnchor(building.cells)
     entries.push({
       id: building.id ?? `${building.kind}-${building.x}-${building.y}`,
       text: shortLabel(rules, building.kind),
-      x: originX + (building.x + building.w / 2) * TILE,
-      y: originY + (building.y + building.h / 2) * TILE,
+      x: originX + anchor.x * TILE,
+      y: originY + anchor.y * TILE,
       color,
     })
   }
@@ -494,6 +508,8 @@ export function drawLane(
     buildings.forEach((building, index) => {
       if (hp && hp[index]! <= 0) return
       const world = worldBuilding(side, building, geometry)
+      const authored = building.rot === undefined ? null : authoredOutput({ kind: building.kind, rot: building.rot, cells: building.cells }, rules)
+      const output = authored ? (side === 0 ? authored.cell : { x: mirrorCityX(authored.cell.x, geometry), y: authored.cell.y }) : undefined
       const mirroredFacing =
         building.facing === undefined
           ? undefined
@@ -512,17 +528,19 @@ export function drawLane(
         w: world.w,
         h: world.h,
         cells: world.cells,
+        output,
         facing: mirroredFacing,
       }, rules, {
         hpRatio: hp ? hp[index]! / max : null,
         cycle: hasClock(rules, building.kind) && cycles ? cycles[index]! : null,
       })
       const color = `#${strokeFor(building.kind).toString(16).padStart(6, '0')}`
+      const anchor = labelAnchor(world.cells)
       labels.push({
         id: `${idPrefix}-${building.id ?? index}`,
         text: shortLabel(rules, building.kind),
-        x: (world.x + world.w / 2) * TILE,
-        y: originY + (world.y + world.h / 2) * TILE,
+        x: anchor.x * TILE,
+        y: originY + anchor.y * TILE,
         color,
       })
     })

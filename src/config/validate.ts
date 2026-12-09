@@ -1,4 +1,6 @@
 import type { UnitOrder, UnitRole } from '../balance'
+import { cellsFootprint, isSolidRectangle, sameFootprint, footprintIssues, outputIssue, rectFootprint } from '../geometry/footprint'
+import type { Footprint } from '../geometry/footprint'
 import { isPlainObject } from '../snapshot/canonical'
 import type { ConfigIssue } from './errors'
 import { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
@@ -39,6 +41,7 @@ const FIGHT_KEYS = [
 
 const BUILDING_KEYS = [
   'base',
+  'cells',
   'cost',
   'damage',
   'goldPulse',
@@ -47,6 +50,7 @@ const BUILDING_KEYS = [
   'interval',
   'label',
   'loot',
+  'output',
   'range',
   'scars',
   'shape',
@@ -100,8 +104,12 @@ type Maybe<T> = { status: 'absent' | 'invalid' } | { status: 'ok'; value: T }
 
 type ParsedBuilding = {
   id: string
+  /** Bounding width and height, derived from the footprint. Null when the footprint is unusable. */
   w: number | null
   h: number | null
+  /** The resolved footprint. Null when it is unusable. */
+  footprint: Footprint | null
+  hasOutput: boolean
   spawns: Maybe<string>
   range: Maybe<number>
   goldPulse: Maybe<number>
@@ -144,7 +152,8 @@ export function validateConfig(value: unknown): readonly ConfigIssue[] {
   readShop(value, issues)
   const fight = readFight(value, issues)
   const units = readUnits(value, issues)
-  const buildings = readBuildings(value, issues, grid)
+  const schema2 = Object.prototype.hasOwnProperty.call(value, 'territory')
+  const buildings = readBuildings(value, issues, grid, schema2)
   const upgrades = readUpgrades(value, issues)
   if (Object.prototype.hasOwnProperty.call(value, 'territory')) validateTerritorySection(value.territory, buildings, issues)
   if (fight.breakCost !== null && fight.smash !== null && fight.breakCost !== fight.smash) {
@@ -244,22 +253,25 @@ function relate(
           message: `${path} names "${option.into}", which does not set upgradeOf to "${base}".`,
         })
       }
-      if (
-        parent &&
-        parent.w !== null &&
-        parent.h !== null &&
-        target.w !== null &&
-        target.h !== null &&
-        (parent.w !== target.w || parent.h !== target.h)
-      ) {
+      if (parent && parent.footprint && target.footprint && !sameFootprint(parent.footprint, target.footprint)) {
         issues.push({
           code: 'contradiction',
           path: `buildings.${option.into}`,
-          message: `buildings.${option.into} footprint ${target.w}×${target.h} does not match ${base} footprint ${parent.w}×${parent.h}. Schema 1 specializations keep the base footprint.`,
+          message: footprintMismatch(option.into, target, base, parent),
         })
       }
     })
   }
+}
+
+function footprintText(building: ParsedBuilding): string {
+  return `${building.w}×${building.h}`
+}
+
+function footprintMismatch(into: string, target: ParsedBuilding, base: string, parent: ParsedBuilding): string {
+  const rects = target.footprint!.cells.length === target.w! * target.h! && parent.footprint!.cells.length === parent.w! * parent.h!
+  const sizes = rects ? `footprint ${footprintText(target)} does not match ${base} footprint ${footprintText(parent)}` : `occupied cells or output do not match ${base}`
+  return `buildings.${into} ${sizes}. Specializations keep the base footprint.`
 }
 
 function checkClass(issues: ConfigIssue[], id: string, building: ParsedBuilding, units: ReadonlySet<string>): void {
@@ -269,6 +281,25 @@ function checkClass(issues: ConfigIssue[], id: string, building: ParsedBuilding,
       code: 'contradiction',
       path: `buildings.${id}`,
       message: `buildings.${id} sets more than one of spawns, range, and goldPulse. Those markers are mutually exclusive.`,
+    })
+  }
+  if (building.hasOutput && !building.hasSpawns) {
+    issues.push({
+      code: 'contradiction',
+      path: `buildings.${id}.output`,
+      message: `buildings.${id}.output needs spawns. Only a military building has an output tile.`,
+    })
+  }
+  if (
+    building.hasSpawns &&
+    !building.hasOutput &&
+    building.footprint &&
+    !isSolidRectangle(building.footprint)
+  ) {
+    issues.push({
+      code: 'required',
+      path: `buildings.${id}.output`,
+      message: `buildings.${id}.output is required. An irregular military footprint has no midpoint to calculate.`,
     })
   }
   if (id === HEADQUARTERS_KIND && markers > 0) {
@@ -569,6 +600,7 @@ function readBuildings(
   record: Record<string, unknown>,
   issues: ConfigIssue[],
   grid: number | null,
+  schema2: boolean,
 ): ReadonlyMap<string, ParsedBuilding> | null {
   const value = requireObject(record, 'buildings', issues)
   if (!value) return null
@@ -596,15 +628,15 @@ function readBuildings(
       continue
     }
     rejectUnknown(spec, BUILDING_KEYS, issues, path)
-    const w = requireNumber(spec, 'w', issues, { integer: true, min: CONFIG_LIMITS.footprint.min, max: CONFIG_LIMITS.footprint.max }, path)
-    const h = requireNumber(spec, 'h', issues, { integer: true, min: CONFIG_LIMITS.footprint.min, max: CONFIG_LIMITS.footprint.max }, path)
+    const footprint = readFootprint(spec, issues, path, schema2)
+    const w = footprint?.w ?? null
+    const h = footprint?.h ?? null
     requireNumber(spec, 'cost', issues, { min: CONFIG_LIMITS.gold.min, max: CONFIG_LIMITS.gold.max }, path)
     requireNumber(spec, 'hp', issues, { exclusiveMin: true, min: CONFIG_LIMITS.hp.minExclusive, max: CONFIG_LIMITS.hp.max }, path)
     requireNumber(spec, 'loot', issues, { min: CONFIG_LIMITS.stat.min, max: CONFIG_LIMITS.stat.max }, path)
-    requireShape(spec, issues, path)
     requireBoolean(spec, 'scars', issues, path)
     requireLabel(spec, 'label', issues, path)
-    const parsed = readBuildingExtras(spec, issues, path, id, w, h)
+    const parsed = readBuildingExtras(spec, issues, path, id, footprint)
     buildings.set(id, parsed)
     if (grid !== null && w !== null && h !== null && (w > grid || h > grid)) {
       issues.push({
@@ -617,21 +649,133 @@ function readBuildings(
   return buildings
 }
 
+const EXPLICIT_ONLY_KEYS = ['cells', 'output'] as const
+
+/**
+ * Footprint of one building. `shape: "rect"` states `w` and `h`. `shape: "cells"` lists
+ * the occupied local tiles and states no size, because the bounding size is derived.
+ * Explicit footprints and authored outputs belong to schema 2 documents: a schema 1
+ * body has none, and reading it never changes what it means.
+ */
+function readFootprint(spec: Record<string, unknown>, issues: ConfigIssue[], path: string, schema2: boolean): Footprint | null {
+  const shapePath = `${path}.shape`
+  if (!Object.prototype.hasOwnProperty.call(spec, 'shape')) {
+    issues.push({ code: 'required', path: shapePath, message: `${shapePath} is required.` })
+    return null
+  }
+  const explicit = spec.shape === 'cells'
+  if (explicit && !schema2) {
+    issues.push({
+      code: 'type',
+      path: shapePath,
+      message: `${shapePath} must be "rect". Explicit cell footprints need a schema 2 document with a territory section.`,
+    })
+    return null
+  }
+  if (spec.shape !== 'rect' && !explicit) {
+    issues.push({ code: 'type', path: shapePath, message: `${shapePath} must be "rect" or "cells".` })
+    return null
+  }
+  if (!schema2) {
+    for (const key of EXPLICIT_ONLY_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(spec, key)) {
+        issues.push({
+          code: 'unknown-field',
+          path: `${path}.${key}`,
+          message: `${path}.${key} needs a schema 2 document with a territory section.`,
+        })
+      }
+    }
+  }
+  let footprint: Footprint | null = explicit ? readCells(spec, issues, path) : readRect(spec, issues, path)
+  if (footprint && Object.prototype.hasOwnProperty.call(spec, 'output') && schema2) {
+    footprint = readOutput(spec, footprint, issues, path)
+  }
+  return footprint
+}
+
+function readRect(spec: Record<string, unknown>, issues: ConfigIssue[], path: string): Footprint | null {
+  const limit = { integer: true, min: CONFIG_LIMITS.footprint.min, max: CONFIG_LIMITS.footprint.max }
+  const w = requireNumber(spec, 'w', issues, limit, path)
+  const h = requireNumber(spec, 'h', issues, limit, path)
+  if (Object.prototype.hasOwnProperty.call(spec, 'cells')) {
+    issues.push({ code: 'contradiction', path: `${path}.cells`, message: `${path}.cells belongs to shape "cells". A rect states w and h.` })
+  }
+  return w === null || h === null ? null : rectFootprint(w, h)
+}
+
+function readCells(spec: Record<string, unknown>, issues: ConfigIssue[], path: string): Footprint | null {
+  for (const key of ['w', 'h']) {
+    if (Object.prototype.hasOwnProperty.call(spec, key)) {
+      issues.push({
+        code: 'contradiction',
+        path: `${path}.${key}`,
+        message: `${path}.${key} is derived from cells and cannot be stated for shape "cells".`,
+      })
+    }
+  }
+  const cellsPath = `${path}.cells`
+  if (!Object.prototype.hasOwnProperty.call(spec, 'cells')) {
+    issues.push({ code: 'required', path: cellsPath, message: `${cellsPath} is required.` })
+    return null
+  }
+  const cells = spec.cells
+  if (!Array.isArray(cells) || !isDense(cells)) {
+    issues.push({ code: 'type', path: cellsPath, message: `${cellsPath} must be an array of {x, y} cells.` })
+    return null
+  }
+  let shaped = true
+  cells.forEach((cell, index) => {
+    if (!isPlainObject(cell)) {
+      shaped = false
+      issues.push({ code: 'type', path: `${cellsPath}[${index}]`, message: `${cellsPath}[${index}] must be an object with x and y.` })
+      return
+    }
+    rejectUnknown(cell, ['x', 'y'], issues, `${cellsPath}[${index}]`)
+  })
+  if (!shaped) return null
+  const problem = footprintIssues(cells)[0]
+  if (problem) {
+    const code = problem.code === 'coordinate' ? 'integer' : problem.code === 'limit' ? 'range' : problem.code === 'duplicate' ? 'duplicate' : 'contradiction'
+    issues.push({ code, path: cellsPath, message: `${cellsPath}: ${problem.message}` })
+    return null
+  }
+  return cellsFootprint(cells as { x: number; y: number }[])
+}
+
+function readOutput(spec: Record<string, unknown>, footprint: Footprint, issues: ConfigIssue[], path: string): Footprint {
+  const outputPath = `${path}.output`
+  const output = spec.output
+  if (!isPlainObject(output)) {
+    issues.push({ code: 'type', path: outputPath, message: `${outputPath} must be an object with x, y and facing.` })
+    return footprint
+  }
+  rejectUnknown(output, ['facing', 'x', 'y'], issues, outputPath)
+  const problem = outputIssue(footprint.cells, output)
+  if (problem) {
+    issues.push({ code: 'contradiction', path: outputPath, message: `${outputPath}: ${problem.message}` })
+    return footprint
+  }
+  const anchor = output as { x: number; y: number; facing: 0 | 1 | 2 | 3 }
+  return cellsFootprint(footprint.cells, { x: anchor.x, y: anchor.y, facing: anchor.facing })
+}
+
 function readBuildingExtras(
   spec: Record<string, unknown>,
   issues: ConfigIssue[],
   path: string,
   id: string,
-  w: number | null,
-  h: number | null,
+  footprint: Footprint | null,
 ): ParsedBuilding {
   const hasSpawns = Object.prototype.hasOwnProperty.call(spec, 'spawns')
   const hasRange = Object.prototype.hasOwnProperty.call(spec, 'range')
   const hasGold = Object.prototype.hasOwnProperty.call(spec, 'goldPulse')
   return {
     id,
-    w,
-    h,
+    w: footprint?.w ?? null,
+    h: footprint?.h ?? null,
+    footprint,
+    hasOutput: Object.prototype.hasOwnProperty.call(spec, 'output'),
     hasSpawns,
     hasRange,
     hasGold,
@@ -846,17 +990,6 @@ function requireLabel(record: Record<string, unknown>, key: string, issues: Conf
       path,
       message: `${path} must be 1 to ${CONFIG_LIMITS.label} characters.`,
     })
-  }
-}
-
-function requireShape(record: Record<string, unknown>, issues: ConfigIssue[], parent: string): void {
-  const path = `${parent}.shape`
-  if (!Object.prototype.hasOwnProperty.call(record, 'shape')) {
-    issues.push({ code: 'required', path, message: `${path} is required.` })
-    return
-  }
-  if (record.shape !== 'rect') {
-    issues.push({ code: 'type', path, message: `${path} must be "rect".` })
   }
 }
 

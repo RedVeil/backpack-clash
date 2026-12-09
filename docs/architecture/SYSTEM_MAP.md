@@ -1,6 +1,8 @@
 # System map — baseline v0.1 prototype
 Status: describes code at `main` a7664f1 (E00.2 audit). Describes what exists, not target design; see [GDD](../design/GDD.md). Evidence tags: **[run]** observed by executing code, **[read]** code inspection, **[assume]** inference not verified. E01.1a added the snapshot library after this audit; see [SNAPSHOTS](SNAPSHOTS.md). E01.1c adds `src/explorer`, a DOM inspector over that library. It is not a Phaser scene. The paragraphs below describe the audited tree.
 
+Building footprints (E02.F): `src/geometry/footprint.ts` is the occupied-cell model. Placement, commands, combat occupancy, drawing and the explorer read it. The shipped catalogue stays rectangular. The compact catalogue and the 4×4 small-start configuration are development documents. See [FOOTPRINTS](FOOTPRINTS.md).
+
 Territory (E02.I): `src/territory/` (model and generators), `src/market/` (land market) and `src/terrain/` (terrain rules) are pure modules. `src/sim/land.ts`, `landCheck.ts`, `landCommands.ts` and `battleMode.ts` integrate them into `RunState`, the shared commands and the combat guard. `City.territory` is the only owned-land field and `RunState.market` the market. The playable game runs the legacy square (all land owned, no market); procedural mode is headless and dev-config only, and its combat is refused until E02.5. Config and snapshot schemas are 2, `RULES_VERSION` is `prototype-0.3`. See [TERRITORY](TERRITORY.md), [CONFIG](CONFIG.md), [SNAPSHOTS](SNAPSHOTS.md) and [COMMANDS](COMMANDS.md).
 
 ## Layers and dependencies

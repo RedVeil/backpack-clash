@@ -352,6 +352,39 @@ function parseBuildings(value: unknown): BuildingSnapshot[] {
   return buildings
 }
 
+/**
+ * Whether a captured building's box is the bounding box of its cells, with no repeated cell.
+ * Simulation captures always agree. The parser does not reject a disagreement: stored cells
+ * stay the occupied tiles, and a record whose box is stale can still be drawn and imported.
+ */
+export function buildingFootprintIssue(building: {
+  x: number
+  y: number
+  w: number
+  h: number
+  cells: readonly { x: number; y: number }[]
+}): string | null {
+  if (building.cells.length === 0) return 'A building records no occupied cells.'
+  const seen = new Set<string>()
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const cell of building.cells) {
+    const key = `${cell.x},${cell.y}`
+    if (seen.has(key)) return `Cell ${key} is repeated.`
+    seen.add(key)
+    if (cell.x < minX) minX = cell.x
+    if (cell.y < minY) minY = cell.y
+    if (cell.x > maxX) maxX = cell.x
+    if (cell.y > maxY) maxY = cell.y
+  }
+  if (minX !== building.x || minY !== building.y || maxX - minX + 1 !== building.w || maxY - minY + 1 !== building.h) {
+    return `Recorded box ${building.x},${building.y} ${building.w}×${building.h} is not the bounding box of the occupied cells.`
+  }
+  return null
+}
+
 function parseBuilding(value: unknown, index: number): BuildingSnapshot {
   const path = `content.buildings[${index}]`
   const record = plain(value, path)

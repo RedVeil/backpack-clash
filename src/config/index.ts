@@ -14,6 +14,7 @@ export {
 } from './document'
 export { loadCurrentConfig } from './current'
 export { upgradeToSchema2 } from './migrate'
+export { COMPACT_KEEP, compactBuildings, compactDevelopmentConfig, compactFootprint } from './compactCatalogue'
 export { proceduralDevelopmentConfig, SMALL_START_KEEP, smallStartDevelopmentConfig } from './proceduralDev'
 export type { ProceduralDevOptions } from './proceduralDev'
 export {

@@ -1,6 +1,6 @@
 import { balance } from '../balance'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
-import { HEADQUARTERS_KIND } from './version'
+import { compactBuildings, COMPACT_KEEP } from './compactCatalogue'
 import type { GameConfig, MarketRefreshPolicy, TerritoryConfig } from './types'
 
 export type ProceduralDevOptions = {
@@ -53,26 +53,22 @@ export function proceduralDevelopmentConfig(options: ProceduralDevOptions = {}):
 
 /**
  * Headquarters footprint of the small-start configuration, width by height.
- * PROVISIONAL, and a deliberate deviation from the shipped 8x8. A 48..64 tile
- * start cannot hold an 8x8 buildable block: it needs 64 buildable tiles plus at
- * least 5% forest, which is 68 tiles. 7x6 is the largest footprint (42 tiles)
- * for which every count in 48..64 stays feasible under the composition limits
- * below, measured with `feasibleStartingSizes`.
+ * PROVISIONAL. It is the compact catalogue's 4×4 keep (`COMPACT_KEEP`), not the
+ * shipped 8×8. An 8×8 buildable block still cannot fit a 48..64 tile start:
+ * it needs 64 buildable tiles plus at least 5% forest, which is 68 tiles.
  */
-export const SMALL_START_KEEP = { w: 7, h: 6 } as const
+export const SMALL_START_KEEP = COMPACT_KEEP
 
 /**
  * Representative small-start development configuration: a 48..64 tile start and
  * small acquired parcels, with the hard composition and construction-space
- * constraints of the E02.2b generator. Same shipped catalogue as
- * `proceduralDevelopmentConfig` except for the headquarters footprint
- * (`SMALL_START_KEEP`).
+ * constraints of the E02.2b generator, and the compact building catalogue.
  *
- * PROVISIONAL. Every value is a test value, not a balance decision. The parcel
- * rectangle tiers follow the catalogue footprints: a wall is 2x2, every other
- * building is 4x4 or larger. Only a 2x2 is guaranteed from 6 tiles and a 2x4
- * (two walls side by side) from 12 tiles; a 4x4 can be guaranteed only on a
- * 16 tile parcel that is itself a 4x4 square, so it is not requested.
+ * PROVISIONAL. Every value is a test value, not a balance decision. Parcel
+ * construction rectangles follow the approved tiers for this catalogue: a 1×2
+ * from 4 tiles, a 2×2 from 6 tiles, and a 2×3 from 10 tiles. Each size uses the
+ * one tier whose `minParcelTiles` is the greatest value not above that size.
+ * The shipped 8×8 keep is not used; see the calibration note in CONFIG.md.
  */
 export function smallStartDevelopmentConfig(options: ProceduralDevOptions = {}): GameConfig {
   const config = withTerritory(options, {
@@ -116,21 +112,20 @@ export function smallStartDevelopmentConfig(options: ProceduralDevOptions = {}):
       buildable: {
         minFraction: 0.6,
         rects: [
+          { minParcelTiles: 4, width: 1, height: 2 },
           { minParcelTiles: 6, width: 2, height: 2 },
-          { minParcelTiles: 12, width: 2, height: 4 },
+          { minParcelTiles: 10, width: 2, height: 3 },
         ],
       },
     },
-  })
-  const keep = config.buildings[HEADQUARTERS_KIND]
-  const buildings = { ...config.buildings, [HEADQUARTERS_KIND]: { ...keep, w: SMALL_START_KEEP.w, h: SMALL_START_KEEP.h } }
-  return { ...config, buildings }
+  }, compactBuildings())
+  return config
 }
 
 type GenerationSections = Pick<Extract<TerritoryConfig, { mode: 'procedural' }>, 'limits' | 'starting' | 'parcel'>
 
 /** The shared parts: terrain table, pricing and market are the same in every development configuration. */
-function withTerritory(options: ProceduralDevOptions, sections: GenerationSections): GameConfig {
+function withTerritory(options: ProceduralDevOptions, sections: GenerationSections, buildings?: GameConfig['buildings']): GameConfig {
   const territory: TerritoryConfig = {
     mode: 'procedural',
     ...sections,
@@ -147,5 +142,6 @@ function withTerritory(options: ProceduralDevOptions, sections: GenerationSectio
       ...(options.rerollCost !== undefined ? { reroll: { cost: options.rerollCost } } : {}),
     },
   }
-  return { ...structuredClone(balance), startGold: options.startGold ?? balance.startGold, territory } as GameConfig
+  const body = structuredClone(balance) as unknown as GameConfig
+  return { ...body, startGold: options.startGold ?? body.startGold, buildings: buildings ?? body.buildings, territory }
 }

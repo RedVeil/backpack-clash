@@ -258,7 +258,7 @@ describe('configuration schema', () => {
     expectIssue(validateConfig(shared), 'duplicate', 'upgrades.market[3].into')
 
     const footprint = draft()
-    footprint.buildings.plantation.w = 5
+    ;(footprint.buildings.plantation as { w: number }).w = 5
     expectIssue(validateConfig(footprint), 'contradiction', 'buildings.plantation')
 
     const bothRoles = draft()
