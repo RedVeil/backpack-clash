@@ -128,6 +128,29 @@ describe('buildings mode lifecycle', () => {
     h.host.dispose()
   })
 
+  it('ignores the facing hotkey during a building move session', () => {
+    const h = dualHarness()
+    const farm = h.buildings.run.city.buildings.find((b) => b.kind === 'farm')!
+    h.host.click(h.screenAt(farm.cells[0]!), h.host.inputVersion)
+    const reposition = [...h.buildings.mountHud('panel').querySelectorAll('button')].find((el) => el.textContent?.includes('Reposition'))
+    reposition!.click()
+    expect(h.host.key({ key: 'f', repeat: false, shift: false, alt: false, ctrl: false, meta: false })).toBe(false)
+    h.host.dispose()
+  })
+
+  it('restores placement preview after pointer leave using the saved anchor', () => {
+    const h = dualHarness()
+    shop(h).querySelector<HTMLButtonElement>('[data-kind="barracks"]')!.click()
+    const tile = { x: 2, y: 0 }
+    h.host.move(h.screenAt(tile))
+    expect(h.drawn().some((layer) => layer.some((o) => o.type === 'placement'))).toBe(true)
+    h.host.move(null)
+    expect(h.drawn().flat().some((o) => o.type === 'placement')).toBe(false)
+    h.host.move(h.screenAt(tile))
+    expect(h.drawn().some((layer) => layer.some((o) => o.type === 'placement'))).toBe(true)
+    h.host.dispose()
+  })
+
   it('rotates from the HUD using the last map anchor after the pointer leaves', () => {
     const h = dualHarness()
     shop(h).querySelector<HTMLButtonElement>('[data-kind="barracks"]')!.click()

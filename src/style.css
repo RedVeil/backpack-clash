@@ -517,3 +517,56 @@ body[data-screen='explorer'] #hud {
   overflow: auto;
   pointer-events: auto;
 }
+
+.territory-play-bar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.territory-play-run {
+  font-weight: 600;
+  color: #e0be75;
+}
+
+.territory-play-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.territory-play-tabs button {
+  padding: 4px 10px;
+}
+
+.territory-play-tabs button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px #7dce7a;
+}
+
+.territory-play-camera,
+.territory-play-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.territory-play-recording {
+  flex-basis: 100%;
+  color: #c2c4b6;
+  font-size: 0.8125rem;
+}
+
+.territory-play-panels {
+  justify-content: flex-end;
+  max-height: min(38vh, 320px);
+}
+
+.territory-play-module-panel {
+  max-width: min(22rem, 100%);
+}
+
+.territory-play[data-locked='true'] .territory-play-module-tools button:not(:disabled),
+.territory-play[data-locked='true'] .territory-play-module-panel button:not(:disabled) {
+  pointer-events: none;
+  opacity: 0.55;
+}

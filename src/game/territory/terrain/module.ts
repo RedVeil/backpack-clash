@@ -173,6 +173,9 @@ const terrainModule: InteractionModule<'terrain'> = {
     let legendTable: TerrainTable | null = null
     let baseOverlayKey = ''
     let cachedBaseOverlays: readonly TerritoryOverlay[] = []
+    let cachedClearTile = ''
+    let cachedClearPreview: ReturnType<TerrainContext['evaluate']> | null = null
+    let activeTerrainMode: TerrainMode | null = null
     const toggles = {
       suitability: true,
       movement: false,
@@ -217,13 +220,22 @@ const terrainModule: InteractionModule<'terrain'> = {
       renderInspection(inspectBody, target ? inspectTile(context.run, target, index) : null)
     }
 
+    const clearPreviewAt = (pointerTile: Coord) => {
+      const key = `${pointerTile.x},${pointerTile.y}`
+      if (key !== cachedClearTile) {
+        cachedClearTile = key
+        cachedClearPreview = context.evaluate({ type: 'clearTerrain', x: pointerTile.x, y: pointerTile.y })
+      }
+      return cachedClearPreview!
+    }
+
     const transientOverlays = (pointerTile: Coord | null): TerritoryOverlay[] => {
       if (!terrainActive(context.mode) || !pointerTile) return []
       if (context.mode === 'terrain-inspection') {
         return [{ type: 'tiles', cells: [pointerTile], color: HOVER_INSPECT, alpha: 0.22 }]
       }
       if (!index.owns(pointerTile.x, pointerTile.y)) return []
-      const preview = context.evaluate({ type: 'clearTerrain', x: pointerTile.x, y: pointerTile.y })
+      const preview = clearPreviewAt(pointerTile)
       const overlays: TerritoryOverlay[] = [{
         type: 'tiles',
         cells: [pointerTile],
@@ -236,17 +248,23 @@ const terrainModule: InteractionModule<'terrain'> = {
       return overlays
     }
 
+    const terrainOwnsInput = () => activeTerrainMode !== null
+
     const publishOverlays = (pointerTile: Coord | null) => {
-      if (!terrainActive(context.mode)) return
+      if (!terrainOwnsInput()) return
       syncRunCaches(context.run)
       context.preview.replace([...cachedBaseOverlays, ...transientOverlays(pointerTile)])
     }
 
-    const invalidateBaseOverlays = () => { baseOverlayKey = '' }
+    const invalidateBaseOverlays = () => {
+      baseOverlayKey = ''
+      cachedClearTile = ''
+      cachedClearPreview = null
+    }
 
     const onToggleChanged = () => {
       invalidateBaseOverlays()
-      if (terrainActive(context.mode)) publishOverlays(context.pointer?.tile ?? null)
+      if (terrainOwnsInput()) publishOverlays(context.pointer?.tile ?? null)
     }
 
     const resetTransientState = () => {
@@ -263,7 +281,7 @@ const terrainModule: InteractionModule<'terrain'> = {
       invalidateBaseOverlays()
       syncRunCaches(run)
       updateInspection(context.pointer?.tile ?? null)
-      if (terrainActive(context.mode)) publishOverlays(context.pointer?.tile ?? null)
+      if (terrainOwnsInput()) publishOverlays(context.pointer?.tile ?? null)
     }
 
     mountTools(tools, context, toggles, onToggleChanged)
@@ -273,6 +291,7 @@ const terrainModule: InteractionModule<'terrain'> = {
 
     const hooks: InteractionHooks<'terrain'> = {
       onEnter(mode) {
+        activeTerrainMode = mode
         syncModeButtons(tools, mode)
         if (mode === 'terrain-clearing') {
           context.status('Click a forest tile to clear it. Camera gestures will not clear terrain.')
@@ -281,6 +300,7 @@ const terrainModule: InteractionModule<'terrain'> = {
         updateInspection(context.pointer?.tile ?? null)
       },
       onExit() {
+        activeTerrainMode = null
         resetTransientState()
         context.preview.clear()
         updateInspection(null)
@@ -288,18 +308,22 @@ const terrainModule: InteractionModule<'terrain'> = {
       onPointer(pointer) {
         if (!pointer) {
           updateInspection(null)
-          syncRunCaches(context.run)
-          context.preview.replace([...cachedBaseOverlays])
+          cachedClearTile = ''
+          cachedClearPreview = null
+          if (terrainOwnsInput()) {
+            syncRunCaches(context.run)
+            context.preview.replace([...cachedBaseOverlays])
+          }
           return
         }
         if (context.mode === 'terrain-clearing') {
-          const preview = context.evaluate({ type: 'clearTerrain', x: pointer.tile.x, y: pointer.tile.y })
+          const preview = clearPreviewAt(pointer.tile)
           context.status(preview.legal
             ? `Clear for ${Math.abs(preview.goldDelta ?? 0)} gold — click to confirm`
             : preview.message ?? 'Cannot clear this tile')
         }
         updateInspection(pointer.tile)
-        if (terrainActive(context.mode)) publishOverlays(pointer.tile)
+        if (terrainOwnsInput()) publishOverlays(pointer.tile)
       },
       onClick(pointer) {
         if (context.mode === 'terrain-inspection') {
@@ -317,7 +341,7 @@ const terrainModule: InteractionModule<'terrain'> = {
           return
         }
         if (context.mode === 'terrain-clearing') {
-          const preview = context.evaluate({ type: 'clearTerrain', x: pointer.tile.x, y: pointer.tile.y })
+          const preview = clearPreviewAt(pointer.tile)
           if (!preview.legal) {
             context.status(preview.message ?? 'Cannot clear this tile')
             publishOverlays(pointer.tile)

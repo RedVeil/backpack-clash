@@ -26,6 +26,7 @@ type FightCityView = Pick<RunState, 'city' | 'rules' | 'shop' | 'round' | 'wins'
 export type FightSceneData = {
   enemy: City
   fight: FightResult
+  returnScene?: 'procedural-play'
 } & (
   | { run: RunState; fixture?: boolean }
   | { replay: FightCityView; prepared: ProceduralBattle | null }
@@ -35,6 +36,7 @@ export class FightScene extends Phaser.Scene {
   private run!: FightCityView
   private session: FightSession | null = null
   private fixture?: boolean
+  private returnScene?: 'procedural-play'
   private prepared: ProceduralBattle | null = null
   private enemy!: City
   private fight!: FightResult
@@ -70,6 +72,7 @@ export class FightScene extends Phaser.Scene {
     }
     this.enemy = data.enemy
     this.fight = data.fight
+    this.returnScene = data.returnScene
     this.elapsed = 0
     this.done = data.fight.duration === 0
     this.showPaths = false
@@ -199,6 +202,8 @@ export class FightScene extends Phaser.Scene {
     if (this.fixture) {
       this.exportNote = `Battle settled. Round ${next.run.round} · ${next.run.city.gold} gold.`
       this.refresh()
+    } else if (this.returnScene === 'procedural-play') {
+      this.scene.start('procedural-play', { run: next.run })
     } else this.scene.start('build', { run: next.run })
   }
 

@@ -290,6 +290,23 @@ describe('land market module', () => {
     h.host.dispose()
   })
 
+  it('restores preview when the pointer returns to the same tile', () => {
+    const run = createTerritoryFixture('small')
+    const h = marketHost(run)
+    const pick = firstPlaceable(run)
+    const spot = placementInView(h, pick.placements)
+    const buy = (h.toolsHud!.children[0] as HTMLElement).children[0] as HTMLElement
+    buy.dispatchEvent(new Event('click'))
+    offerButton(h.panelHud!, pick.offerId)!.dispatchEvent(new Event('click', { bubbles: true }))
+    h.host.move(h.at(spot))
+    expect(h.drawn.some((layer) => layer.some((o) => o.type === 'placement'))).toBe(true)
+    h.host.move(null)
+    expect(h.drawn.flat().some((o) => o.type === 'placement')).toBe(false)
+    h.host.move(h.at(spot))
+    expect(h.drawn.some((layer) => layer.some((o) => o.type === 'placement'))).toBe(true)
+    h.host.dispose()
+  })
+
   it('hides preview on pointer leave without cancelling the selected offer', () => {
     const run = createTerritoryFixture('small')
     const h = marketHost(run)
