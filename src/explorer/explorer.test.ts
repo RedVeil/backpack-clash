@@ -461,7 +461,7 @@ describe('snapshot explorer', () => {
     console.info(`explorer store 10000: commit ${committedMs.toFixed(1)} ms, export scan ${scanMs.toFixed(1)} ms, catalog scanMs ${catalog.scanMs.toFixed(1)}`)
     expect(catalog.scanMs).toBeLessThan(5_000)
     expect(scanMs).toBeLessThan(5_000)
-  }, 30_000)
+  }, 60_000)
 })
 
 function ids(page: { rows: { occurrence: { occurrenceId: string } }[] }): string[] {

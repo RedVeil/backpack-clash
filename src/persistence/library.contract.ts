@@ -231,7 +231,7 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
           formatVersion: 1,
           appVersion: APP,
           exportedAt: EXPORTED_AT,
-          contents: [{ contentId: 'future-city', content: { schemaVersion: 3, parcels: [{ id: 'p1' }] } }],
+          contents: [{ contentId: 'future-city', content: { schemaVersion: 999, parcels: [{ id: 'p1' }] } }],
           occurrences: [{ occurrenceId: 'future-occ', contentId: 'future-city', note: 'keep me' }],
           battles: [{ battleId: 'future-battle', playerOccurrenceId: 'future-occ', enemyOccurrenceId: 'future-occ' }],
           balances: [],
