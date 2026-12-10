@@ -28,3 +28,21 @@ Each procedural movement search owns its dimension-specific buffers. The retenti
 ## Initial E02.6 playtest budget
 
 Start with 48–64 owned tiles per city and target around **48 × 16 total battlefield tiles** for expanded playtests, with a compact military producer count. The measured fields through 46 × 15 replayed below 194 ms at the sampled tail. Dense fights at 58–62 × 19 took up to 2.48 seconds to generate frames on this host. A unit-density limit and browser timing should accompany any width/height increase. Keep 110 × 46 and the assembly envelope as stress-test sizes.
+
+## Legacy baseline comparison
+
+The [documented E00.3e baseline](PERFORMANCE.md#1-scenario-benchmark) ran the legacy 68 × 30 game on Node 22 and a different host. Its replay-off/on medians include 127/160 ms for early-small, 398/891 ms for late-rival and 555/1,438 ms for congestion-gate. Those workloads use different terrain, armies, topology and battle lengths from the procedural rows above.
+
+On this host, `npm run bench` ran all 14 legacy scenarios at base `851bce2` and on the activation branch. Tick counts plus per-field build counts, cache hits and hit rates matched across all scenarios. Whole-suite wall times were 89.58 s and 73.30 s, with substantial variation between individual wall-time samples. A separate comparison alternated base and branch call order in one pinned process, discarded one warm-up pair and took five measured pairs per mode. Fight summaries and frame counts matched across the paired cases. The table shows process CPU milliseconds and median within-pair percent changes.
+
+| Legacy scenario | Off p50 base / branch ms | Off paired change | On p50 base / branch ms | On paired change |
+|---|---:|---:|---:|---:|
+| Early-small | 306.63 / 286.61 | −3.64% | 352.27 / 330.19 | +0.33% |
+| Mid-rival | 249.75 / 244.68 | −3.24% | 315.88 / 335.80 | −7.35% |
+| Late-rival | 591.85 / 580.49 | −1.72% | 1,101.93 / 1,259.80 | +8.22% |
+| Congestion-gate | 710.34 / 685.37 | +6.08% | 2,360.69 / 2,084.16 | −15.87% |
+| Economy-only | 28.73 / 13.96 | −9.70% | 14.19 / 13.86 | −2.48% |
+
+The mixed paired deltas and sample sizes leave persistent timing changes unresolved. Locked legacy regression tests cover frame and outcome equivalence separately.
+
+The existing whole prepared-combat, movement and ranged benchmarks also passed. In the prepared ranged-heavy rows, tower LOS p50 was 27.06 ms on the forest field and 26.07 ms on the rock field, 3.24% and 4.70% of instrumented battle wall time respectively. Those rows deliberately fielded many more ranged interactions than the procedural activation workloads.

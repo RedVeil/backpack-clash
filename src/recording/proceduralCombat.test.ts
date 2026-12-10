@@ -183,7 +183,7 @@ it.each(['invalid-territory', 'invalid-deployment', 'dimensions-exceeded', 'neut
   },
 )
 
-it('replays reproducible legacy combat with the original geometry and refuses unseeded history', async () => {
+it('replays legacy combat with the original geometry and preserves a historical null seed', async () => {
   const initial = createRun({ runKey: 'legacy-test' })
   const commit = executeCommand(initial, { type: 'commitCity' })
   if (!commit.ok) throw new Error(commit.message)
@@ -203,6 +203,8 @@ it('replays reproducible legacy combat with the original geometry and refuses un
   expect(replay.prepared).toBeNull()
   expect(replay.rules.geometry).toEqual(initial.rules.geometry)
   expect(replay.fight).toEqual(result.fight)
-  await expect(replayBattle({ ...library, getBattle: async () => ({ ...record, seed: null }) }, record.battleId))
-    .resolves.toMatchObject({ ok: false, code: 'missing-seed' })
+  const unseeded = await replayBattle({ ...library, getBattle: async () => ({ ...record, seed: null }) }, record.battleId)
+  expect(unseeded).toMatchObject({ ok: true, record: { seed: null } })
+  if (!unseeded.ok) throw new Error(unseeded.message)
+  expect(unseeded.fight).toEqual(replay.fight)
 })

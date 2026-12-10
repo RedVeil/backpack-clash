@@ -47,7 +47,6 @@ async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Prom
   } else if (record.battlefield || (record.rulesVersion !== RULES_VERSION && record.rulesVersion !== 'prototype-0.2')) {
     return failure('unsupported-rules', `Replay rules ${record.rulesVersion} are unavailable.`)
   }
-  if (record.seed === null) return failure('missing-seed', 'This historical battle has no recorded seed.')
 
   const [balance, playerEntry, enemyEntry] = await Promise.all([
     library.getBalance(record.balanceFingerprint),
@@ -88,6 +87,7 @@ async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Prom
   let fight: FightResult
   try {
     if (procedural) {
+      if (record.seed === null) return failure('missing-seed', 'This procedural battle has no recorded seed.')
       const result = prepareBattle(player, enemy, rules, record.seed)
       if (!result.ok) return failure('reconstruction-mismatch', result.message)
       if (result.context.mode !== 'procedural' || !canonicalEqual(recordBattlefield(result.context), record.battlefield)) {
@@ -97,7 +97,7 @@ async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Prom
     }
     fight = prepared
       ? resolvePreparedSiege(prepared, { replay: true })
-      : resolveSiege(player, enemy, { rules, seed: record.seed, replay: true })
+      : resolveSiege(player, enemy, { rules, seed: record.seed ?? undefined, replay: true })
     if (!canonicalEqual(battleRecordFromFight({ ...record, fight }), record)) {
       return failure('reconstruction-mismatch', 'The reconstructed combat summary differs from the recorded result.')
     }
