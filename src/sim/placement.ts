@@ -86,7 +86,9 @@ export function inBoundsCells(cells: readonly Cell[], rules?: SimRules): boolean
   return true
 }
 
-export function buildingAt(buildings: readonly PlacedBuilding[], x: number, y: number): PlacedBuilding | null {
+export function buildingAt<Placed extends { cells: readonly Cell[] }>(
+  buildings: readonly Placed[], x: number, y: number,
+): Placed | null {
   for (let i = buildings.length - 1; i >= 0; i--) {
     const b = buildings[i]
     if (b.cells.some((cell) => cell.x === x && cell.y === y)) return b
