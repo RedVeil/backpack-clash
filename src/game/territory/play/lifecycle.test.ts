@@ -13,7 +13,7 @@ import buildingsModule from '../buildings/module'
 import marketModule from '../market/module'
 import terrainModule from '../terrain/module'
 import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
-import { canExecuteBuildEdits, derivePlayUiState } from './lifecycle'
+import { canExecuteBuildEdits, derivePlayUiState, resolveFailedCommitOutcome } from './lifecycle'
 import { proceduralOpponentSelector } from './opponent'
 import { createProceduralPlayRun } from './run'
 
@@ -85,6 +85,89 @@ describe('procedural play lifecycle UI', () => {
     if (second.status !== 'recorded' && second.status !== 'recovered') throw new Error('retry failed')
     expect(second.attempt.prepared).toBe(firstAttempt.prepared)
     expect(second.fight).toBe(firstAttempt.fight)
+  })
+
+  it('restores build only when preparation fails without pending matchup', async () => {
+    const editable = createProceduralPlayRun({ seed: formatSeed(40), runKey: 'prep-fail' })
+    const committed = executeCommand(editable, { type: 'commitCity' }).run
+    const controller = createCommitController()
+    const library = openMemoryLibrary(createMemoryDatabase())
+    const recorder = new BattleRecorder(library, {
+      now: () => '2026-12-10T00:00:00.000Z',
+      newId: () => { throw new Error('ids from commitment') },
+    }, { appVersion: 'test', rulesVersion: RULES_VERSION, balanceConfig: editable.rules.config })
+    const failed = await controller.commit(async () => recorder, {
+      run: committed,
+      runId: committed.runKey,
+      origin: { type: 'human' },
+      selectOpponent: () => { throw new Error('matchup assembly failed') },
+    })
+    expect(failed.status).toBe('failed')
+    if (failed.status !== 'failed') throw new Error('expected preparation failure')
+    expect(controller.pending).toBe(false)
+    const outcome = resolveFailedCommitOutcome({
+      error: failed.error,
+      run: failed.run,
+      pending: controller.pending,
+      editableBeforeReady: editable,
+    })
+    expect(outcome.run.phase).toBe('build')
+    expect(outcome.run).toBe(editable)
+    expect(outcome.failure).toContain('matchup assembly failed')
+    expect(derivePlayUiState(outcome.run, controller).readyEnabled).toBe(true)
+  })
+
+  it('keeps committed prepared matchup when opening the recorder fails before an attempt', async () => {
+    const editable = createProceduralPlayRun({ seed: formatSeed(41), runKey: 'open-fail' })
+    const tile = findLegalWall(editable)
+    const expanded = executeCommand(editable, { type: 'placeBuilding', kind: 'wall', x: tile.x, y: tile.y, rot: 0, facing: 0 })
+    expect(expanded.ok).toBe(true)
+    const committed = executeCommand(expanded.run, { type: 'commitCity' }).run
+    const controller = createCommitController()
+    const selector = proceduralOpponentSelector(committed.city, committed.rules)
+
+    const openFailed = await controller.commit(async () => {
+      throw new Error('indexedDB open rejected')
+    }, {
+      run: committed,
+      runId: committed.runKey,
+      origin: { type: 'human' },
+      selectOpponent: selector,
+    })
+    expect(openFailed.status).toBe('failed')
+    if (openFailed.status !== 'failed') throw new Error('expected recorder-open failure')
+    expect(openFailed.attempt).toBeNull()
+    expect(controller.pending).toBe(true)
+    expect(openFailed.run.phase).toBe('committed')
+
+    const outcome = resolveFailedCommitOutcome({
+      error: openFailed.error,
+      run: openFailed.run,
+      pending: controller.pending,
+      editableBeforeReady: editable,
+    })
+    expect(outcome.run).toBe(openFailed.run)
+    expect(outcome.run.phase).toBe('committed')
+    expect(outcome.failure).toContain('Retry save')
+    expect(derivePlayUiState(outcome.run, controller).readyEnabled).toBe(true)
+    expect(derivePlayUiState(outcome.run, controller).readyLabel).toBe('Retry save')
+    expect(canExecuteBuildEdits(outcome.run, controller.busy)).toBe(false)
+
+    const library = openMemoryLibrary(createMemoryDatabase())
+    const recorder = new BattleRecorder(library, {
+      now: () => '2026-12-10T00:00:00.000Z',
+      newId: () => { throw new Error('ids from commitment') },
+    }, { appVersion: 'test', rulesVersion: RULES_VERSION, balanceConfig: committed.rules.config })
+    const saved = await controller.commit(async () => recorder, {
+      run: outcome.run,
+      runId: committed.runKey,
+      origin: { type: 'human' },
+      selectOpponent: selector,
+    })
+    expect(['recorded', 'recovered']).toContain(saved.status)
+    if (saved.status !== 'recorded' && saved.status !== 'recovered') throw new Error('retry failed')
+    const battle = executeCommand(saved.run, { type: 'beginBattle', recordId: saved.attempt.battleId })
+    expect(battle.ok).toBe(true)
   })
 
   it('blocks host edits while busy or committed and allows camera escape', () => {

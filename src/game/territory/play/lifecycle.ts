@@ -1,4 +1,5 @@
 import type { CommitController } from '../../../recording'
+import { recordingFailureMessage } from '../../../recording/messages'
 import type { RunState } from '../../../sim/types'
 
 export type PlayUiState = {
@@ -35,4 +36,35 @@ export function derivePlayUiState(
 
 export function canExecuteBuildEdits(run: RunState, busy: boolean): boolean {
   return run.phase === 'build' && !run.over && !busy
+}
+
+export type FailedCommitOutcome = {
+  readonly run: RunState
+  readonly failure: string
+  readonly clearEditableSnapshot: boolean
+}
+
+/**
+ * Scene transition after `status === 'failed'`.
+ * Preparation failures clear `pending`; recorder-open and storage failures keep it.
+ */
+export function resolveFailedCommitOutcome(input: {
+  readonly error: unknown
+  readonly run: RunState
+  readonly pending: boolean
+  readonly editableBeforeReady: RunState | null
+}): FailedCommitOutcome {
+  const preparationFailed = !input.pending
+  if (preparationFailed && input.editableBeforeReady) {
+    return {
+      run: input.editableBeforeReady,
+      failure: input.error instanceof Error ? input.error.message : String(input.error),
+      clearEditableSnapshot: true,
+    }
+  }
+  return {
+    run: input.run,
+    failure: recordingFailureMessage(input.error),
+    clearEditableSnapshot: true,
+  }
 }

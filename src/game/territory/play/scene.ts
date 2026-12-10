@@ -2,7 +2,6 @@ import Phaser from 'phaser'
 import {
   createCommitController,
   firstOutputIssue,
-  recordingFailureMessage,
   type CommitController,
   type CommitResult,
 } from '../../../recording'
@@ -18,7 +17,7 @@ import { createTerritoryHost, type ModuleId, type TerritoryModule } from '../int
 import type { TerritoryHost } from '../interaction'
 import { TerritoryRenderer } from '../renderer'
 import { createPlayHud, type PlayHudSnapshot } from './hud'
-import { canExecuteBuildEdits, derivePlayUiState } from './lifecycle'
+import { canExecuteBuildEdits, derivePlayUiState, resolveFailedCommitOutcome } from './lifecycle'
 import { proceduralOpponentSelector } from './opponent'
 import { createProceduralPlayRun } from './run'
 
@@ -253,18 +252,20 @@ export class ProceduralPlayScene extends Phaser.Scene {
       this.syncRun(result.run)
       return
     }
-    this.syncRun(result.run)
     if (result.status === 'failed') {
-      const preparationFailed = !result.attempt
-      if (preparationFailed && this.editableBeforeReady) {
-        this.syncRun(this.editableBeforeReady)
-        this.editableBeforeReady = null
-      }
-      this.failure = preparationFailed
-        ? (result.error instanceof Error ? result.error.message : String(result.error))
-        : recordingFailureMessage(result.error)
+      const outcome = resolveFailedCommitOutcome({
+        error: result.error,
+        run: result.run,
+        pending: this.controller.pending,
+        editableBeforeReady: this.editableBeforeReady,
+      })
+      if (outcome.clearEditableSnapshot) this.editableBeforeReady = null
+      this.syncRun(outcome.run)
+      this.failure = outcome.failure
+      this.refreshHud?.()
       return
     }
+    this.syncRun(result.run)
     this.failure = ''
     this.editableBeforeReady = null
     const battle = executeCommand(result.run, { type: 'beginBattle', recordId: result.attempt.battleId })

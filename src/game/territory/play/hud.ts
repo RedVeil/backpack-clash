@@ -57,6 +57,10 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
   pan.textContent = 'Pan mode'
   pan.setAttribute('aria-pressed', 'false')
 
+  const cameraActions = document.createElement('div')
+  cameraActions.className = 'territory-play-camera'
+  cameraActions.append(fit, pan)
+
   const playActions = document.createElement('div')
   playActions.className = 'territory-play-actions'
   const ready = document.createElement('button')
@@ -87,7 +91,7 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
   const panels = document.createElement('div')
   panels.className = 'territory-panels territory-play-panels'
 
-  header.append(heading, runInfo, territorySummary, moduleTabs, tools, playActions, help, recording, status)
+  header.append(heading, runInfo, territorySummary, moduleTabs, cameraActions, tools, playActions, help, recording, status)
   root.append(header, panels)
   document.getElementById('hud')!.append(root)
 
@@ -96,13 +100,9 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
 
   const slots = new Map<ModuleId, Map<'tools' | 'panel', HTMLElement>>()
 
-  function setModuleControlsEnabled(editingAllowed: boolean) {
-    for (const el of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
-      '.territory-play-module-panel button, .territory-play-module-panel input, '
-      + '.territory-play-module-tools button, .territory-play-module-tools input',
-    )) {
-      el.disabled = !editingAllowed
-    }
+  function setModuleInteractionLocked(locked: boolean) {
+    tools.inert = locked
+    panels.inert = locked
   }
 
   return {
@@ -155,7 +155,7 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
       newRun.disabled = !snapshot.newRunEnabled
       recording.textContent = snapshot.recordingDetail
       root.dataset.locked = snapshot.editingAllowed ? 'false' : 'true'
-      setModuleControlsEnabled(snapshot.editingAllowed)
+      setModuleInteractionLocked(!snapshot.editingAllowed)
     },
     status(message: string | null) { status.textContent = message ?? '' },
     dispose() { root.remove() },
