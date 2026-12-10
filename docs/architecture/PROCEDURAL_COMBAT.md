@@ -1,6 +1,6 @@
 # Procedural combat activation · E02.5e.4
 
-Run `npm run dev` and open `/?procedural-combat=1`. Ready builds a deterministic mixed player city and chooses the military opponent fixture. Both recipes use the shared placement commands. The player starts on 48 tiles and the opponent on 62. The fixture uses `mulberry32-1:1` as the run seed and exposes playback, field and path inspection, settlement, and the Snapshot Explorer. The build interface for editing this territory belongs to E02.6. [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
+Run `npm run dev` and open `/?procedural-combat=1` for the headless fixture lane, or `/?procedural-play=1` for the full territory UI loop (E02.6e). The fixture path still builds a deterministic mixed player city and chooses the military opponent recipe. Both recipes use the shared placement commands. The player starts on 48 tiles and the opponent on 62. The fixture uses `mulberry32-1:1` as the run seed and exposes playback, field and path inspection, settlement, and the Snapshot Explorer. The build interface for editing this territory belongs to E02.6. [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Supported configurations
 
@@ -8,6 +8,7 @@ Run `npm run dev` and open `/?procedural-combat=1`. Ready builds a deterministic
 - Procedural gameplay requires a valid schema 2 document with an explicit `territory.battlefield` and `combatRules: "procedural-combat:v1"`. `proceduralCombatDevelopmentConfig()` supplies the 48–64 tile start, compact footprints, 24 × 24 per-city limit, 8–12 tile gap draw, 12-tile minimum height, and central neutral terrain settings. The 128 × 64 configured battlefield cap is an assembly envelope. Default territory limits bound actual fields to at most 60 × 24. The opt-in also accepts custom valid configurations with the same rules version and legal cities within their configured territory limits. Each matchup must pass geometry, deployment, neutral generation and movement cost validation.
 - `proceduralDevelopmentConfig()` and `smallStartDevelopmentConfig()` remain territory-only. Their fingerprints, like those of existing explicit battlefield documents without the opt-in, are preserved. Headless `prepareBattle` and the development observer can still diagnose those configurations.
 - Default procedural opponents use `createProceduralRival` and the battle's derived `opponent` seed. The controller accepts an explicit opponent source. The default requires a recipe that the catalogue, starting gold and seeded start can accommodate. An illegal fixture fails with its original deterministic inputs.
+- **Playable fallback (provisional):** `proceduralOpponentSelector` in `src/game/territory/play/opponent.ts` shuffles the four development fixture profiles deterministically from the battle seed and tries each until `createProceduralRival` succeeds. The chosen profile is fixed for recording retries on the same commitment. If every profile fails, Ready surfaces one error and leaves the build editable.
 
 ## Ready and settlement
 

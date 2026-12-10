@@ -3,8 +3,14 @@ import { clientToScreen, containsPoint } from './coordinates'
 import type { TerritoryHost } from './interaction'
 
 /** Translate device events once. Only the active mode receives world input. */
+export type TerritoryInputOptions = {
+  /** When false, map clicks and edits are ignored; camera gestures still work. */
+  editsEnabled?: () => boolean
+}
+
 export function bindTerritoryInput(
   canvas: HTMLCanvasElement, hud: HTMLElement, host: TerritoryHost, logicalSize: () => { w: number; h: number },
+  options: TerritoryInputOptions = {},
 ): () => void {
   const abort = new AbortController()
   const { signal } = abort
@@ -42,7 +48,8 @@ export function bindTerritoryInput(
     if (!event.isPrimary || press || event.button > 2) return
     const point = position(event)
     if (!inWorld(point)) return
-    const pan = event.button !== 0 || space || host.mode === 'camera'
+    const editsBlocked = options.editsEnabled?.() === false
+    const pan = event.button !== 0 || space || host.mode === 'camera' || (editsBlocked && event.button === 0)
     canvas.focus({ preventScroll: true })
     canvas.setPointerCapture(event.pointerId)
     press = { id: event.pointerId, point, pan, version: host.inputVersion, moved: false }
@@ -104,6 +111,7 @@ export function bindTerritoryInput(
       event.preventDefault()
       return
     }
+    if (options.editsEnabled?.() === false && event.key !== 'Escape') return
     if (host.key({
       key: event.key, repeat: event.repeat, shift: event.shiftKey, alt: event.altKey,
       ctrl: event.ctrlKey, meta: event.metaKey,

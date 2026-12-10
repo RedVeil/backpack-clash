@@ -53,6 +53,7 @@ const module: InteractionModule<'buildings'> = {
     let pending: PendingSession | null = null
     let localHint: string | null = null
     let previewAnchor: { x: number; y: number } | null = null
+    let pointerOnMap = false
     let lastPreviewKey = ''
     let lastInspectorHint: string | null = null
 
@@ -191,7 +192,7 @@ const module: InteractionModule<'buildings'> = {
         overlays.push(...selectionOverlays(selected.cells))
       }
       const tile = previewTile()
-      if (tool && tile) {
+      if (tool && tile && pointerOnMap) {
         const origin = toolOrigin(tile, tool)
         if (origin) {
           const preview = previewCommand(context, tool, origin)
@@ -241,6 +242,7 @@ const module: InteractionModule<'buildings'> = {
 
     function cycleFacingActive(): boolean {
       if (!ownsBuildMode(context.mode)) return false
+      if (tool?.mode === 'move') return false
       if (tool?.mode === 'place') {
         if (hasAuthoredOutput(tool.kind, context.run.rules)) {
           localHint = 'This building turns its output with its rotation. Press R to rotate.'
@@ -294,9 +296,20 @@ const module: InteractionModule<'buildings'> = {
         syncHud()
       },
       onPointer(pointer) {
-        if (pointer) previewAnchor = { ...pointer.tile }
+        if (!pointer) {
+          pointerOnMap = false
+          if (ownsBuildMode(context.mode)) {
+            lastPreviewKey = ''
+            context.preview.clear()
+            syncHud()
+          }
+          return
+        }
+        const restoring = !pointerOnMap
+        pointerOnMap = true
+        previewAnchor = { ...pointer.tile }
         if (!ownsBuildMode(context.mode)) return
-        syncPreview()
+        syncPreview(restoring)
       },
       onClick(pointer) {
         previewAnchor = { ...pointer.tile }

@@ -1,4 +1,17 @@
-# Procedural territory UI · E02.6a
+# Procedural territory UI · E02.6
+
+## Playable procedural loop (E02.6e)
+
+Run `npm run dev` and open `/?procedural-play=1`. This starts a **new** run under `proceduralCombatDevelopmentConfig()`: seeded starting territory and headquarters, shop and land market, without the development fixture buildings. Round, gold, wins and losses stay in the shared `RunState` owned by `ProceduralPlayScene` across build, `FightScene` and settlement return.
+
+- **Modules:** `territoryDevModules(null)` mounts buildings, market and terrain together. Tab buttons show one module’s tools and panel at a time; the shared host still enforces exclusive map input per mode.
+- **Ready:** Uses `createCommitController`, `proceduralOpponentSelector` (bounded deterministic fallback across provisional fixture profiles), and the same recording path as procedural combat. Preparation failures keep the editable build phase; recording retries reuse the prepared opponent and field. Edits lock while a save is in flight.
+- **Combat return:** `FightScene` continues with `returnScene: 'procedural-play'` so settlement opens the next build phase on the same run.
+- **Dev fixtures:** `/?procedural-territory=small|expanded` and `&territory-module=` remain for isolated module work. `/?procedural-combat=1` and Snapshot Explorer are unchanged. Shipped legacy play stays the default `/` entry.
+
+Headless coverage lives in `src/game/territory/play/integration.test.ts` (multi-round ready/settle, module switching, gold sync).
+
+## Development fixtures (E02.6a)
 
 Run `npm run dev` and open `/?procedural-territory=small` (also `=1`) or `/?procedural-territory=expanded`. The fixture links switch between deterministic cities from the compact procedural combat configuration. The small fixture uses seed 1 and has 48 starting tiles. The expanded fixture uses seed 8 and buys two generated offers through `buyParcel`. It has 69 owned tiles, all six terrain types and a bounding origin of (−5, −3). Both cities include a headquarters, an irregular rotated barracks with an authored output, and a farm. The placements and visual styling are provisional development choices. [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 

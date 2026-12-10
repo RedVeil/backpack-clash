@@ -1,4 +1,4 @@
-import { cellsFootprint, distinctRotations, nextRotation, type Footprint } from '../../../geometry/footprint'
+import { cellsFootprint, distinctRotations, type Footprint } from '../../../geometry/footprint'
 import { rotateShape, type ParcelTile, type Rotation } from '../../../territory'
 
 export function footprintFromTiles(tiles: readonly ParcelTile[]): Footprint {
@@ -13,6 +13,7 @@ export function rotateTiles(tiles: readonly ParcelTile[], rot: Rotation): Parcel
   return rotateShape(tiles, rot)
 }
 
-export function stepRotation(tiles: readonly ParcelTile[], rot: Rotation): Rotation {
-  return nextRotation(footprintFromTiles(tiles), rot) as Rotation
+/** Cycle all four rotations so terrain-asymmetric parcels can reach every orientation. */
+export function stepRotation(_tiles: readonly ParcelTile[], rot: Rotation): Rotation {
+  return ((rot + 1) % 4) as Rotation
 }

@@ -48,6 +48,7 @@ const marketModule: InteractionModule<'market'> = {
     let occupancy = buildOccupancyIndex(context.run.city.territory)
     let previewCache: { key: string; evaluated: NonNullable<ReturnType<typeof evaluateSession>> } | null = null
     let pointerVisible = false
+    let pointerLeftMap = false
 
     const active = () => context.mode === 'parcel-placement'
 
@@ -255,12 +256,15 @@ const marketModule: InteractionModule<'market'> = {
         if (!active() || !session) return
         if (!pointer) {
           pointerVisible = false
+          pointerLeftMap = true
           context.preview.clear()
           return
         }
+        const restoring = pointerLeftMap
         pointerVisible = true
+        pointerLeftMap = false
         const next = { ...session, x: pointer.tile.x, y: pointer.tile.y }
-        if (placementKey(next) === placementKey(session)) return
+        if (!restoring && placementKey(next) === placementKey(session)) return
         session = next
         syncPlacementPreview()
       },
