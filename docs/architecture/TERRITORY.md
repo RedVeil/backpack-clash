@@ -46,9 +46,9 @@ TerrainKind = 'grass' | 'forest' | 'rock' | 'water' | 'fertile' | 'mineral'
 | `commitParcels` | `new` to `committed` |
 | `enumeratePlacements(territory, shape, limits)` | All legal `{x, y, rot}` for a shape |
 
-A parcel must be orthogonally connected by itself. This is checked independently of the territory, so a parcel with two pieces is rejected as `parcel-disconnected` even when the pieces together with the existing land would form a connected, orthogonally convex territory. A parcel need not be convex on its own (a U-shaped parcel can fill an indentation); only the resulting territory must be.
+A parcel must be orthogonally connected by itself. This is checked independently of the territory, so a parcel with two pieces is rejected as `parcel-disconnected` even when the pieces together with the existing land would form one connected region.
 
-`TerritoryLimits = { maxWidth, maxHeight }`, positive integers. The values belong in configuration; this module takes them as an argument and has no defaults.
+`TerritoryLimits = { maxWidth, maxHeight, minAttachmentTiles? }`. Width and height are positive integers. `minAttachmentTiles` defaults to **3** when expanding (attach/reposition); procedural configuration may override it. Starting territory generation still produces compact shapes; player expansion uses minimum attachment and the no-enclosed-hole rule, not row-and-column convexity.
 
 ### Rejection codes
 
@@ -71,18 +71,18 @@ Whole-territory checks run in this order and the first failure wins. Every size 
 | `invalid-starting-size` | `startingTileCount` is not an integer in 0..tile count |
 | `overlap` | Two parcels cover the same city tile |
 | `disconnected` | Not one orthogonally connected region (diagonals do not connect) |
+| `insufficient-attachment` | Fewer than `minAttachmentTiles` distinct parcel tiles touch existing owned land orthogonally |
 | `enclosed-hole` | An unowned tile inside the bounding rectangle cannot reach the outside by edge moves |
-| `row-gap` | Some occupied row is not one uninterrupted run |
-| `column-gap` | Some occupied column is not one uninterrupted run (checked after rows) |
+| `row-gap`, `column-gap` | Reserved codes; expansion no longer enforces orthogonal convexity on the whole territory |
 | `max-width`, `max-height` | A parcel's turned size or the territory's bounding rectangle exceeds the limit. Reported before `disconnected`, holes and gaps |
 
-`attachParcel` and `repositionParcel` add `unknown-parcel` and `committed-parcel`. Parcel data is checked first, then the whole territory. A hole is also a row and column gap; the hole code is reported first because it names the stronger defect. A U shape or a notch that breaks a line is a gap, not a hole. An indentation open to the outside that leaves every row and column in one run (an L, a plus, a step) is legal.
+`attachParcel` and `repositionParcel` add `unknown-parcel` and `committed-parcel`, and require minimum attachment against the territory **excluding** the parcel being repositioned. Parcel data is checked first, then attachment, then the whole territory (connectivity and enclosed-hole flood fill). Concave indentations open to the outside are legal; fully enclosed unowned cells are not.
 
 Territory ownership never fills gaps. The derived combat view classifies them as neutral grass. [BATTLEFIELD](BATTLEFIELD.md)
 
 ### Placement enumeration
 
-`enumeratePlacements` first requires valid limits and a valid territory, and skips any rotation whose parcel fails `validateParcel` with those limits. For each remaining rotation it visits only the `y` then `x` positions whose combined bounding rectangle stays within the limits, so the ranges are at most 256 wide, and also clamps origins so every derived tile stays within ±`MAX_COORDINATE`. It keeps a position when the turned shape touches owned land by an edge, does not overlap it, and leaves every row and column it touches as one run. Because the territory and the parcel are each valid and connected, an edge contact keeps the union connected, and a convex union has no enclosed hole, so this equals what `attachParcel` accepts without revalidating the whole territory per candidate. An empty territory uses `attachParcel` for its one candidate position. The result order is rotation, then `y`, then `x`. When two rotations give the same tiles with the same terrain at the same position (a square, or a symmetric shape) only the lowest rotation is listed. An empty territory has one candidate position, (0, 0). An invalid shape or invalid limits give `[]`; call `attachParcel` for the reason. Cost is one territory validation plus, per candidate position, work proportional to the parcel's tile count. A 100×100 territory with a domino and 256×256 limits enumerated in about a second including test start-up in a local run [run]; it was not otherwise benchmarked. The exhaustive 3×3 test below compares it with brute force through independent geometry predicates.
+`enumeratePlacements` skips invalid limits/territory/parcel shapes, then filters candidates by edge contact, overlap, minimum attachment count, and finally `attachParcel` (connectivity and enclosed-hole check). Cheap filters run first; full validation runs only for survivors. An empty territory uses `attachParcel` for its one candidate position. Order: rotation, then `y`, then `x`; symmetric duplicates list once under the lowest rotation.
 
 ## Module responsibilities for later slices
 

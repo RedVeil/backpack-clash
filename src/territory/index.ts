@@ -7,6 +7,7 @@ export {
   enumeratePlacements,
   normalizeParcel,
   repositionParcel,
+  territoryWithoutParcel,
   validateLimits,
   validateParcel,
   validateTerritory,

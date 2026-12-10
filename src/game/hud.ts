@@ -138,6 +138,19 @@ export function hideTooltip() {
   if (tip) tip.hidden = true
 }
 
+/** Removes combat overlays from the shared legacy HUD when leaving FightScene. */
+export function dismissFightOverlay(): void {
+  hideTooltip()
+  const panel = document.getElementById('result')
+  if (panel) panel.hidden = true
+  const labels = document.getElementById('fight-labels')
+  if (labels) labels.hidden = true
+  for (const id of ['skip', 'paths', 'fields', 'continue'] as const) {
+    const el = document.getElementById(id)
+    if (el instanceof HTMLElement) el.hidden = true
+  }
+}
+
 export function placeFightLabels(yourTop: number, theirTop: number) {
   const labels = document.querySelectorAll('#fight-labels span')
   const your = labels[0]

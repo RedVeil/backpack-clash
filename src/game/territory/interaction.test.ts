@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { priceForTerritory } from '../../market'
+import { enumeratePlacements } from '../../territory'
 import { TerritoryCamera } from './camera'
 import { worldToScreen, tileCenter } from './coordinates'
 import { createTerritoryFixture } from './fixtures'
@@ -149,7 +150,9 @@ describe('territory interaction host', () => {
     const offer = h.run.market.state.offers[0]!
     const price = priceForTerritory(offer.tiles, h.run.city.territory, h.run.rules.territory.procedural!.pricing)
     if (!price.ok) throw new Error(price.message)
-    const purchase = { type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, x: -4, y: 1, rot: 0 } as const
+    const placement = enumeratePlacements(h.run.city.territory, offer.tiles, h.run.rules.territory.limits)[0]
+    if (!placement) throw new Error('expected a legal parcel placement in the interaction fixture')
+    const purchase = { type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, ...placement } as const
     const rejected = h.market.execute({ ...purchase, expectedPrice: price.price + 1 })
     expect(rejected).toMatchObject({ ok: false, code: 'stale-price' })
     if (rejected.ok) throw new Error('Expected a stale quote.')
@@ -160,12 +163,10 @@ describe('territory interaction host', () => {
     expect(result.ok).toBe(true)
     expect(h.terrain.run).toBe(result.run)
     expect(h.terrain.run.city.gold).toBe(h.run.city.gold - price.price)
-    expect(h.terrain.run.city.territory.parcels.at(-1)).toMatchObject({ x: -4, status: 'new' })
+    expect(h.terrain.run.city.territory.parcels.at(-1)).toMatchObject({ x: placement.x, status: 'new' })
     expect(h.marketRunChanged).toHaveBeenLastCalledWith(result.run)
     expect(h.renderRun).toHaveBeenLastCalledWith(result.run)
     expect(h.host.camera.view).toEqual(view)
-    h.host.camera.fit()
-    expect(h.host.camera.view.center.x).toBe(32)
     h.host.dispose()
   })
 

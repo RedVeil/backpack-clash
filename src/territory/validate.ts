@@ -3,11 +3,12 @@ import {
   buildOccupancyIndex,
   coordKey,
   firstEnclosedHole,
-  firstLineGap,
   isCoordinate,
   isOrthogonallyConnected,
+  minAttachmentRequired,
   normalizeShape,
   ownedTiles,
+  parcelAttachmentTiles,
   ROTATIONS,
   rotateShape,
   tileCount,
@@ -39,6 +40,10 @@ export function validateLimits(limits: TerritoryLimits): TerritoryCheck {
       'invalid-limits',
       `maxWidth and maxHeight must be integers from 1 to ${MAX_TERRITORY_DIMENSION}.`,
     )
+  }
+  const min = limits.minAttachmentTiles
+  if (min !== undefined && (!Number.isSafeInteger(min) || min < 1)) {
+    return reject('invalid-limits', 'minAttachmentTiles must be a positive integer when set.')
   }
   return { ok: true }
 }
@@ -109,7 +114,7 @@ export function normalizeParcel(parcel: Parcel): Parcel {
  * Validates the whole territory, not one parcel. Order, first failure wins:
  * limits, each parcel (including its own connectivity and size), duplicate
  * ids and tile total, starting size, derived coordinates, overlap, territory
- * width and height, connectivity, enclosed holes, then row and column gaps.
+ * width and height, connectivity, then enclosed holes inside the bounding rectangle.
  * Every size check precedes the flood fill.
  */
 export function validateTerritory(territory: Territory, limits: TerritoryLimits): TerritoryCheck {
@@ -160,12 +165,29 @@ export function validateTerritory(territory: Territory, limits: TerritoryLimits)
     return reject('disconnected', 'Owned land must be one orthogonally connected region.')
   }
   const hole = firstEnclosedHole(tiles)
-  if (hole) return reject('enclosed-hole', 'An unowned tile is enclosed by owned land.', hole)
-  const gap = firstLineGap(tiles)
-  if (gap) {
-    return gap.axis === 'row'
-      ? reject('row-gap', `Row ${gap.at.y} is not one uninterrupted run of owned tiles.`, gap.at)
-      : reject('column-gap', `Column ${gap.at.x} is not one uninterrupted run of owned tiles.`, gap.at)
+  if (hole) return reject('enclosed-hole', 'This placement would enclose empty territory.', hole)
+  return { ok: true }
+}
+
+export function territoryWithoutParcel(territory: Territory, parcelId: string): Territory {
+  return { ...territory, parcels: territory.parcels.filter((p) => p.id !== parcelId) }
+}
+
+function checkMinAttachment(
+  territory: Territory,
+  candidate: Parcel,
+  limits: TerritoryLimits,
+): TerritoryCheck {
+  const index = buildOccupancyIndex(territory)
+  if (index.size === 0) return { ok: true }
+  const min = minAttachmentRequired(limits)
+  const turned = rotateShape(candidate.tiles, candidate.rot)
+  const attachment = parcelAttachmentTiles(index, turned, candidate.x, candidate.y)
+  if (attachment.length < min) {
+    return reject(
+      'insufficient-attachment',
+      `Parcel must connect to your territory through at least ${min} tiles.`,
+    )
   }
   return { ok: true }
 }
@@ -177,6 +199,8 @@ export function validateTerritory(territory: Territory, limits: TerritoryLimits)
 export function attachParcel(territory: Territory, candidate: Parcel, limits: TerritoryLimits): TerritoryResult {
   const own = validateParcel(candidate, limits)
   if (!own.ok) return own
+  const attachment = checkMinAttachment(territory, candidate, limits)
+  if (!attachment.ok) return attachment
   const next: Territory = {
     ...territory,
     parcels: [...territory.parcels, normalizeParcel({ ...candidate, status: 'new' })],
@@ -200,6 +224,9 @@ export function repositionParcel(
   const moved: Parcel = { ...parcel, x: placement.x, y: placement.y, rot: placement.rot }
   const own = validateParcel(moved, limits)
   if (!own.ok) return own
+  const without = territoryWithoutParcel(territory, parcelId)
+  const attachment = checkMinAttachment(without, moved, limits)
+  if (!attachment.ok) return attachment
   const next: Territory = {
     ...territory,
     parcels: territory.parcels.map((p) => (p.id === parcelId ? moved : p)),
@@ -233,8 +260,7 @@ export function enumeratePlacements(
   const rect = boundingRect(owned)
   const results: Placement[] = []
   const seen = new Set<string>()
-  const rows = runs(owned, 'y')
-  const cols = runs(owned, 'x')
+  const minAttach = minAttachmentRequired(limits)
 
   for (const rot of ROTATIONS) {
     if (!validateParcel({ ...probe, rot }, limits).ok) continue
@@ -258,11 +284,9 @@ export function enumeratePlacements(
       for (const x of xs) {
         const placed = { ...probe, x, y, rot }
         if (rect) {
-          // The territory and the parcel are each valid and connected, so an edge
-          // contact keeps the union connected. Only the lines the parcel touches
-          // can lose convexity, and a convex union has no enclosed hole.
           if (!touches(index, turned, x, y)) continue
-          if (!staysConvex(rows, cols, turned, x, y)) continue
+          if (parcelAttachmentTiles(index, turned, x, y).length < minAttach) continue
+          if (!attachParcel(territory, placed, limits).ok) continue
         } else if (!attachParcel(territory, placed, limits).ok) continue
         const key = turned.map((t) => `${t.x + x},${t.y + y},${t.terrain}`).join(';')
         if (seen.has(key)) continue
@@ -272,55 +296,6 @@ export function enumeratePlacements(
     }
   }
   return results
-}
-
-type Run = { min: number; max: number; count: number }
-
-/** Per row (axis `y`) or column (axis `x`): the extent and number of owned tiles. */
-function runs(owned: readonly Coord[], axis: 'x' | 'y'): Map<number, Run> {
-  const other = axis === 'y' ? 'x' : 'y'
-  const out = new Map<number, Run>()
-  for (const t of owned) {
-    const r = out.get(t[axis])
-    if (r) {
-      r.min = Math.min(r.min, t[other])
-      r.max = Math.max(r.max, t[other])
-      r.count++
-    } else out.set(t[axis], { min: t[other], max: t[other], count: 1 })
-  }
-  return out
-}
-
-/** True when every row and column the parcel touches is still one run after it is added. */
-function staysConvex(
-  rows: Map<number, Run>,
-  cols: Map<number, Run>,
-  turned: readonly ParcelTile[],
-  x: number,
-  y: number,
-): boolean {
-  const add = (lines: Map<number, Run>, axis: 'x' | 'y'): boolean => {
-    const other = axis === 'y' ? 'x' : 'y'
-    const mine = new Map<number, Run>()
-    for (const t of turned) {
-      const at = axis === 'y' ? t.y + y : t.x + x
-      const v = other === 'x' ? t.x + x : t.y + y
-      const r = mine.get(at)
-      if (r) {
-        r.min = Math.min(r.min, v)
-        r.max = Math.max(r.max, v)
-        r.count++
-      } else mine.set(at, { min: v, max: v, count: 1 })
-    }
-    for (const [at, m] of mine) {
-      const base = lines.get(at)
-      const min = base ? Math.min(base.min, m.min) : m.min
-      const max = base ? Math.max(base.max, m.max) : m.max
-      if (max - min + 1 !== m.count + (base ? base.count : 0)) return false
-    }
-    return true
-  }
-  return add(rows, 'y') && add(cols, 'x')
 }
 
 /** Cheap prefilter: the shape shares an edge with owned land and does not sit on it. */

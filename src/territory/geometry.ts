@@ -169,6 +169,42 @@ export function isOrthogonallyConvex(tiles: readonly Coord[]): boolean {
  * movement cannot reach from outside it, or `null`. A tile that is only
  * reachable around the open end of an indentation is not enclosed.
  */
+export function minAttachmentRequired(limits: { minAttachmentTiles?: number }): number {
+  return limits.minAttachmentTiles ?? 3
+}
+
+/**
+ * Parcel-local tiles (city coordinates) that orthogonally touch existing owned
+ * land. Each parcel tile counts at most once; diagonal contact does not count.
+ */
+export function parcelAttachmentTiles(
+  index: OccupancyIndex,
+  turned: readonly ParcelTile[],
+  x: number,
+  y: number,
+): Coord[] {
+  const out: Coord[] = []
+  const seen = new Set<string>()
+  for (const t of turned) {
+    const tx = t.x + x
+    const ty = t.y + y
+    const self = coordKey(tx, ty)
+    if (seen.has(self)) continue
+    let touchesOwned = false
+    for (const s of STEPS) {
+      if (index.owns(tx + s.x, ty + s.y)) {
+        touchesOwned = true
+        break
+      }
+    }
+    if (touchesOwned) {
+      seen.add(self)
+      out.push({ x: tx, y: ty })
+    }
+  }
+  return out
+}
+
 export function firstEnclosedHole(tiles: readonly Coord[]): Coord | null {
   const rect = boundingRect(tiles)
   if (!rect) return null

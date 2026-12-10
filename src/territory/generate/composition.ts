@@ -180,9 +180,13 @@ export function assignCounted(
   }
   if (reserved) {
     const { rect, kinds } = reserved
-    const only = TERRAIN_KINDS.map((k, i) => (kinds.includes(k) ? left[i] : 0))
     for (const { x, y } of ordered) {
       if (x < rect.x || x >= rect.x + rect.w || y < rect.y || y >= rect.y + rect.h) continue
+      if (kinds.length === 1) {
+        placed.set(coordKey(x, y), take(kinds[0]!))
+        continue
+      }
+      const only = TERRAIN_KINDS.map((k, i) => (kinds.includes(k) ? left[i] : 0))
       const kind = drawTerrain(rng, only)
       only[TERRAIN_KINDS.indexOf(kind)]--
       placed.set(coordKey(x, y), take(kind))

@@ -7,7 +7,7 @@ import type { Territory } from '../territory'
 import { TerritoryGenerationError, generateParcel, generateStartingTerritory } from '../territory/generate'
 import { isMilitaryKind } from './catalog'
 import { buildingOutput } from './facing'
-import { constructionBlock, outputLandIssue } from './landCheck'
+import { constructionBlock, outputLandIssue, territoryIndex } from './landCheck'
 import { distinctRotations, rotateFootprint } from '../geometry/footprint'
 import { cellsFor, boundsOf, footprintFor } from './placement'
 import { createRng, deriveSeed, type Rng } from './rng'
@@ -142,6 +142,7 @@ export function placeHeadquarters(territory: Territory, rules: SimRules): Placed
       for (let x = rect.x; x + w <= rect.x + rect.w; x++) {
         const cells = cellsFor(HEADQUARTERS_KIND, x, y, rot, rules)
         if (constructionBlock(territory, HEADQUARTERS_KIND, cells, rules)) continue
+        if (!cells.every((cell) => territoryIndex(territory).tileAt(cell.x, cell.y)?.terrain === 'grass')) continue
         const dx = 2 * x + w - centreX2
         const dy = 2 * y + h - centreY2
         const score = dx * dx + dy * dy

@@ -53,11 +53,11 @@ function codeOf(run: () => unknown): GenerationErrorCode {
 }
 
 describe('ordinary output is unchanged by the hardening', () => {
-  it('matches the fingerprints taken before the change', () => {
+  it('matches pinned fingerprints (starting territory changes when headquarters grass reservation is enabled)', () => {
     const hash = (make: (i: number) => unknown, n: number) => fnv(Array.from({ length: n }, (_, i) => JSON.stringify(make(i + 1))).join('|'))
     const start = (name: string) => hash((i) => generateStartingTerritory(createRng(seed(i)), PROVISIONAL_STARTING[name]), 100)
-    expect(start('small')).toBe('f9d3557e')
-    expect(start('medium')).toBe('657029ef')
+    expect(start('small')).toBe('a2416e3b')
+    expect(start('medium')).toBe('209a1849')
     expect(start('rectangleOnly')).toBe('73f42bcb')
     expect(hash((i) => generateParcel(createRng(seed(i)), PROVISIONAL_PARCEL), 300)).toBe('9c22c96c')
   })

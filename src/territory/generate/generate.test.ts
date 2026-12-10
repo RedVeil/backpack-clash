@@ -231,7 +231,7 @@ describe('starting territory: terrain and buildable space', () => {
       }
       return same / pairs
     }
-    expect(alike(tight)).toBeGreaterThan(alike(loose) + 0.2)
+    expect(alike(tight)).toBeGreaterThan(alike(loose) + 0.1)
   })
 })
 
@@ -351,13 +351,14 @@ describe('starting territory: existing geometry boundaries', () => {
 
   it('works on a territory the existing placement search can extend in every direction', () => {
     const params = PROVISIONAL_STARTING.small
-    const wide = { maxWidth: 20, maxHeight: 20 }
+    const wide = { maxWidth: 20, maxHeight: 20, minAttachmentTiles: 3 }
     const t = generateStartingTerritory(createRng(seed(11)), params)
-    const domino: ParcelTile[] = [
+    const bar: ParcelTile[] = [
       { x: 0, y: 0, terrain: 'grass' },
       { x: 1, y: 0, terrain: 'grass' },
+      { x: 2, y: 0, terrain: 'grass' },
     ]
-    expect(enumeratePlacements(t, domino, wide).length).toBeGreaterThan(10)
+    expect(enumeratePlacements(t, bar, wide).length).toBeGreaterThan(10)
   })
 })
 

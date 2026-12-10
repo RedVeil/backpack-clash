@@ -33,7 +33,7 @@ function section(config: GameConfig): ProceduralTerritoryConfig {
 describe('existing configurations are untouched by the E02.2b parameters', () => {
   it('keeps the fingerprint of the integration development document', () => {
     expect(configFingerprint(loadConfig(proceduralDevelopmentConfig()))).toBe(
-      '524d74c64f0d89e1ebf7faf67c31f09a5b1f6516aa35bfc2feae45a8fc8bcbef',
+      'd2b82d81756291bbc7c7fb32a7a7ad9c002f0519611fbc1a94f8a5fdaf036635',
     )
   })
 

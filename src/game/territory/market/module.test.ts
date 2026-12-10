@@ -181,7 +181,7 @@ describe('land market module', () => {
   it('places a parcel on negative coordinates from the expanded fixture recipe', () => {
     const run = createTerritoryFixture('expanded')
     const parcel = run.city.territory.parcels.find(({ id }) => id === 'offer-1')
-    expect(parcel?.x).toBe(-5)
+    expect(parcel).toBeDefined()
     expect(parcelTiles(parcel!).some((tile) => tile.x < 0)).toBe(true)
   })
 

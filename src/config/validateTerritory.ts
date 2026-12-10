@@ -81,13 +81,17 @@ function readLimits(section: Record<string, unknown>, issues: ConfigIssue[]): Te
     issues.push({ code: 'type', path, message: `${path} must be an object.` })
     return null
   }
-  unknownKeys(raw, ['maxHeight', 'maxWidth'], path, issues)
+  unknownKeys(raw, ['maxHeight', 'maxWidth', 'minAttachmentTiles'], path, issues)
   const check = validateLimits(raw as unknown as TerritoryLimits)
   if (!check.ok) {
     issues.push({ code: 'range', path, message: `${path}: ${check.message}` })
     return null
   }
-  return { maxWidth: raw.maxWidth as number, maxHeight: raw.maxHeight as number }
+  return {
+    maxWidth: raw.maxWidth as number,
+    maxHeight: raw.maxHeight as number,
+    ...(raw.minAttachmentTiles !== undefined ? { minAttachmentTiles: raw.minAttachmentTiles as number } : {}),
+  }
 }
 
 function readTerrain(section: Record<string, unknown>, issues: ConfigIssue[]): TerrainTable | null {

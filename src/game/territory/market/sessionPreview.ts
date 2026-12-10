@@ -1,5 +1,13 @@
 import type { CommandPreview } from '../../../sim/commands'
-import { parcelTiles, type Parcel, type Rotation } from '../../../territory'
+import {
+  buildOccupancyIndex,
+  parcelAttachmentTiles,
+  parcelTiles,
+  rotateShape,
+  territoryWithoutParcel,
+  type Parcel,
+  type Rotation,
+} from '../../../territory'
 import type { InteractionContext } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import { quotePriceForOffer } from './offers'
@@ -89,7 +97,28 @@ export function overlaysForSession(
   if (!evaluated.legal && evaluated.footprint?.length) {
     overlays.push({ type: 'rejection', tiles: evaluated.footprint })
   }
+  const attachment = attachmentOverlayCells(context, session)
+  if (attachment.length) {
+    overlays.push({ type: 'tiles', cells: attachment, color: 0xc4e3b8, alpha: 0.45 })
+  }
   return overlays
+}
+
+function attachmentOverlayCells(context: SessionContext, session: Session) {
+  const territory = context.run.city.territory
+  const base = session.kind === 'reposition'
+    ? territoryWithoutParcel(territory, session.parcelId)
+    : territory
+  const index = buildOccupancyIndex(base)
+  if (index.size === 0) return []
+  if (session.kind === 'offer') {
+    const offer = offerById(context.run, session.offerId)
+    if (!offer) return []
+    return parcelAttachmentTiles(index, rotateShape(offer.tiles, session.rot), session.x, session.y)
+  }
+  const parcel = parcelById(context.run, session.parcelId)
+  if (!parcel) return []
+  return parcelAttachmentTiles(index, rotateShape(parcel.tiles, session.rot), session.x, session.y)
 }
 
 export function hintForSession(context: SessionContext, session: Session, evaluated: CommandPreview): string {

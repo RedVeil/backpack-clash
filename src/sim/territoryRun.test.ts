@@ -371,8 +371,8 @@ describe('buying, repositioning and committing parcels', () => {
     rejected(run, { type: 'buyParcel', offerId: quote.offerId, x: first.x - corner.x, y: first.y - corner.y, rot: 0, expectedPrice: quote.price! }, 'parcel-overlap')
     const island = craft(landOf(10, 10), [offerOf('offer-island', 3, 3)])
     const price = quoteFor(island, 'offer-island')
-    rejected(island, { type: 'buyParcel', offerId: 'offer-island', x: 12, y: 0, rot: 0, expectedPrice: price }, 'territory-disconnected')
-    rejected(island, { type: 'buyParcel', offerId: 'offer-island', x: 400, y: 400, rot: 0, expectedPrice: price }, 'territory-limit')
+    rejected(island, { type: 'buyParcel', offerId: 'offer-island', x: 12, y: 0, rot: 0, expectedPrice: price }, 'insufficient-attachment')
+    rejected(island, { type: 'buyParcel', offerId: 'offer-island', x: 400, y: 400, rot: 0, expectedPrice: price }, 'insufficient-attachment')
   })
 
   it('repositions a new parcel for free and refuses to move a committed one', () => {
@@ -457,8 +457,8 @@ describe('reward parcels', () => {
     expect(grantRewardParcel({ ...run, over: true }, reward)).toMatchObject({ ok: false, code: 'run-complete' })
     expect(grantRewardParcel({ ...run, phase: 'battle' }, reward)).toMatchObject({ ok: false, code: 'wrong-phase' })
     expect(grantRewardParcel(run, reward)).toMatchObject({ ok: false, code: 'parcel-overlap' })
-    expect(grantRewardParcel(craft(landOf(10, 10)), { ...reward, x: 12, y: 0 })).toMatchObject({ ok: false, code: 'territory-disconnected' })
-    expect(grantRewardParcel(run, { ...reward, x: 500, y: 500 })).toMatchObject({ ok: false, code: 'territory-limit' })
+    expect(grantRewardParcel(craft(landOf(10, 10)), { ...reward, x: 12, y: 0 })).toMatchObject({ ok: false, code: 'insufficient-attachment' })
+    expect(grantRewardParcel(run, { ...reward, x: 500, y: 500 })).toMatchObject({ ok: false, code: 'insufficient-attachment' })
   })
 })
 

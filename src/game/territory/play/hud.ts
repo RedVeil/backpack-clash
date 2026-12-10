@@ -1,19 +1,20 @@
 import { tileCount, territoryBounds } from '../../../territory'
 import type { RunState } from '../../../sim/types'
-import type { ModuleId } from '../interaction'
 import type { PlayUiState } from './lifecycle'
+import { ensurePlayLayoutStyles } from './playLayoutStyles'
 
 export type PlayHudSnapshot = PlayUiState & {
   readonly run: RunState
-  readonly activeModule: ModuleId
   readonly recordingDetail: string
 }
 
-export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
+export function createPlayHud(actions: {
   onReady(): void
   onNewRun(): void
   onExplorer(): void
-}) {
+}, signal?: AbortSignal) {
+  if (signal) ensurePlayLayoutStyles(signal)
+
   const root = document.createElement('div')
   root.className = 'territory-ui territory-play'
   const header = document.createElement('header')
@@ -27,24 +28,6 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
 
   const territorySummary = document.createElement('span')
   territorySummary.className = 'territory-summary'
-
-  const moduleTabs = document.createElement('nav')
-  moduleTabs.className = 'territory-play-tabs'
-  moduleTabs.setAttribute('aria-label', 'Territory tools')
-  const tabButtons = new Map<ModuleId, HTMLButtonElement>()
-  for (const [id, label] of [
-    ['buildings', 'Buildings'],
-    ['market', 'Land'],
-    ['terrain', 'Terrain'],
-  ] as const) {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.textContent = label
-    btn.dataset.module = id
-    btn.addEventListener('click', () => onModule(id))
-    moduleTabs.append(btn)
-    tabButtons.set(id, btn)
-  }
 
   const tools = document.createElement('div')
   tools.className = 'tools territory-tools territory-play-tools'
@@ -88,33 +71,43 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
   help.className = 'territory-help'
   help.textContent = 'Scroll to zoom · Right-drag to pan · Esc cancels tools'
 
+  const body = document.createElement('div')
+  body.className = 'territory-play-body'
+
   const panels = document.createElement('div')
   panels.className = 'territory-panels territory-play-panels'
 
-  header.append(heading, runInfo, territorySummary, moduleTabs, cameraActions, tools, playActions, help, recording, status)
-  root.append(header, panels)
+  const sidebarHost = document.createElement('div')
+  sidebarHost.className = 'territory-play-sidebar-host'
+
+  body.append(panels, sidebarHost)
+  header.append(heading, runInfo, territorySummary, cameraActions, tools, playActions, help, recording, status)
+  root.append(header, body)
   document.getElementById('hud')!.append(root)
 
   ready.addEventListener('click', () => actions.onReady())
   newRun.addEventListener('click', () => actions.onNewRun())
 
-  const slots = new Map<ModuleId, Map<'tools' | 'panel', HTMLElement>>()
+  const slots = new Map<string, Map<'tools' | 'panel', HTMLElement>>()
 
   function setModuleInteractionLocked(locked: boolean) {
     tools.inert = locked
     panels.inert = locked
+    sidebarHost.inert = locked
   }
 
   return {
     root,
     header,
+    body,
     fit,
     pan,
     panels,
     tools,
+    sidebarHost,
     ready,
     newRun,
-    mount(owner: ModuleId, slot: 'tools' | 'panel'): HTMLElement {
+    mount(owner: string, slot: 'tools' | 'panel'): HTMLElement {
       const owned = slots.get(owner) ?? new Map()
       const existing = owned.get(slot)
       if (existing) return existing
@@ -129,7 +122,7 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
       slots.set(owner, owned)
       return node
     },
-    unmount(owner: ModuleId) {
+    unmount(owner: string) {
       for (const node of slots.get(owner)?.values() ?? []) node.remove()
       slots.delete(owner)
     },
@@ -140,16 +133,10 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
       territorySummary.textContent = bounds
         ? `${tileCount(run.city.territory)} tiles · origin (${bounds.x}, ${bounds.y})`
         : ''
-      for (const [id, btn] of tabButtons) {
-        btn.disabled = !snapshot.moduleTabsEnabled
-        btn.setAttribute('aria-pressed', String(id === snapshot.activeModule))
+      for (const id of ['market', 'terrain'] as const) {
+        for (const slot of slots.get(id)?.values() ?? []) slot.hidden = true
       }
-      for (const id of ['buildings', 'market', 'terrain'] as const) {
-        const show = id === snapshot.activeModule
-        for (const slot of slots.get(id)?.values() ?? []) {
-          slot.hidden = !show
-        }
-      }
+      for (const slot of slots.get('buildings')?.values() ?? []) slot.hidden = false
       ready.textContent = snapshot.readyLabel
       ready.disabled = !snapshot.readyEnabled
       newRun.disabled = !snapshot.newRunEnabled

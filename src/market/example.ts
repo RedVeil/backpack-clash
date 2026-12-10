@@ -11,22 +11,43 @@ export const EXAMPLE_PRICING: PricingParams = {
   expansionRate: 0.05,
 }
 export const EXAMPLE_CONFIG: MarketConfig = { offerCount: 3, maxGenerationAttempts: 50 }
-export const EXAMPLE_LIMITS: TerritoryLimits = { maxWidth: 12, maxHeight: 12 }
+export const EXAMPLE_LIMITS: TerritoryLimits = { maxWidth: 12, maxHeight: 12, minAttachmentTiles: 3 }
 
 const domino = (terrain: ParcelTile['terrain']): ParcelTile[] => [
   { x: 0, y: 0, terrain },
   { x: 1, y: 0, terrain },
 ]
 
+const attachBar = (terrain: ParcelTile['terrain']): ParcelTile[] => [
+  { x: 0, y: 0, terrain },
+  { x: 1, y: 0, terrain },
+  { x: 2, y: 0, terrain },
+]
+
 /** Fixed shapes picked by the supplied RNG; stands in for E02.2's generator. */
 export const fixtureGenerator: ParcelGenerator = (rng) => {
   const pick = rng.nextUint32() % 3
-  if (pick === 0) return domino('grass')
-  if (pick === 1) return [...domino('forest'), { x: 0, y: 1, terrain: 'rock' }]
-  return [{ x: 0, y: 0, terrain: 'mineral' }]
+  if (pick === 0) return attachBar('grass')
+  if (pick === 1) return [...attachBar('forest'), { x: 0, y: 1, terrain: 'rock' }]
+  return attachBar('mineral')
 }
 
 export const startingTerritory = (): Territory => ({
+  startingTileCount: 9,
+  parcels: [
+    {
+      id: 'start',
+      status: 'committed',
+      x: 0,
+      y: 0,
+      rot: 0,
+      tiles: [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => ({ x, y, terrain: 'grass' as const }))),
+    },
+  ],
+})
+
+/** 2×2 committed start for market capacity tests (3×3 `startingTerritory` exceeds small limits). */
+export const compactStartingTerritory = (): Territory => ({
   startingTileCount: 4,
   parcels: [
     {
@@ -35,7 +56,12 @@ export const startingTerritory = (): Territory => ({
       x: 0,
       y: 0,
       rot: 0,
-      tiles: [0, 1].flatMap((y) => [0, 1].map((x) => ({ x, y, terrain: 'grass' as const }))),
+      tiles: [
+        { x: 0, y: 0, terrain: 'grass' },
+        { x: 1, y: 0, terrain: 'grass' },
+        { x: 0, y: 1, terrain: 'grass' },
+        { x: 1, y: 1, terrain: 'grass' },
+      ],
     },
   ],
 })
@@ -67,7 +93,7 @@ export function runExample(rng: GeneratorRng): ExampleStep[] {
   }
 
   buyFirstPlaceable('purchase 1')
-  const reward: Parcel = { id: 'reward-1', status: 'new', x: 0, y: 0, rot: 0, tiles: domino('grass') }
+  const reward: Parcel = { id: 'reward-1', status: 'new', x: 0, y: 0, rot: 0, tiles: attachBar('grass') }
   const spot = enumeratePlacements(territory, reward.tiles, limits)[0]
   const granted = grantRewardParcel({ market, territory, gold, limits, parcel: { ...reward, ...spot } })
   if (!granted.ok) throw new Error(granted.message)
