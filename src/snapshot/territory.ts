@@ -80,6 +80,12 @@ export function validateSnapshotTerritory(snapshot: TerritorySnapshot): Territor
  * when the buildings do not fit in it, the result is an estimate marked approximate.
  */
 export function readCityTerritory(content: CitySnapshotContent, legacyGrid: number | null): ReadTerritory {
+  if (content.schemaVersion === 3) {
+    return {
+      status: 'available', source: 'stored', approximate: false,
+      territory: { ...content.territory, parcels: [] },
+    }
+  }
   if (content.schemaVersion === 2) return readStoredTerritory(content.territory)
   const cells = content.buildings.flatMap((building) => building.cells)
   if (legacyGrid !== null && cells.every((cell) => cell.x >= 0 && cell.y >= 0 && cell.x < legacyGrid && cell.y < legacyGrid)) {

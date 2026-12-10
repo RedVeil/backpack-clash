@@ -1,5 +1,7 @@
 # Procedural territory UI · E02.6
 
+E02.8 shows complete ownership and terrain and uses the Land category for tile purchasing. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 ## Playable procedural loop (E02.6e)
 
 Run `npm run dev` and open `/?procedural-play=1`. This starts a **new** run under `proceduralCombatDevelopmentConfig()`: seeded starting territory and headquarters, shop and land market, without the development fixture buildings. Round, gold, wins and losses stay in the shared `RunState` owned by `ProceduralPlayScene` across build, `FightScene` and settlement return.

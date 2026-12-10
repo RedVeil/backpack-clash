@@ -1,12 +1,13 @@
 import { NEUTRAL_TERRAIN_VERSION } from '../battlefield/neutral'
-import { PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
+import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
 import type { SnapshotLibrary } from '../persistence/types'
 import {
   battleRecordFromFight, canonicalEqual, contentFingerprint, fingerprintBalance, readCityTerritory,
-  RULES_VERSION, type BattleRecord, type CitySnapshotContent,
+  FULL_MAP_SNAPSHOT_SCHEMA_VERSION, RULES_VERSION, SNAPSHOT_SCHEMA_VERSION, type BattleRecord, type CitySnapshotContent,
 } from '../snapshot'
 import { SnapshotReferenceError } from '../snapshot/errors'
-import { BATTLEFIELD_STREAM_VERSION, prepareBattle, type ProceduralBattle } from '../sim/battlePreparation'
+import { FULL_MAP_VERSION } from '../territory/fullMap'
+import { BATTLEFIELD_STREAM_VERSION, FULL_MAP_BATTLEFIELD_VERSION, prepareBattle, type ProceduralBattle } from '../sim/battlePreparation'
 import { proceduralCombatEnabled } from '../sim/battleMode'
 import { resolvePreparedSiege, resolveSiege } from '../sim/fight'
 import { asGameConfig, prepareRules, type SimRules } from '../sim/rules'
@@ -58,10 +59,11 @@ function verifyFightSummary(record: BattleRecord, fight: FightResult): void {
 }
 
 async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Promise<ReplayResult> {
-  const procedural = record.rulesVersion === PROCEDURAL_COMBAT_RULES
+  const fixed = record.rulesVersion === FULL_MAP_COMBAT_RULES
+  const procedural = fixed || record.rulesVersion === PROCEDURAL_COMBAT_RULES
   if (procedural) {
-    if (record.battlefield?.generator !== BATTLEFIELD_STREAM_VERSION ||
-        record.battlefield.neutralGenerator !== NEUTRAL_TERRAIN_VERSION) {
+    if (record.battlefield?.generator !== (fixed ? FULL_MAP_BATTLEFIELD_VERSION : BATTLEFIELD_STREAM_VERSION) ||
+        record.battlefield.neutralGenerator !== (fixed ? FULL_MAP_VERSION : NEUTRAL_TERRAIN_VERSION)) {
       return failure('unsupported-rules', 'The recorded battlefield generator is missing or unavailable.')
     }
   } else if (record.battlefield || (record.rulesVersion !== RULES_VERSION && record.rulesVersion !== 'prototype-0.2')) {
@@ -82,7 +84,8 @@ async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Prom
   const enemyContent = enemyEntry.content
   if ([playerContent, enemyContent].some(content =>
     content.rulesVersion !== record.rulesVersion || content.balanceFingerprint !== record.balanceFingerprint ||
-    (procedural && content.schemaVersion !== 2))) {
+    (procedural && content.schemaVersion !== (fixed ? FULL_MAP_SNAPSHOT_SCHEMA_VERSION : SNAPSHOT_SCHEMA_VERSION)) ||
+    (!procedural && content.schemaVersion === FULL_MAP_SNAPSHOT_SCHEMA_VERSION))) {
     return failure('invalid-snapshot', 'City snapshots do not match the recorded rules or configuration.')
   }
 
@@ -95,7 +98,9 @@ async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Prom
   } catch (error) {
     return failure('invalid-config', error instanceof Error ? error.message : 'The stored configuration is invalid.')
   }
-  if (procedural ? !proceduralCombatEnabled(rules) : rules.territory.mode !== 'legacy') {
+  if (procedural
+    ? !proceduralCombatEnabled(rules) || rules.territory.procedural?.battlefield.combatRules !== record.rulesVersion
+    : rules.territory.mode !== 'legacy') {
     return failure('unsupported-rules', 'The stored configuration does not support the recorded combat rules.')
   }
 

@@ -5,7 +5,7 @@ Status: planned; issue IDs are stable epic identifiers, not GitHub numbers. Each
 |---|---|---|
 | E00 | GDD, agent contract, baseline audit and validation | — |
 | E01 | Early snapshot capture, versioned data/config, shared build commands, side-symmetry/runtime harness | E00 |
-| E02 | Irregular territory, parcels, terrain, variable battlefield | E01 |
+| E02 | Terrain, persistent full-map territory, land unlocking and terrain-aware battle | E01 |
 | E03 | Gold settlement, local food capacity and priorities | E01,E02 |
 | E04 | Local/global synergies, direct auras | E03 |
 | E05 | Catalogue, upgrades, specializations, management | E02–E04 |
@@ -47,5 +47,9 @@ E02.5b, E02.5c and E02.5d own different directories and can proceed in parallel 
 | E02.6e | In review (PR #47): playable integration at `/?procedural-play=1`, lifecycle gates, edit guard, opponent fallback including preparation failures, headless integration tests. Interactive multi-round smoke still owner-verified. Owns `src/game/territory/play/`. | E02.6b–d, E02.5e.4 |
 
 E02.6 is implemented for development at the code level; E02.6e is not marked fully validated until owner interactive verification of procedural play completes. Remaining: persistent run saves, full AI rivals, touch gestures, and production UX polish.
+
+### E02.8 persistent full-map territory
+
+Implemented on the development procedural-play route after the E02.7 playtest correction. The route generates each player's full terrain once per run and switches the Land category to permanent individual tile unlocks. Battles combine the two complete maps and use the existing terrain-aware combat system. Snapshot schema 3 captures the full geography and ownership. E02.2–E02.6 parcel generation, offers, UI and variable terrain assembly are historical paths retained for fixtures and replay. The shipped legacy route remains available. Reward selection and durable in-progress run saves remain future work. [Architecture and verification](../architecture/FULL_MAP_TERRITORY.md)
 
 E00.2 audit additions (see [BASELINE](../architecture/BASELINE.md), [MIGRATION_PLAN](MIGRATION_PLAN.md)): E01.3 shared build commands are in [COMMANDS](../architecture/COMMANDS.md) (required before E02 placement changes and E09 AI); E01.4 mirrored-city symmetry regression test and runtime benchmark (required before E08–E10 metrics). E00.3a is the harness for that gate: [BENCHMARK](../architecture/BENCHMARK.md) records timings, and `src/sim/regression/reference.ts` locks battle results. E00.3d corrects the side bias those locks were holding; the contract and the outcome diffs are in [SYMMETRY](../architecture/SYMMETRY.md). E03 includes rival budget rework, since rivals depend on in-fight gold. Flow-field performance gates E02/E06 map growth. Before each subsequent epic, write concrete acceptance cases and resolve open design choices rather than asking an agent to implement the entire epic.

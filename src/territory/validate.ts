@@ -1,3 +1,4 @@
+import { fullMapIssue } from './fullMap'
 import {
   boundingRect,
   buildOccupancyIndex,
@@ -15,7 +16,6 @@ import {
 } from './geometry'
 import type { OccupancyIndex } from './geometry'
 import type {
-  Coord,
   Parcel,
   ParcelTile,
   Placement,
@@ -122,6 +122,14 @@ export function validateTerritory(territory: Territory, limits: TerritoryLimits)
   if (!limitIssue.ok) return limitIssue
   if (!territory || !Array.isArray(territory.parcels)) {
     return reject('invalid-parcel', 'A territory needs a parcels array.')
+  }
+  if (territory.map) {
+    const map = territory.map
+    const issue = fullMapIssue(map, territory.startingTileCount)
+    if (territory.parcels.length || issue) return reject('invalid-parcel', issue ?? 'A complete map cannot contain parcels.')
+    if (map.width > limits.maxWidth) return reject('max-width', 'The full map exceeds the width limit.')
+    if (map.height > limits.maxHeight) return reject('max-height', 'The full map exceeds the height limit.')
+    return { ok: true }
   }
   const ids = new Set<string>()
   const cap = MAX_TERRITORY_DIMENSION ** 2
@@ -237,6 +245,7 @@ export function repositionParcel(
 
 /** Marks every `new` parcel committed. Called when the city is committed. */
 export function commitParcels(territory: Territory): Territory {
+  if (territory.map) return territory
   return { ...territory, parcels: territory.parcels.map((p) => (p.status === 'new' ? { ...p, status: 'committed' } : p)) }
 }
 

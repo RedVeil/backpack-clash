@@ -277,9 +277,9 @@ describe('terrain interaction module', () => {
   it('inspects negative coordinates and unowned tiles without claiming ownership', () => {
     const h = terrainHost('expanded')
     h.ctx.activate('terrain-inspection')
-    const owned = ownedTiles(h.run.city.territory).find((t) => t.x < 0 && t.terrain === 'fertile')
-      ?? ownedTiles(h.run.city.territory).find((t) => t.x < 0)!
-    const unowned = { x: 2, y: -3 }
+    const owned = ownedTiles(h.run.city.territory).reduce((left, tile) => tile.x < left.x ? tile : left)
+    const unowned = { x: owned.x - 1, y: owned.y }
+    h.host.camera.zoomBy(0.65)
     const index = buildOccupancyIndex(h.run.city.territory)
     expect(inspectTile(h.run, owned, index).owned).toBe(true)
     expect(inspectTile(h.run, unowned, index)).toEqual({ owned: false, tile: unowned })

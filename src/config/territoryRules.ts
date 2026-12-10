@@ -21,6 +21,7 @@ export type ProceduralRules = {
   /** Ready for `generateParcel`. The id is a placeholder; the market names offers. */
   readonly parcel: ParcelParams
   readonly battlefield: ProceduralBattlefieldConfig
+  readonly fullMap?: import('../territory/generate/fullMap').FullMapConfig
   readonly pricing: PricingParams
   readonly market: MarketConfig
   readonly refresh: MarketRefreshPolicy
@@ -107,6 +108,7 @@ export function prepareTerritoryRules(config: GameConfig): TerritoryRules {
       },
       parcel: parcelRules(section.parcel, terrains),
       battlefield: section.battlefield ? structuredClone(section.battlefield) : PROVISIONAL_PROCEDURAL_BATTLEFIELD,
+      ...(section.fullMap ? { fullMap: structuredClone(section.fullMap) } : {}),
       pricing: structuredClone(section.pricing),
       market,
       refresh: section.market.refresh,

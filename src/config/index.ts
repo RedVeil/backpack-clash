@@ -16,7 +16,7 @@ export {
 export { loadCurrentConfig } from './current'
 export { upgradeToSchema2 } from './migrate'
 export { COMPACT_KEEP, compactBuildings, compactDevelopmentConfig, compactFootprint } from './compactCatalogue'
-export { proceduralCombatDevelopmentConfig, proceduralDevelopmentConfig, SMALL_START_KEEP, smallStartDevelopmentConfig } from './proceduralDev'
+export { proceduralCombatDevelopmentConfig, fullMapDevelopmentConfig, proceduralDevelopmentConfig, SMALL_START_KEEP, smallStartDevelopmentConfig } from './proceduralDev'
 export type { ProceduralDevOptions } from './proceduralDev'
 export {
   MARKET_PARCEL_PLACEHOLDER_ID,

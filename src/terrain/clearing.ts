@@ -1,4 +1,5 @@
-import { isCoordinate, rotateShape, translateShape } from '../territory'
+import { mapIndex, mapTileAt, replaceMapCode } from '../territory/fullMap'
+import { TERRAIN_KINDS, isCoordinate, rotateShape, translateShape } from '../territory'
 import type { Coord, OccupancyIndex, Parcel, Territory } from '../territory'
 import type { TerrainTable } from './types'
 
@@ -60,17 +61,25 @@ export function clearTerrain(
   if (!isCoordinate(x) || !isCoordinate(y))
     return { ok: false, code: 'invalid-coordinate', message: 'coordinate must be an integer within range' }
   const at = { x, y }
-  const found = locate(territory, x, y, index?.tileAt(x, y)?.parcelId)
-  if (!found) return { ok: false, code: 'not-owned', message: `tile ${x},${y} is not owned`, at }
+  const map = territory.map
+  const mapTile = map && mapTileAt(map, at)
+  const found = map ? null : locate(territory, x, y, index?.tileAt(x, y)?.parcelId)
+  if (!found && mapTile?.state !== 'owned') return { ok: false, code: 'not-owned', message: `tile ${x},${y} is not owned`, at }
 
-  const parcel = territory.parcels[found.parcelIdx]
-  const terrain = parcel.tiles[found.local].terrain
+  const parcel = found && territory.parcels[found.parcelIdx]
+  const terrain = parcel && found ? parcel.tiles[found.local].terrain : mapTile!.terrain
   const rule = table[terrain].clearing
   if (!rule.clearable)
     return { ok: false, code: 'not-clearable', message: `tile ${x},${y} is ${terrain}, which cannot be cleared`, at }
   if (!Number.isFinite(rule.cost) || rule.cost < 0)
     return { ok: false, code: 'invalid-table', message: `clearing cost for ${terrain} is invalid`, at }
 
+  if (map) {
+    const i = mapIndex(map.width + map.neutralWidth, map.height, at)!
+    const next = Object.freeze({ ...map, terrain: replaceMapCode(map.terrain, i, String(TERRAIN_KINDS.indexOf(rule.becomes))) })
+    return { ok: true, territory: { ...territory, map: next }, cost: rule.cost, parcelId: '', at }
+  }
+  if (!parcel || !found) throw new Error('Owned terrain has no parcel.')
   const tiles = parcel.tiles.map((t, i) => (i === found.local ? { ...t, terrain: rule.becomes } : t))
   const parcels = territory.parcels.map((p, i) => (i === found.parcelIdx ? { ...p, tiles } : p))
   return { ok: true, territory: { ...territory, parcels }, cost: rule.cost, parcelId: parcel.id, at }

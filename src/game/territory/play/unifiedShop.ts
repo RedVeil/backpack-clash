@@ -1,4 +1,5 @@
 import type { ShopKind } from '../../../balance'
+import { landPrice } from '../../../sim/tileLand'
 import { canAffordShopPrice } from '../../../sim/commands'
 import { requireBuilding } from '../../../sim/catalog'
 import type { RunState } from '../../../sim/types'
@@ -80,6 +81,7 @@ export function mountUnifiedShop(bridge: PlayUiBridge, signal: AbortSignal): Uni
 
   const renderExpanded = () => {
     expandedRow.replaceChildren()
+    expandedRow.hidden = false
     landToolbar.replaceChildren()
     landToolbar.hidden = true
     landHint.hidden = true
@@ -88,6 +90,27 @@ export function mountUnifiedShop(bridge: PlayUiBridge, signal: AbortSignal): Uni
       return
     }
     expanded.hidden = false
+    if (expandedCategory === 'land' && lastRun.city.territory.map) {
+      expandedRow.hidden = true
+      const { acquired, remaining, price, freeUnlocks } = landPrice(lastRun)
+      const active = bridge.land?.active() ?? false
+      const toggle = document.createElement('button')
+      toggle.type = 'button'
+      toggle.dataset.landTool = 'true'
+      toggle.textContent = active ? 'Cancel purchase' : 'Buy land'
+      toggle.setAttribute('aria-pressed', String(active))
+      toggle.addEventListener('click', () => bridge.land?.toggle(), { signal })
+      const details = document.createElement('span')
+      details.dataset.landPrice = 'true'
+      details.textContent = `${price} gold per tile · ${acquired} acquired · ${remaining} until price rises${freeUnlocks ? ` · ${freeUnlocks} free` : ''}`
+      landToolbar.hidden = false
+      landToolbar.append(toggle, details)
+      if (active) {
+        landHint.hidden = false
+        bridge.land?.bindHover(landHint)
+      }
+      return
+    }
     if (expandedCategory === 'land') {
       landHint.hidden = false
       landToolbar.hidden = false
@@ -204,7 +227,7 @@ export function mountUnifiedShop(bridge: PlayUiBridge, signal: AbortSignal): Uni
     renderExpanded()
     for (const [id, button] of categoryButtons) {
       button.setAttribute('aria-expanded', id === expandedCategory ? 'true' : 'false')
-      if (id === 'land' && selectedOffer) button.classList.add('territory-shop-category-active')
+      if (id === 'land' && (selectedOffer || bridge.land?.active())) button.classList.add('territory-shop-category-active')
       else button.classList.remove('territory-shop-category-active')
     }
   }

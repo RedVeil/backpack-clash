@@ -1,5 +1,7 @@
 # Territory foundation — E02.1
 
+The parcel model below describes historical procedural territory. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 Status: the pure territory model and validator live in `src/territory/`. E02.I integrated them: `City.territory`, `RunState.market`, the configuration `territory` section, the shared land commands, snapshot schema 2 and the Explorer use them. The shipped game still runs the legacy square. Procedural mode is available through headless tests and explicit development configurations only, and combat for it is disabled until E02.5. `CONFIG_SCHEMA_VERSION` is 2, `SNAPSHOT_SCHEMA_VERSION` is 2 and `RULES_VERSION` is `prototype-0.3`. Design rules are in the [GDD](../design/GDD.md); this file is the technical contract.
 
 Evidence tags: **[run]** executed in this slice, **[design]** a plan for later slices, not implemented.

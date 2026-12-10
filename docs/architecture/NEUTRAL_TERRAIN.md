@@ -1,5 +1,7 @@
 # Neutral battlefield terrain · E02.5b
 
+The seeded per-battle neutral generation below applies to historical parcel combat. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 The neutral generator runs headlessly after [battlefield assembly](BATTLEFIELD.md). It returns a derived battlefield and diagnostics. It assigns grass, forest, rock and water only. Opted-in combat records the resulting field provenance. [Activation](PROCEDURAL_COMBAT.md) Parent issue [#4](https://github.com/RedVeil/backpack-clash/issues/4).
 
 ## Interfaces

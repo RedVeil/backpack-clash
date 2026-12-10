@@ -90,6 +90,7 @@ export type RunState = {
   phase: GameplayPhase
   /** Land offers. Randomness is derived from `seed` and the refresh count; no stream state is stored. */
   market: LandMarket
+  freeLandUnlocks?: number
   /** Set by `commitCity`. Cleared when the next build phase opens. */
   commitment: BattleCommitment | null
 }

@@ -1,4 +1,5 @@
-import { PROCEDURAL_COMBAT_RULES, PROVISIONAL_PROCEDURAL_BATTLEFIELD } from './battlefieldRules'
+import { FULL_MAP_VERSION } from '../territory/fullMap'
+import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES, PROVISIONAL_PROCEDURAL_BATTLEFIELD } from './battlefieldRules'
 import { balance } from '../balance'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 import { compactBuildings, COMPACT_KEEP } from './compactCatalogue'
@@ -157,6 +158,40 @@ export function proceduralCombatDevelopmentConfig(): GameConfig {
     territory: {
       ...territory,
       battlefield: { ...PROVISIONAL_PROCEDURAL_BATTLEFIELD, combatRules: PROCEDURAL_COMBAT_RULES },
+    },
+  }
+}
+
+/** E02.8 development settings. The parcel configuration remains available for historical fixtures. */
+export function fullMapDevelopmentConfig(): GameConfig {
+  const config = proceduralCombatDevelopmentConfig()
+  const territory = config.territory
+  if (territory?.mode !== 'procedural' || !territory.battlefield) throw new Error('Full-map play needs procedural battle settings.')
+  return {
+    ...config,
+    territory: {
+      ...territory,
+      battlefield: { ...territory.battlefield, combatRules: FULL_MAP_COMBAT_RULES },
+      fullMap: {
+        version: FULL_MAP_VERSION,
+        width: 14, height: 14, neutralWidth: 4, maxAttempts: 128,
+        land: {
+          weights: territory.starting.terrain.weights,
+          weightJitter: territory.starting.terrain.weightJitter,
+          composition: territory.starting.terrain.composition,
+          groups: {
+            forest: { min: 3, max: 8 }, rock: { min: 2, max: 5 }, water: { min: 2, max: 5 },
+            fertile: { min: 3, max: 8 }, mineral: { min: 2, max: 5 },
+          },
+        },
+        neutral: {
+          weights: { grass: 75, forest: 15, rock: 5, water: 5 },
+          composition: { min: { grass: 0.7, forest: 0.1 }, max: { grass: 0.8, forest: 0.2, rock: 0.1, water: 0.1 } },
+          groups: { forest: { min: 3, max: 6 }, rock: { min: 2, max: 4 }, water: { min: 2, max: 5 } },
+        },
+        pricing: { basePrice: 4, priceIncreaseInterval: 5, priceIncreaseAmount: 2 },
+        freeUnlocksPerReward: 0,
+      },
     },
   }
 }

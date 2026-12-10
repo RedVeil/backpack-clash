@@ -7,8 +7,10 @@ import type { ConfigIssue } from './errors'
 
 export const PROCEDURAL_COMBAT_RULES = 'procedural-combat:v1' as const
 
+export const FULL_MAP_COMBAT_RULES = 'procedural-combat:full-map-v1' as const
+
 export type ProceduralBattlefieldConfig = Readonly<{
-  combatRules?: typeof PROCEDURAL_COMBAT_RULES
+  combatRules?: typeof PROCEDURAL_COMBAT_RULES | typeof FULL_MAP_COMBAT_RULES
   separation: Readonly<{ min: number; max: number }>
   minHeight: number
   maxWidth: number
@@ -28,7 +30,7 @@ export function validateBattlefieldSection(value: unknown, issues: ConfigIssue[]
   const path = 'territory.battlefield'
   const section = object(value, ['combatRules', 'separation', 'minHeight', 'maxWidth', 'maxHeight', 'neutral'], path, issues)
   if (!section) return
-  if (Object.hasOwn(section, 'combatRules') && section.combatRules !== PROCEDURAL_COMBAT_RULES) {
+  if (Object.hasOwn(section, 'combatRules') && section.combatRules !== PROCEDURAL_COMBAT_RULES && section.combatRules !== FULL_MAP_COMBAT_RULES) {
     issues.push({ code: 'type', path: `${path}.combatRules`, message: 'Unsupported procedural combat rules.' })
   }
   const width = integer(section.maxWidth, 2, BATTLEFIELD_LIMITS.maxWidth, `${path}.maxWidth`, issues)

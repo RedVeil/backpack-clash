@@ -1,3 +1,4 @@
+import { generateFullMap } from '../territory/generate/fullMap'
 import { HEADQUARTERS_KIND } from '../config/version'
 import { createMarket, refreshMarket } from '../market'
 import type { BuildingCheck, ParcelGenerator } from '../market/types'
@@ -83,7 +84,7 @@ export function refreshLandMarket(
   run: Pick<RunState, 'seed' | 'rules' | 'market'> & { city: Pick<City, 'territory'>; round: number },
 ): LandMarket {
   const procedural = run.rules.territory.procedural
-  if (!procedural) return run.market
+  if (!procedural || procedural.fullMap) return run.market
   const refreshed = refreshMarket(
     run.market.state,
     marketRoot(run.seed),
@@ -113,6 +114,7 @@ export function startingTerritory(seed: string, rules: SimRules): Territory {
   const procedural = rules.territory.procedural
   if (!procedural) throw new Error('A starting territory needs procedural territory rules.')
   try {
+    if (procedural.fullMap) return generateFullMap(startingStream(seed), procedural.fullMap, procedural.starting, seed).territory
     return generateStartingTerritory(startingStream(seed), procedural.starting)
   } catch (error) {
     if (error instanceof TerritoryGenerationError) throw new RunCreationError('starting-territory', error.message)

@@ -25,6 +25,8 @@ export type {
   CitySnapshotContent,
   CitySnapshotContentV1,
   CitySnapshotContentV2,
+  CitySnapshotContentV3,
+  FullMapSnapshot,
   ParcelSnapshot,
   SnapshotCell,
   SnapshotOccurrence,
@@ -33,6 +35,7 @@ export type {
   TerritoryRunSnapshot,
 } from './types'
 export {
+  FULL_MAP_SNAPSHOT_SCHEMA_VERSION,
   LEGACY_SNAPSHOT_SCHEMA_VERSION,
   LIBRARY_FORMAT_VERSION,
   RULES_VERSION,

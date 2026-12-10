@@ -6,7 +6,9 @@ import { formatSeed } from '../../../sim/rng'
 import { TerritoryCamera } from '../camera'
 import { createTerritoryHost, type TerritoryModule } from '../interaction'
 import buildingsModule from '../buildings/module'
-import marketModule from '../market/module'
+import landModule from '../land/module'
+import { worldToScreen, tileCenter } from '../coordinates'
+import { isPurchaseFrontier, mapTiles } from '../../../territory/fullMap'
 import terrainModule from '../terrain/module'
 import { canExecuteBuildEdits } from './lifecycle'
 import type { PlayUiBridge } from './playUi'
@@ -50,17 +52,17 @@ function proceduralHarness(seed = formatSeed(42)) {
     camera,
     tileSize: 16,
     canEdit: () => canExecuteBuildEdits(state.run, false),
-    renderRun(next) { state.run = next },
+    renderRun(next) { state.run = next; unified.sync(next, true) },
     renderCamera: vi.fn(),
     renderOverlays: vi.fn(),
     showStatus: vi.fn(),
-    modeChanged: vi.fn(),
+    modeChanged: () => unified.sync(state.run, true),
     mountHud: hud.mount.bind(hud),
     unmountHud: hud.unmount.bind(hud),
     playUi: bridge,
   }, [
     buildingsModule,
-    marketModule,
+    landModule,
     terrainModule,
   ] as TerritoryModule[])
   unified.sync(state.run, true)
@@ -99,10 +101,23 @@ describe('procedural play UI shell', () => {
     expect(eco.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('renders land offers in the expanded Land row', () => {
-    const { unified } = proceduralHarness()
-    unified!.dock.querySelector<HTMLButtonElement>('[data-category="land"]')!.click()
-    expect(unified!.dock.querySelectorAll('.territory-shop-land-offer').length).toBeGreaterThan(0)
+  it('shows a live quote and purchases one highlighted tile without refitting the camera', () => {
+    const { unified, host, state } = proceduralHarness()
+    unified.dock.querySelector<HTMLButtonElement>('[data-category="land"]')!.click()
+    expect(unified.dock.querySelector('[data-land-price]')?.textContent).toContain('4 gold per tile · 0 acquired · 5')
+    unified.dock.querySelector<HTMLButtonElement>('[data-land-tool]')!.click()
+    expect(host.mode).toBe('land-purchase')
+    host.camera.fit(true)
+    const camera = host.camera.view
+    const map = state.run.city.territory.map!
+    const tile = mapTiles(map).find(tile => isPurchaseFrontier(map, tile))!
+    const point = worldToScreen(tileCenter(tile, 16), camera)
+    host.move(point)
+    expect(unified.dock.querySelector('.territory-shop-land-hint')?.textContent).toContain(tile.terrain)
+    host.click(point, host.inputVersion)
+    expect(state.run.city.territory.map?.acquired).toBe(1)
+    expect(unified.dock.querySelector('[data-land-price]')?.textContent).toContain('1 acquired · 4')
+    expect(host.camera.view).toEqual(camera)
   })
 
   it('does not tint the map with construction overlays until the player enables them', () => {
@@ -120,13 +135,13 @@ describe('procedural play UI shell', () => {
     expect(host.mode).toBe('inspect')
   })
 
-  it('cancels parcel placement when arming a building from the shop', () => {
+  it('cancels land purchasing when arming a building from the shop', () => {
     const h = proceduralHarness(formatSeed(11))
     const offerBtn = h.unified!.dock.querySelector<HTMLButtonElement>('[data-category="land"]')!
     offerBtn.click()
-    const firstOffer = h.unified!.dock.querySelector<HTMLButtonElement>('.territory-shop-land-offer')!
+    const firstOffer = h.unified!.dock.querySelector<HTMLButtonElement>('[data-land-tool]')!
     firstOffer.click()
-    expect(h.host.mode).toBe('parcel-placement')
+    expect(h.host.mode).toBe('land-purchase')
     h.unified!.dock.querySelector<HTMLButtonElement>('[data-category="eco"]')!.click()
     const building = h.unified!.dock.querySelector<HTMLButtonElement>('[data-kind]')!
     building.click()

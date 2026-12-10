@@ -43,6 +43,8 @@ export type Parcel = {
 }
 
 export type Territory = {
+  /** Present only for full-map rules, with no parcels. */
+  map?: import('./fullMap').FullMap
   /** Tiles owned before any purchase or reward. Fixed for the run. */
   startingTileCount: number
   parcels: readonly Parcel[]

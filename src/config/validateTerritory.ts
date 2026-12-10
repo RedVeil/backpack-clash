@@ -1,3 +1,5 @@
+import { fullMapConfigIssue, type FullMapConfig } from '../territory/generate/fullMap'
+import { FULL_MAP_COMBAT_RULES, type ProceduralBattlefieldConfig } from './battlefieldRules'
 import { validatePricing, validateMarketConfig } from '../market/pricing'
 import { MAX_GENERATION_ATTEMPTS, MAX_OFFER_COUNT } from '../market/types'
 import type { MarketConfig, PricingParams } from '../market/types'
@@ -14,7 +16,7 @@ import type { ConfigIssue } from './errors'
 import { buildableTerrains, MARKET_PARCEL_PLACEHOLDER_ID, STARTING_PARCEL_ID } from './territoryRules'
 import { HEADQUARTERS_KIND } from './version'
 
-const SECTION_KEYS = ['battlefield', 'constructionRules', 'limits', 'market', 'mode', 'parcel', 'pricing', 'starting', 'terrain'] as const
+const SECTION_KEYS = ['battlefield', 'constructionRules', 'fullMap', 'limits', 'market', 'mode', 'parcel', 'pricing', 'starting', 'terrain'] as const
 const MARKET_KEYS = ['maxGenerationAttempts', 'offerCount', 'refresh', 'reroll'] as const
 const REFRESH_POLICIES = ['each-build-phase', 'manual'] as const
 const STARTING_KEYS = ['acceptance', 'buildable', 'maxAttempts', 'shape', 'terrain', 'tileCount', 'tileRange'] as const
@@ -71,6 +73,26 @@ export function validateTerritorySection(
   readParcel(value, table, issues)
   readConstructionRules(value, buildings, issues)
   if (has(value, 'battlefield')) validateBattlefieldSection(value.battlefield, issues)
+  const field = value.battlefield as ProceduralBattlefieldConfig | undefined
+  const fullMap = value.fullMap as FullMapConfig | undefined
+  if (has(value, 'fullMap') && issues.length === 0 && limits && table && keep?.w && keep.h) {
+    const start = value.starting as Omit<StartingTerritoryParams, 'limits' | 'buildable'> & {
+      buildable: Omit<StartingTerritoryParams['buildable'], 'terrains'>
+    }
+    const reason = fullMapConfigIssue(fullMap, {
+      ...start, limits, buildable: { ...start.buildable, terrains: buildableTerrains(table) },
+      headquartersGrass: { width: keep.w, height: keep.h },
+    })
+    if (reason) issues.push({ code: 'range', path: 'territory.fullMap', message: reason })
+    else if (!fullMap || !field || field.combatRules !== FULL_MAP_COMBAT_RULES ||
+        fullMap.width > limits.maxWidth || fullMap.height > limits.maxHeight ||
+        2 * (fullMap.width + fullMap.neutralWidth) > field.maxWidth ||
+        fullMap.height > field.maxHeight || fullMap.height < field.neutral.minRoutes) {
+      issues.push({ code: 'contradiction', path: 'territory.fullMap', message: 'Full-map dimensions and combat rules must fit the battlefield and territory limits.' })
+    }
+  } else if (!has(value, 'fullMap') && field?.combatRules === FULL_MAP_COMBAT_RULES) {
+    issues.push({ code: 'required', path: 'territory.fullMap', message: 'Full-map combat requires complete-map settings.' })
+  }
 }
 
 function readLimits(section: Record<string, unknown>, issues: ConfigIssue[]): TerritoryLimits | null {

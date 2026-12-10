@@ -1,5 +1,7 @@
 # Configuration schema — E01.2a
 
+E02.8 adds a versioned full-map section to procedural configuration. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 Status: schema, validation, and document utilities. E01.2b threads a validated document through the simulation and records a seed. The architecture and the remaining global reads are in [INJECTION](INJECTION.md). No balance number was changed. Evidence tags: **[read]** code inspection. The shipped table passes `validateConfig` **[run]**.
 
 Balance Lab UI is E10.

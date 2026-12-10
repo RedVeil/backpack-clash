@@ -1,3 +1,4 @@
+import { mapTiles } from './fullMap'
 import { MAX_COORDINATE } from './types'
 import type { Coord, OwnedTile, Parcel, ParcelTile, Rect, Rotation, Territory } from './types'
 
@@ -58,6 +59,9 @@ export function parcelTiles(parcel: Pick<Parcel, 'tiles' | 'x' | 'y' | 'rot'>): 
 
 /** Every owned tile, row-major. Parcels that overlap would list a coordinate twice. */
 export function ownedTiles(territory: Territory): OwnedTile[] {
+  if (territory.map) return mapTiles(territory.map)
+    .filter(tile => tile.state === 'owned')
+    .map(({ x, y, terrain }) => ({ x, y, terrain, parcelId: '' }))
   const out: OwnedTile[] = []
   for (const parcel of territory.parcels) {
     for (const t of parcelTiles(parcel)) out.push({ x: t.x, y: t.y, terrain: t.terrain, parcelId: parcel.id })
@@ -70,6 +74,7 @@ export function territoryBounds(territory: Territory): Rect | null {
 }
 
 export function tileCount(territory: Territory): number {
+  if (territory.map) return territory.startingTileCount + territory.map.acquired
   let n = 0
   for (const p of territory.parcels) n += p.tiles.length
   return n

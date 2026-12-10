@@ -205,7 +205,7 @@ describe('attaching parcels', () => {
     ['south', 5, 8, 0],
     ['west', 4, 5, 1],
     ['east', 8, 5, 1],
-  ])('expands to the %s with a broad attachment', (_dir, x, y, rot) => {
+  ] as const)('expands to the %s with a broad attachment', (_dir, x, y, rot) => {
     const r = attachParcel(base, { ...strip, x, y, rot }, LIMITS)
     expect(r.ok).toBe(true)
     if (r.ok) {

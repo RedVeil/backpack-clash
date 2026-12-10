@@ -1,3 +1,4 @@
+import { growCluster } from '../../territory/generate/cluster'
 import { reflectCell, type Battlefield, type NeutralTerrain, type NeutralTerrainAssignment } from '..'
 import type { Rng } from '../../sim/rng'
 import type { TerrainTable } from '../../terrain'
@@ -128,15 +129,7 @@ function paint(
       }
 
       claim(start)
-      for (let placed = 1; placed < target && quota[kind] > 0 && frontier.length;) {
-        const pick = randomInt(rng, frontier.length)
-        const id = frontier[pick]
-        frontier[pick] = frontier[frontier.length - 1]
-        frontier.pop()
-        if (kinds[id] >= 0) continue
-        claim(id)
-        placed++
-      }
+      growCluster(rng, Math.min(target, quota[kind] + 1), frontier, id => kinds[id] < 0, claim)
     }
   }
   return kinds

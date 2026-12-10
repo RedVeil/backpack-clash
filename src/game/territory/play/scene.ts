@@ -11,6 +11,7 @@ import { TILE } from '../../draw'
 import type { FightSceneData } from '../../fightScene'
 import { gameRecorder, openGameLibrary } from '../../snapshotLibrary'
 import { TerritoryCamera, type CameraOptions } from '../camera'
+import landModule from '../land/module'
 import { territoryDevModules } from '../devModules'
 import { bindTerritoryInput } from '../input'
 import { createTerritoryHost, type TerritoryModule } from '../interaction'
@@ -38,7 +39,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
 
   constructor(private readonly cameraOptions?: CameraOptions) {
     super('procedural-play')
-    this.modules = territoryDevModules(null)
+    this.modules = [...territoryDevModules(null).filter(module => module.id !== 'market'), landModule]
   }
 
   init(data: { run?: RunState; fresh?: boolean }) {
@@ -177,7 +178,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
       }, this.modules)
       resize()
       this.host.camera.fit()
-      hud.fit.addEventListener('click', () => this.host?.camera.fit(), { signal })
+      hud.fit.addEventListener('click', () => this.host?.camera.fit(true), { signal })
       hud.pan.addEventListener('click', () => this.host?.togglePanMode(), { signal })
       detachInput = bindTerritoryInput(this.game.canvas, hud.root, this.host, () => ({
         w: this.scale.gameSize.width,

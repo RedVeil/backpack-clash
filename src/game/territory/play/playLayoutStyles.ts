@@ -47,11 +47,23 @@ const CSS = `
 .territory-play-terrain-sidebar .terrain-panel {
   max-width: none;
 }
+.territory-play-actions a {
+  color: #e0be75;
+}
+.territory-play .territory-status:empty {
+  display: block;
+  min-height: 1em;
+}
 .territory-shop-land-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 0.65rem;
+  align-items: center;
   padding: 0 4px 4px;
+}
+.territory-buildings-shop-expanded-row[hidden],
+.territory-shop-land-toolbar[hidden] {
+  display: none;
 }
 .territory-shop-land-hint {
   margin: 0 4px 4px;
