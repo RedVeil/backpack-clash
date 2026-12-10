@@ -19,6 +19,7 @@ type FakeEl = {
   setAttribute(name: string, value: string): void
   getAttribute(name: string): string | null
   querySelectorAll(selector: string): FakeEl[]
+  dispatchEvent(type: string): void
 }
 
 function fakeElement(tag: string): FakeEl {
@@ -66,10 +67,14 @@ function fakeElement(tag: string): FakeEl {
       const all: FakeEl[] = []
       const walk = (node: FakeEl) => {
         if (selector === 'button[data-mode]' && node.tagName === 'BUTTON' && node.dataset.mode) all.push(node)
+        if (selector === 'input[data-toggle]' && node.tagName === 'INPUT' && node.dataset.toggle) all.push(node)
         for (const child of node.children) walk(child)
       }
       walk(this)
       return all
+    },
+    dispatchEvent(type: string) {
+      for (const entry of this.listeners.get(type) ?? []) entry.fn(new Event(type))
     },
   } as FakeEl
   return el
@@ -114,6 +119,8 @@ function terrainHost(fixture: 'small' | 'expanded' = 'expanded', prepare?: (run:
   const modeChanged = vi.fn()
   let drawn: TerritoryOverlay[][] = []
   let ctx!: InteractionContext<'terrain'>
+  const panelEl = fakeElement('div')
+  const toolsEl = fakeElement('div')
   const host = createTerritoryHost({
     run,
     camera,
@@ -123,7 +130,7 @@ function terrainHost(fixture: 'small' | 'expanded' = 'expanded', prepare?: (run:
     modeChanged,
     showStatus: status,
     renderOverlays(layers) { drawn = [...layers].map((layer) => [...layer]).filter((l) => l.length) },
-    mountHud: () => document.createElement('div'),
+    mountHud: (_owner, slot) => (slot === 'tools' ? toolsEl : panelEl) as unknown as HTMLElement,
     unmountHud: vi.fn(),
   }, [{
     ...terrainModule,
@@ -133,11 +140,57 @@ function terrainHost(fixture: 'small' | 'expanded' = 'expanded', prepare?: (run:
     },
   } satisfies TerritoryModule])
   return {
-    host, get run() { return currentRun }, ctx, status, renderRun, modeChanged,
+    host, get run() { return currentRun }, ctx, status, renderRun, modeChanged, panelEl, toolsEl,
     get drawn() { return drawn },
     tileScreen(tile: { x: number; y: number }) {
       return worldToScreen(tileCenter(tile, 16), camera.view)
     },
+  }
+}
+
+function marketTerrainHost(fixture: 'small' | 'expanded' = 'small') {
+  const run = createTerritoryFixture(fixture)
+  const camera = new TerritoryCamera({ x: 0, y: 55, w: 800, h: 500 })
+  let currentRun = run
+  const terrainPreview = vi.fn()
+  let terrainCtx!: InteractionContext<'terrain'>
+  let marketCtx!: InteractionContext<'market'>
+  let drawn: TerritoryOverlay[][] = []
+  const host = createTerritoryHost({
+    run,
+    camera,
+    tileSize: 16,
+    renderRun: (next) => { currentRun = next },
+    renderCamera: vi.fn(),
+    modeChanged: vi.fn(),
+    showStatus: vi.fn(),
+    renderOverlays(layers) { drawn = [...layers].map((layer) => [...layer]).filter((l) => l.length) },
+    mountHud: () => document.createElement('div'),
+    unmountHud: vi.fn(),
+  }, [
+    {
+      ...terrainModule,
+      mount(context: InteractionContext<'terrain'>) {
+        terrainCtx = context
+        const hooks = terrainModule.mount(context)
+        const base = context.preview.replace.bind(context.preview)
+        context.preview.replace = (overlays) => {
+          terrainPreview(overlays)
+          base(overlays)
+        }
+        return hooks
+      },
+    },
+    {
+      id: 'market',
+      mount(context: InteractionContext<'market'>) {
+        marketCtx = context
+        return {}
+      },
+    } satisfies TerritoryModule,
+  ])
+  return {
+    host, terrainCtx, marketCtx, terrainPreview, get run() { return currentRun }, drawn,
   }
 }
 
@@ -155,6 +208,17 @@ describe('terrain logic', () => {
     expect(suitabilityForKind(PROVISIONAL_TERRAIN_TABLE, 'fertile')).toBe('fertile-bonus')
   })
 
+  it('inspects each terrain kind on the expanded fixture', () => {
+    const run = createTerritoryFixture('expanded')
+    const index = buildOccupancyIndex(run.city.territory)
+    for (const kind of TERRAIN_KINDS) {
+      const tile = ownedTiles(run.city.territory).find((t) => t.terrain === kind)
+      expect(tile, kind).toBeTruthy()
+      const info = inspectTile(run, tile!, index)
+      expect(info.owned && info.terrain === kind).toBe(true)
+    }
+  })
+
   it('classifies suitability overlays for owned tiles', () => {
     const run = createTerritoryFixture('expanded')
     const overlays = buildTerrainOverlays(run.city.territory, run.rules.territory.terrain, {
@@ -167,8 +231,48 @@ describe('terrain logic', () => {
 })
 
 describe('terrain interaction module', () => {
+  it('preserves shared inspect mode until the player activates terrain tools', () => {
+    const h = terrainHost('small')
+    expect(h.host.mode).toBe('inspect')
+    expect(h.ctx.mode).toBe('inspect')
+    expect(h.drawn).toEqual([])
+    h.ctx.activate('terrain-inspection')
+    expect(h.host.mode).toBe('terrain-inspection')
+    h.host.dispose()
+  })
+
+  it('does not publish terrain overlays while another module owns interaction', () => {
+    const h = marketTerrainHost('small')
+    h.marketCtx.activate('parcel-placement')
+    h.terrainPreview.mockClear()
+    const offer = h.run.market.state.offers[0]!
+    const price = priceForTerritory(offer.tiles, h.run.city.territory, h.run.rules.territory.procedural!.pricing)
+    if (!price.ok) throw new Error(price.message)
+    const result = h.marketCtx.execute({
+      type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, x: -4, y: 1, rot: 0,
+    })
+    expect(result.ok).toBe(true)
+    expect(h.terrainPreview).not.toHaveBeenCalled()
+    h.terrainCtx.activate('terrain-inspection')
+    expect(h.terrainPreview).toHaveBeenCalled()
+    h.host.dispose()
+  })
+
+  it('keeps overlay toggle preferences and publishes only after terrain mode is active', () => {
+    const h = terrainHost('expanded')
+    const movement = h.toolsEl.querySelectorAll('input[data-toggle]')
+      .find((node) => node.dataset.toggle === 'movement')!
+    movement.checked = true
+    movement.dispatchEvent('change')
+    expect(h.drawn).toEqual([])
+    h.ctx.activate('terrain-inspection')
+    expect(h.drawn.length).toBeGreaterThan(0)
+    h.host.dispose()
+  })
+
   it('inspects negative coordinates and unowned tiles without claiming ownership', () => {
     const h = terrainHost('expanded')
+    h.ctx.activate('terrain-inspection')
     const owned = ownedTiles(h.run.city.territory).find((t) => t.x < 0 && t.terrain === 'fertile')
       ?? ownedTiles(h.run.city.territory).find((t) => t.x < 0)!
     const unowned = { x: 2, y: -3 }
@@ -188,6 +292,7 @@ describe('terrain interaction module', () => {
 
   it('notes occupied tiles without selecting buildings', () => {
     const h = terrainHost('small')
+    h.ctx.activate('terrain-inspection')
     const hq = h.run.city.buildings[0]!
     const cell = hq.cells[0]!
     const info = inspectTile(h.run, cell)
@@ -260,17 +365,39 @@ describe('terrain interaction module', () => {
   })
 
   it('updates after parcel expansion and run changes from other edits', () => {
-    const h = terrainHost('small')
+    const h = marketTerrainHost('small')
+    h.terrainPreview.mockClear()
     const offer = h.run.market.state.offers[0]!
     const price = priceForTerritory(offer.tiles, h.run.city.territory, h.run.rules.territory.procedural!.pricing)
     if (!price.ok) throw new Error(price.message)
     const purchase = { type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, x: -4, y: 1, rot: 0 } as const
-    const result = h.ctx.execute(purchase)
+    h.marketCtx.activate('parcel-placement')
+    const result = h.marketCtx.execute(purchase)
     expect(result.ok).toBe(true)
     const added = ownedTiles(h.run.city.territory).find((t) => t.x === -4 && t.y === 1)
     expect(added).toBeTruthy()
     const issue = terrainIssueForTile(buildOccupancyIndex(h.run.city.territory), { x: -4, y: 1 }, h.run.rules.territory.terrain)
     expect(issue).toBeNull()
+    expect(h.terrainPreview).not.toHaveBeenCalled()
+    h.terrainCtx.activate('terrain-inspection')
+    expect(h.terrainPreview).toHaveBeenCalled()
+    h.host.dispose()
+  })
+
+  it('prefers hover inspection over a prior tile selection until the pointer leaves', () => {
+    const h = terrainHost('expanded')
+    h.ctx.activate('terrain-inspection')
+    const tiles = ownedTiles(h.run.city.territory)
+    const first = tiles[0]!
+    const second = tiles.find((t) => t.x !== first.x || t.y !== first.y)!
+    h.host.move(h.tileScreen(first))
+    h.host.click(h.tileScreen(first), h.host.inputVersion)
+    expect(h.ctx.selection).toEqual({ type: 'tile', tile: { x: first.x, y: first.y } })
+    h.host.move(h.tileScreen(second))
+    const hovered = inspectTile(h.run, second)
+    expect(hovered.owned && hovered.terrain).toBe(second.terrain)
+    h.host.move(null)
+    expect(h.ctx.selection).toEqual({ type: 'tile', tile: { x: first.x, y: first.y } })
     h.host.dispose()
   })
 
@@ -281,15 +408,25 @@ describe('terrain interaction module', () => {
     const screen = h.tileScreen(forest)
     h.host.move(screen)
     const press = h.host.inputVersion
+    const clearingHover = () => h.drawn.flat().filter((o) => o.type === 'tiles' && o.alpha === 0.4
+      && o.cells.some((c) => c.x === forest.x && c.y === forest.y))
+    expect(clearingHover().length).toBeGreaterThan(0)
     h.host.beginPan()
+    expect(clearingHover()).toEqual([])
     h.host.click(screen, h.host.inputVersion)
     expect(ownedTiles(h.run.city.territory).find((t) => t.x === forest.x && t.y === forest.y)!.terrain).toBe('forest')
     h.host.endPan(screen)
+    expect(clearingHover().length).toBeGreaterThan(0)
     h.host.click(screen, press)
     expect(ownedTiles(h.run.city.territory).find((t) => t.x === forest.x && t.y === forest.y)!.terrain).toBe('forest')
 
+    h.ctx.activate('terrain-inspection')
+    h.host.move(h.tileScreen(forest))
+    h.host.click(h.tileScreen(forest), h.host.inputVersion)
+    expect(h.ctx.selection).not.toBeNull()
     h.host.key(esc)
     expect(h.host.mode).toBe('inspect')
+    expect(h.ctx.selection).toBeNull()
     h.ctx.preview.replace([{ type: 'tiles', cells: [{ x: 0, y: 0 }] }])
     h.host.dispose()
     expect(h.drawn).toEqual([])
