@@ -8,8 +8,11 @@ import { createRun } from '../sim/run'
 import { executeCommand } from '../sim/commands'
 import { computePreparedKeepFlowFields, resolveSiege } from '../sim/fight'
 import { fixtureCity, placeFixture, terrainConfig } from '../sim/bench/terrainScenarios'
+import type { SnapshotLibrary } from '../persistence/types'
+import { prepareRules } from '../sim/rules'
+import type { RunState } from '../sim/types'
 import { RULES_VERSION, type BattleRecord } from '../snapshot'
-import { createCommitController, type CommitInput } from './commit'
+import { createCommitController, type CommitInput, type CommitResult } from './commit'
 import { BattleRecorder } from './recorder'
 import { replayBattle } from './replay'
 import { recordBattlefield } from './battlefield'
@@ -22,15 +25,37 @@ function harness(inputConfig = proceduralCombatDevelopmentConfig()) {
   const run = built.run
   const database = createMemoryDatabase()
   const library = openMemoryLibrary(database)
-  let id = 0
   const now = '2026-12-10T00:00:00.000Z'
-  const recorder = new BattleRecorder(library, {
-    now: () => now,
-    newId: () => `id-${++id}`,
-  }, { appVersion: 'test', rulesVersion: RULES_VERSION, balanceConfig: run.rules.config })
+  const recorder = recorderFor(library, run, now)
   const controller = createCommitController()
   const input: CommitInput = { run, runId: run.runKey, origin: { type: 'human' }, proceduralProfile: 'military' }
   return { run, library, database, recorder, controller, input, now }
+}
+
+function recorderFor(library: SnapshotLibrary, run: RunState, now = '2026-12-11T00:00:00.000Z') {
+  return new BattleRecorder(library, {
+    now: () => now,
+    newId: () => { throw new Error('Procedural recordings use commitment-derived IDs.') },
+  }, { appVersion: 'test', rulesVersion: RULES_VERSION, balanceConfig: run.rules.config })
+}
+
+function expectCompleted(result: CommitResult, status: 'recorded' | 'recovered') {
+  if (result.status !== status) throw new Error(`Expected ${status}, got ${result.status} ${'error' in result ? String(result.error) : ''}`)
+  if (!result.prepared) throw new Error('Expected a prepared field.')
+  return result
+}
+
+function settleOnce(result: ReturnType<typeof expectCompleted>) {
+  expect(result.run.commitment?.procedural).toMatchObject({ prepared: result.prepared, fight: result.fight })
+  expect(result.prepared?.rules).toBe(result.run.rules)
+  const start = executeCommand(result.run, { type: 'beginBattle', recordId: result.attempt.battleId })
+  if (!start.ok) throw new Error(start.message)
+  const apply = { type: 'applyBattleResult', fight: result.fight, battleId: start.run.commitment!.id } as const
+  const settled = executeCommand(start.run, apply)
+  if (!settled.ok) throw new Error(settled.message)
+  expect(settled.run.city.gold).toBe(result.fight.playerEndGold + settled.run.rules.stipend + result.fight.loot)
+  expect(executeCommand(settled.run, apply)).toMatchObject({ ok: false, code: 'already-settled', run: settled.run })
+  return settled.run
 }
 
 it('prepares once, saves both cities before combat, and safely retries a failed battle write', async () => {
@@ -107,24 +132,148 @@ it('prepares once, saves both cities before combat, and safely retries a failed 
   await expect(replayBattle(library, record.battleId)).resolves.toMatchObject({ ok: false, code: 'missing-config' })
 })
 
-it('uses durable recording IDs for independent controllers sharing a commitment', async () => {
-  const { controller, input, recorder, library } = harness()
-  const otherRecorder = new BattleRecorder(library, {
-    now: () => '2026-12-11T00:00:00.000Z', newId: () => 'unused',
-  }, { appVersion: 'test', rulesVersion: RULES_VERSION, balanceConfig: input.run.rules.config })
+it('recovers when the durable write succeeds but its acknowledgement fails', async () => {
+  const { input, recorder, controller, library, database } = harness()
+  const write = library.commitBattle.bind(library)
+  const commit = vi.spyOn(library, 'commitBattle').mockImplementationOnce(async record => {
+    await write(record)
+    throw new Error('Write acknowledgement was lost')
+  })
+  const result = expectCompleted(await controller.commit(async () => recorder, input), 'recovered')
+  expect(result.fight.frames.length).toBeGreaterThan(0)
+  settleOnce(result)
+  expect(commit).toHaveBeenCalledTimes(1)
+  expect(database.writes.filter(row => row.store === 'battles')).toHaveLength(1)
+})
+
+it('rechecks a lost acknowledgement on retry if the first readback also fails', async () => {
+  const { input, recorder, controller, library } = harness()
+  const write = library.commitBattle.bind(library)
+  const commit = vi.spyOn(library, 'commitBattle').mockImplementationOnce(async record => {
+    await write(record)
+    vi.spyOn(library, 'getBattle').mockRejectedValueOnce(new Error('Readback temporarily unavailable'))
+    throw new Error('Write acknowledgement was lost')
+  })
+  const first = await controller.commit(async () => recorder, input)
+  if (first.status !== 'failed' || !first.attempt?.fight) throw new Error('Expected an ambiguous write failure')
+  const retried = expectCompleted(await controller.commit(async () => recorder, {
+    ...input, run: first.run,
+    selectOpponent: () => { throw new Error('A retry must keep its opponent') },
+  }), 'recovered')
+  expect(retried.attempt.battleId).toBe(first.attempt.battleId)
+  expect(retried.prepared).toBe(first.attempt.prepared)
+  expect(retried.fight).toBe(first.attempt.fight)
+  expect(commit).toHaveBeenCalledTimes(1)
+  settleOnce(retried)
+})
+
+it('reconstructs a completed recording for a recreated controller and a known durable ID', async () => {
+  const { controller, input, recorder, library, database } = harness()
+  const original = expectCompleted(await controller.commit(async () => recorder, { ...input, replay: false }), 'recorded')
+  const recreated = openMemoryLibrary(database)
+  const reopenRecorder = recorderFor(recreated, input.run)
+  const writes = database.writes.length
+  const fromBuild = expectCompleted(await createCommitController().commit(async () => reopenRecorder, input), 'recovered')
+  expect(fromBuild.fight.frames.length).toBeGreaterThan(0)
+  expect({ ...fromBuild.fight, frames: [] }).toEqual(original.fight)
+  expect(fromBuild.prepared && recordBattlefield(fromBuild.prepared)).toEqual(original.prepared && recordBattlefield(original.prepared))
+  expect(fromBuild.attempt.playerOccurrence).toEqual(original.attempt.playerOccurrence)
+  expect(fromBuild.attempt.enemyOccurrence).toEqual(original.attempt.enemyOccurrence)
+
+  const known = {
+    ...original.run,
+    commitment: { ...original.run.commitment!, procedural: undefined },
+  }
+  const fromId = expectCompleted(await createCommitController().commit(async () => reopenRecorder, {
+    ...input, run: known, replay: false,
+  }), 'recovered')
+  expect(fromId.fight).toEqual(original.fight)
+  expect(database.writes).toHaveLength(writes)
+  expect(await library.queryBattles()).toHaveLength(1)
+  const settled = settleOnce(fromId)
+  await expect(createCommitController().commit(async () => reopenRecorder, { ...input, run: settled }))
+    .resolves.toMatchObject({ status: 'refused' })
+})
+
+it('distinguishes an atomic insert from recovery when two controllers miss the same record', async () => {
+  const { controller, input, recorder, library, database } = harness()
+  const other = openMemoryLibrary(database)
+  const otherRecorder = recorderFor(other, input.run)
+  let readers = 0
+  let release: () => void = () => {}
+  const bothRead = new Promise<void>(resolve => { release = resolve })
+  for (const connection of [library, other]) {
+    const get = connection.getBattle.bind(connection)
+    vi.spyOn(connection, 'getBattle').mockImplementationOnce(async id => {
+      const found = await get(id)
+      expect(found).toBeNull()
+      if (++readers === 2) release()
+      await bothRead
+      return found
+    })
+  }
   const actions = await Promise.all([
     controller.commit(async () => recorder, { ...input, replay: false }),
     createCommitController().commit(async () => otherRecorder, { ...input, replay: false }),
   ])
-  expect(actions.some(action => action.status === 'recorded')).toBe(true)
-  const failed = actions.filter(action => action.status === 'failed')
-  expect(failed.map(action => String(action.error))).toEqual([])
-  expect(actions.every(action => action.status === 'recorded' || action.status === 'duplicate')).toBe(true)
+  expect(actions.map(action => action.status).sort()).toEqual(['recorded', 'recovered'])
+  const saved = expectCompleted(actions.find(action => action.status === 'recorded')!, 'recorded')
+  const recovered = expectCompleted(actions.find(action => action.status === 'recovered')!, 'recovered')
+  expect(recovered.attempt.battleId).toBe(saved.attempt.battleId)
+  expect(recovered.fight).toEqual(saved.fight)
+  expect(recovered.attempt.playerOccurrence).toEqual(saved.attempt.playerOccurrence)
   expect(await library.query()).toHaveLength(2)
-  expect(await library.queryBattles()).toHaveLength(1)
-  const repeat = await createCommitController().commit(async () => otherRecorder, input)
-  expect(repeat).toMatchObject({ status: 'duplicate', run: input.run })
+  expect(database.writes.filter(row => row.store === 'battles')).toHaveLength(1)
+
+  const active = executeCommand(recovered.run, { type: 'beginBattle', recordId: recovered.attempt.battleId })
+  if (!active.ok) throw new Error(active.message)
+  expect(executeCommand(active.run, {
+    type: 'applyBattleResult', fight: saved.fight, battleId: active.run.commitment!.id,
+  })).toMatchObject({ ok: false, code: 'stale-battle' })
+  settleOnce(recovered)
 })
+
+it.each(['player', 'opponent', 'round', 'run ID', 'configuration', 'record ID', 'seed', 'field', 'fight'])(
+  'rejects recovery for a conflicting %s without rewriting the saved battle', async mismatch => {
+    const { controller, input, run, recorder, library, database } = harness()
+    const saved = expectCompleted(await controller.commit(async () => recorder, { ...input, replay: false }), 'recorded')
+    const stored = (await library.getBattle(saved.attempt.battleId))!
+    let request = { ...input, replay: false }
+    let recoveryRecorder = recorder
+    if (mismatch === 'player') request = { ...request, run: { ...run, city: { ...run.city, gold: run.city.gold + 1 } } }
+    if (mismatch === 'opponent' || mismatch === 'round') {
+      request = { ...request, selectOpponent: ({ round }) => ({
+        city: mismatch === 'opponent' ? { ...saved.enemy, gold: saved.enemy.gold + 1 } : saved.enemy,
+        round: mismatch === 'round' ? round + 1 : round,
+        wins: 0, losses: 0,
+        origin: { type: 'scripted', agent: 'createProceduralRival', profile: 'military' },
+      }) }
+    }
+    if (mismatch === 'run ID') request = { ...request, runId: 'another-run' }
+    if (mismatch === 'configuration') {
+      const rules = prepareRules({ ...run.rules.config, stipend: run.rules.stipend + 1 })
+      request = { ...request, run: { ...run, rules } }
+      recoveryRecorder = recorderFor(library, request.run)
+    }
+    if (mismatch === 'record ID') {
+      request = { ...request, run: {
+        ...saved.run, commitment: { ...saved.run.commitment!, recordId: 'another-battle', procedural: undefined },
+      } }
+    }
+    if (mismatch === 'seed') database.battles.set(stored.battleId, { ...stored, seed: formatSeed(2) })
+    if (mismatch === 'field') database.battles.set(stored.battleId, {
+      ...stored, battlefield: { ...stored.battlefield!, digest: 'a'.repeat(64) },
+    })
+    if (mismatch === 'fight') database.battles.set(stored.battleId, { ...stored, playerEndGold: stored.playerEndGold + 1 })
+    const before = await library.getBattle(stored.battleId)
+    const writes = [...database.writes]
+    const result = await createCommitController().commit(async () => recoveryRecorder, request)
+    expect(result).toMatchObject({ status: 'failed', error: { code: 'conflict' } })
+    expect(result.run.commitment?.procedural).toBeUndefined()
+    expect(database.writes).toEqual(writes)
+    expect(await library.getBattle(stored.battleId)).toEqual(before)
+  },
+)
 
 it('recovers if the recorder cannot open and keeps the selected field on retry', async () => {
   const { controller, input, recorder, library } = harness()

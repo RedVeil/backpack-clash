@@ -8,6 +8,7 @@ import type {
   SnapshotOccurrence,
 } from '../snapshot/types'
 import type { LIBRARY_FORMAT_VERSION } from '../snapshot/version'
+import type { WriteDecision } from './dedupe'
 
 export type PersistFault = {
   /** When true, the next save is aborted once and the library is left unchanged. */
@@ -85,7 +86,8 @@ export interface SnapshotLibrary {
     occurrence: SnapshotOccurrence,
     balanceConfig: unknown,
   ): Promise<CommitSnapshotResult>
-  commitBattle(battle: BattleRecord): Promise<void>
+  /** Reports whether this transaction inserted or reused the battle row. */
+  commitBattle(battle: BattleRecord): Promise<WriteDecision>
   getContent(contentId: string): Promise<CitySnapshotContent | null>
   getOccurrence(occurrenceId: string): Promise<SnapshotOccurrence | null>
   getBattle(battleId: string): Promise<BattleRecord | null>

@@ -142,7 +142,7 @@ Messages are for humans and agents. Branch on `code`.
 
 `commitCity` stores `commitment`. Its id is `JSON.stringify([runKey, seed, round])`. Two runs that share a seed stay distinct when their run keys differ. The scene passes its run id as `runKey`.
 
-The commit controller is the persistence boundary. It is not a command. It records only a run in phase `committed` with a commitment and no `recordId`. A build, battle, settled, or finished run is refused. A second success for the same commitment id is `duplicate` and does not write another battle. A failed save keeps the attempt. A retry must pass the same city, rules, seed, and round; a different run is `stale-battle` and the attempt stays. On success the controller returns the same city with `commitment.recordId` set to the snapshot battle id. `beginBattle` then requires that id. Headless play that never records leaves `recordId` null and passes no id.
+The commit controller handles persistence. Legacy Ready supplies a committed run. Procedural Ready can also supply an editable run so the controller validates and prepares the matchup before locking it. A failed save keeps the attempt for the same city, rules, seed, and round. On `recorded` or `recovered` the controller returns a commitment with the verified recording ID for `beginBattle`. A repeat after the controller already delivered that result returns `duplicate`. Headless legacy play can start with a null recording ID. [Procedural recovery](PROCEDURAL_COMBAT.md#completed-recording-recovery)
 
 Continue calls `pressContinue`, which writes the settled run and then the next build run onto the session before the fight scene starts the build scene. A second Continue sees that stored run.
 
@@ -157,7 +157,7 @@ Ready in the scene:
 1. A ghost or `over` returns without a command. Cancelling the ghost is input, not a rule.
 2. In `build`, `commitCity` locks the city. An illegal door does not lock and does not call the recorder.
 3. The scene then calls the existing `createCommitController`. The controller checks the door again and locks again. A retry passes the same attempt and does not take a new lock from the command: `commitCity` during `committed` is `wrong-phase`.
-4. On a recorded battle the scene calls `beginBattle` and starts playback. Resolve stays inside the controller, which still writes the player snapshot before it selects the opponent and the opponent snapshot before `resolveSiege`.
+4. On a recorded or recovered battle the scene calls `beginBattle` and starts playback. Resolve stays inside the controller, which still writes the player snapshot before it selects the opponent and the opponent snapshot before `resolveSiege`.
 5. If the controller returns `invalid` after the command locked the city, the scene restores the pre-commit run. That is the disagreement path. The two checks use `firstOutputIssue`.
 6. Continue calls `applyBattleResult` once, then `beginBuildPhase`. A second apply is rejected.
 

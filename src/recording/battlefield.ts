@@ -1,4 +1,5 @@
 import { contentFingerprint, type BattlefieldRecord } from '../snapshot'
+import { terrainLetter } from '../snapshot/runs'
 import { BATTLEFIELD_STREAM_VERSION, type ProceduralBattle } from '../sim/battlePreparation'
 
 export function recordBattlefield(battle: ProceduralBattle): BattlefieldRecord {
@@ -9,7 +10,8 @@ export function recordBattlefield(battle: ProceduralBattle): BattlefieldRecord {
     for (let x = 0; x < width; x++) {
       const cell = battlefield.cellAt({ x, y })!
       const side = 'city' in cell ? cell.city : cell.owner
-      tiles += regionCode[cell.region] + (side ?? '-') + cell.terrain[0]
+      // Fixed-width region, owner or associated side, and terrain.
+      tiles += regionCode[cell.region] + (side ?? '-') + terrainLetter(cell.terrain)
     }
   }
   return {

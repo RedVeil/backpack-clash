@@ -9,10 +9,10 @@ import { battleSeed, deriveSeed } from '../sim/rng'
 import type { City, FightResult, RunState } from '../sim/types'
 import type { SimRules } from '../sim/rules'
 import { scriptedRivalForWins } from './scriptedRival'
+import { canonicalEqual } from '../snapshot/canonical'
 import type { SnapshotOrigin } from '../snapshot/types'
-import {
-  DuplicateBattleRecordingError, type BattleAttempt, type BattleRecorder, type BattleSimContext,
-  type OpponentSpec, type RecordRequest,
+import type {
+  BattleAttempt, BattleRecorder, BattleSimContext, OpponentSpec, RecordRequest,
 } from './recorder'
 
 export type { OutputIssue }
@@ -34,7 +34,7 @@ export type CommitResult =
   | { status: 'invalid'; run: RunState; issue: OutputIssue }
   | { status: 'rejected'; run: RunState; code: RejectionCode; message: string }
   | { status: 'failed'; run: RunState; attempt: BattleAttempt | null; error: unknown }
-  | { status: 'recorded'; run: RunState; attempt: BattleAttempt; fight: FightResult; enemy: City; prepared?: ProceduralBattle }
+  | { status: 'recorded' | 'recovered'; run: RunState; attempt: BattleAttempt; fight: FightResult; enemy: City; prepared?: ProceduralBattle }
   | { status: 'duplicate'; run: RunState }
   | { status: 'refused'; run: RunState; code: 'run-complete' | 'wrong-phase' | 'stale-battle' | 'unsupported-mode' }
 
@@ -45,6 +45,9 @@ export type CommitResult =
  */
 type BoundRecording = {
   commitmentId: string
+  recordId: string | null
+  runId: string
+  origin: SnapshotOrigin
   seed: string
   round: number
   rules: SimRules
@@ -58,18 +61,20 @@ export function createCommitController() {
   let prepared: RecordRequest['prepared']
   const recorded = new Set<string>()
 
-  function sameRecording(run: RunState): boolean {
+  function sameRecording(run: RunState, input: CommitInput): boolean {
     return (
       bound !== null &&
       run.commitment?.id === bound.commitmentId &&
+      run.commitment.recordId === bound.recordId &&
       run.seed === bound.seed &&
       run.round === bound.round &&
       run.rules === bound.rules &&
-      run.city === bound.city
+      run.city === bound.city &&
+      (!prepared || (input.runId === bound.runId && canonicalEqual(input.origin, bound.origin)))
     )
   }
 
-  function refusal(run: RunState): CommitResult | null {
+  function refusal(run: RunState, input: CommitInput): CommitResult | null {
     if (!battleModeSupported(run.rules, run.city)) return { status: 'refused', run, code: 'unsupported-mode' }
     if (run.over) return { status: 'refused', run, code: 'run-complete' }
     if (run.phase !== 'committed' || !run.commitment) return { status: 'refused', run, code: 'wrong-phase' }
@@ -78,20 +83,25 @@ export function createCommitController() {
       return { status: 'refused', run, code: 'stale-battle' }
     }
     if (attempt || prepared) {
-      if (!sameRecording(run)) return { status: 'refused', run, code: 'stale-battle' }
+      if (!sameRecording(run, input)) return { status: 'refused', run, code: 'stale-battle' }
       return null
     }
-    if (run.commitment.recordId !== null || recorded.has(run.commitment.id)) {
+    const handedOff = run.commitment.recordId !== null &&
+      (!proceduralCombatEnabled(run.rules) || run.commitment.procedural !== undefined)
+    if (handedOff || recorded.has(run.commitment.id)) {
       return { status: 'duplicate', run }
     }
     return null
   }
 
-  function remember(run: RunState): void {
+  function remember(run: RunState, input: CommitInput): void {
     const commitment = run.commitment
     if (!commitment) return
     bound = {
       commitmentId: commitment.id,
+      recordId: commitment.recordId,
+      runId: input.runId,
+      origin: structuredClone(input.origin),
       seed: run.seed,
       round: run.round,
       rules: run.rules,
@@ -125,14 +135,8 @@ export function createCommitController() {
         resolve,
       })
       if (!result.ok) {
-        if (result.error instanceof DuplicateBattleRecordingError) {
-          attempt = null
-          prepared = undefined
-          bound = null
-          return { status: 'duplicate', run: input.run }
-        }
         attempt = result.attempt
-        if (attempt || prepared) remember(run)
+        if (attempt || prepared) remember(run, input)
         else bound = null
         return { status: 'failed', run, attempt, error: result.error }
       }
@@ -151,7 +155,7 @@ export function createCommitController() {
             },
           }
         : run
-      return { status: 'recorded', run: stamped, attempt: result.attempt, fight: result.fight, enemy: result.enemy, prepared: field }
+      return { status: result.status, run: stamped, attempt: result.attempt, fight: result.fight, enemy: result.enemy, prepared: field }
     } catch (error) {
       if (!attempt && !prepared) bound = null
       return { status: 'failed', run, attempt, error }
@@ -185,7 +189,7 @@ export function createCommitController() {
         }
         run = committed.run
       }
-      const refused = refusal(run)
+      const refused = refusal(run, input)
       if (refused) return Promise.resolve(refused)
       if (!attempt && !prepared) {
         const issue = firstOutputIssue(run.city, run.rules)
@@ -193,7 +197,7 @@ export function createCommitController() {
         if (procedural) {
           try {
             prepared = prepareRecording(input, run)
-            remember(run)
+            remember(run, input)
           } catch (error) {
             return Promise.resolve({ status: 'failed', run: input.run, attempt: null, error })
           }
@@ -219,6 +223,7 @@ function prepareRecording(input: CommitInput, run: RunState): NonNullable<Record
   // Retain the opponent snapshot inputs even if storage is temporarily unavailable.
   return {
     commitmentId: run.commitment!.id,
+    recordId: run.commitment!.recordId ?? undefined,
     battle: result.context, opponent: structuredClone(opponent), replay: input.replay ?? true,
   }
 }

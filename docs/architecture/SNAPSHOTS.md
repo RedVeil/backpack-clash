@@ -93,7 +93,7 @@ The city panel draws the stored land first (terrain colours per tile; `data-tile
 
 ## Procedural battle records
 
-An active procedural commitment stores `rulesVersion: "procedural-combat:v1"` and a `battlefield` object alongside the two city occurrence IDs. The object supplies dimensions, the drawn separation, generator and stream identifiers, and a digest of the exact world field. A recording writes both cities before resolving combat, and the Explorer verifies the reconstructed field and combat summary before offering playback. The compatibility matrix and failure behavior are in [Procedural combat activation](PROCEDURAL_COMBAT.md).
+An active procedural commitment stores `rulesVersion: "procedural-combat:v1"` and a `battlefield` object alongside the two city occurrence IDs. The object supplies dimensions, the drawn separation, generator and stream identifiers, and a digest of the exact world field. A recording writes both cities before resolving combat, and the Explorer verifies the reconstructed field and combat summary before offering playback. A matching completed recording can recover the live commitment after a lost acknowledgement or controller recreation. The recovery boundary and compatibility details are in [Procedural combat activation](PROCEDURAL_COMBAT.md#completed-recording-recovery).
 
 ## Occurrences and battles
 
@@ -129,12 +129,12 @@ Canonical JSON sorts object keys and preserves array order. `contentId` is the S
 
 ## Persistence
 
-`SnapshotLibrary` methods are asynchronous and run one at a time on that instance. A failed validation or storage error rejects the promise and does not commit that attempt. `persistFault.failNext = true` aborts the next save once. That hook is for tests.
+`SnapshotLibrary` methods are asynchronous and run one at a time on that instance. Validation failures and aborted transactions leave storage unchanged. A caller can also lose the acknowledgement of a completed write. Procedural recovery checks the durable battle ID in that case. `persistFault.failNext = true` aborts the next save once. That hook is for tests.
 
 | Method | Behavior |
 |---|---|
 | `commitSnapshot(content, occurrence, balanceConfig)` | Validates, dedupes the city and the balance document, inserts the occurrence. Repeating the same pair is a no-op. The config's fingerprint must equal `content.balanceFingerprint`. |
-| `commitBattle(battle)` | Requires both occurrences, their balance documents, and matching rules. |
+| `commitBattle(battle)` | Requires both occurrences, their balance documents, and matching rules. The same transaction reports `insert` for a new row or `reuse` for an identical stored row. |
 | `getContent` / `getOccurrence` / `getBattle` | `null` when the id is absent. Throws `storage` when a stored city or its balance document does not match its id. |
 | `getBalance` | The immutable config for a fingerprint, or `null`. |
 | `query` | Occurrences joined to cities. Filters are AND: `round`, `wins`, `losses`, `origin`, `schemaVersion`, `rulesVersion`, `balanceFingerprint`, `contentId`, `runId`. |

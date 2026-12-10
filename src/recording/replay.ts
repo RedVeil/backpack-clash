@@ -37,6 +37,26 @@ export async function replayBattle(library: SnapshotLibrary, battleId: string): 
   }
 }
 
+/** Verify an already prepared field and use its resolved fight when one is available. */
+export function verifyPreparedReplay(
+  record: BattleRecord,
+  prepared: ProceduralBattle,
+  { replay = true, resolved }: { replay?: boolean; resolved?: FightResult } = {},
+): FightResult {
+  if (!record.battlefield || !canonicalEqual(recordBattlefield(prepared), record.battlefield)) {
+    throw new Error('The reconstructed battlefield differs from the recorded field.')
+  }
+  const fight = resolved ?? resolvePreparedSiege(prepared, { replay })
+  verifyFightSummary(record, fight)
+  return fight
+}
+
+function verifyFightSummary(record: BattleRecord, fight: FightResult): void {
+  if (!canonicalEqual(battleRecordFromFight({ ...record, fight }), record)) {
+    throw new Error('The reconstructed combat summary differs from the recorded result.')
+  }
+}
+
 async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Promise<ReplayResult> {
   const procedural = record.rulesVersion === PROCEDURAL_COMBAT_RULES
   if (procedural) {
@@ -90,16 +110,12 @@ async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Prom
       if (record.seed === null) return failure('missing-seed', 'This procedural battle has no recorded seed.')
       const result = prepareBattle(player, enemy, rules, record.seed)
       if (!result.ok) return failure('reconstruction-mismatch', result.message)
-      if (result.context.mode !== 'procedural' || !canonicalEqual(recordBattlefield(result.context), record.battlefield)) {
-        return failure('reconstruction-mismatch', 'The reconstructed battlefield differs from the recorded field.')
-      }
+      if (result.context.mode !== 'procedural') return failure('reconstruction-mismatch', 'Expected a procedural battlefield.')
       prepared = result.context
-    }
-    fight = prepared
-      ? resolvePreparedSiege(prepared, { replay: true })
-      : resolveSiege(player, enemy, { rules, seed: record.seed ?? undefined, replay: true })
-    if (!canonicalEqual(battleRecordFromFight({ ...record, fight }), record)) {
-      return failure('reconstruction-mismatch', 'The reconstructed combat summary differs from the recorded result.')
+      fight = verifyPreparedReplay(record, prepared)
+    } else {
+      fight = resolveSiege(player, enemy, { rules, seed: record.seed ?? undefined, replay: true })
+      verifyFightSummary(record, fight)
     }
   } catch (error) {
     return failure('reconstruction-mismatch', error instanceof Error ? error.message : 'The recorded combat could not be reproduced.')

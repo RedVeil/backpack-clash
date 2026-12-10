@@ -51,7 +51,7 @@ export class CombatDemoScene extends Phaser.Scene {
         run, runId: run.runKey, origin: { type: 'human' }, proceduralProfile: 'military',
       })
       run = result.run
-      if (result.status !== 'recorded') {
+      if (result.status !== 'recorded' && result.status !== 'recovered') {
         panel.status.textContent = result.status === 'failed' ? message(result.error)
           : result.status === 'rejected' ? result.message : `Ready was ${result.status}.`
         button.textContent = controller.pending ? 'Retry save' : 'Ready'

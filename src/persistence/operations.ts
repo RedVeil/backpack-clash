@@ -7,7 +7,7 @@ import { LIBRARY_FORMAT_VERSION } from '../snapshot/version'
 import { parseBattleRecord, parseCityContent, parseOccurrence, requireTimestamp } from '../snapshot/validate'
 import type { KeySet, RecordView, Wave } from './batch'
 import { emptyBatch } from './batch'
-import { assertBattleRules, resolveBalanceWrite, resolveContentWrite, resolveRecordWrite } from './dedupe'
+import { assertBattleRules, resolveBalanceWrite, resolveContentWrite, resolveRecordWrite, type WriteDecision } from './dedupe'
 import type { LibraryState } from './state'
 import type {
   BattleQuery,
@@ -99,7 +99,7 @@ export function prepareBattle(battleInput: unknown): BattleRecord {
  * Reads the two occurrences, then their cities, then their balance documents.
  * The only write is the battle row, and only when that id is new.
  */
-export function battleWave(battle: BattleRecord): Wave<void> {
+export function battleWave(battle: BattleRecord): Wave<WriteDecision> {
   return {
     keys: {
       battles: [battle.battleId],
@@ -124,7 +124,7 @@ export function battleWave(battle: BattleRecord): Wave<void> {
               const decision = resolveRecordWrite(balances.battle(battle.battleId), battle, `Battle ${battle.battleId}`)
               const batch = emptyBatch()
               if (decision === 'insert') batch.battles.set(battle.battleId, battle)
-              return { value: undefined, batch }
+              return { value: decision, batch }
             },
           }
         },
