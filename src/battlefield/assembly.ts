@@ -136,7 +136,7 @@ export function assembleBattlefield(
     return invalidParameter('neutralTiles', 0, BATTLEFIELD_LIMITS.maxWidth - 2)
   }
 
-  if (player.map || opponent.map) {
+  if (player?.map || opponent?.map) {
     return { ok: false, code: 'incompatible-maps', message: 'Complete maps require fixed battlefield assembly.' }
   }
 
