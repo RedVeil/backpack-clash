@@ -8,7 +8,7 @@ import { legacySquareTerritory } from '../territory/legacy'
 import { isTraversable } from '../terrain'
 import { battleModeSupported } from './battleMode'
 import { prepareBattle } from './battlePreparation'
-import { fixtureCity, grassConfig, placeFixture, prepared, type ProceduralBattle } from './bench/terrainScenarios'
+import { fixtureCity, grassConfig, placeFixture, prepared, rangedStressBattle, type ProceduralBattle } from './bench/terrainScenarios'
 import { observePreparedSiege, observeSiege, resolveSiege } from './fight'
 import { createRng, deriveSeed, formatSeed } from './rng'
 import { prepareRules } from './rules'
@@ -93,6 +93,31 @@ function assertFrameMirror(forward: GridFrame, reverse: GridFrame, width: number
 
 function firstUnit(frame: FightResult['frames'][number], side: 'player' | 'enemy') {
   return frame[side].units[0]?.x ?? -1
+}
+
+function assertBattleMirror(battle: ProceduralBattle, context: string, duration?: number) {
+  const [left, right] = battle.cities
+  const reversedBattle = prepared(right, left, battle.rules, battle.seed)
+  const options = { replay: true, audit: true, duration }
+  const { result: fwd, observation } = observePreparedSiege(battle, options)
+  const { result: rev, observation: reversed } = observePreparedSiege(reversedBattle, options)
+  expect([battle.width, battle.height], context).toEqual([reversedBattle.width, reversedBattle.height])
+  expect([rev.endReason, rev.duration, rev.playerKeepDestroyedAt, rev.enemyKeepDestroyedAt], context)
+    .toEqual([fwd.endReason, fwd.duration, fwd.enemyKeepDestroyedAt, fwd.playerKeepDestroyedAt])
+  expect(rev.outcome, context).toBe(fwd.outcome === 'draw' ? 'draw' : fwd.outcome === 'win' ? 'loss' : 'win')
+  expect([rev.playerSpawned, rev.enemySpawned], context).toEqual([fwd.enemySpawned, fwd.playerSpawned])
+  expect([rev.playerDestroyedIds, rev.enemyDestroyedIds], context).toEqual([fwd.enemyDestroyedIds, fwd.playerDestroyedIds])
+  expect(reversed.endGold, context).toEqual([...observation.endGold].reverse())
+  // Either corner flank can report the first blocker when both block at the same instant.
+  const stats = ({ losMs: _los, targetingMs: _targeting, terrainBlocked, buildingBlocked, ...counts }:
+    typeof observation.meter.ranged) => ({ ...counts, blocked: terrainBlocked + buildingBlocked })
+  expect(stats(reversed.meter.ranged), context).toEqual(stats(observation.meter.ranged))
+  expect(rev.frames.length, context).toBe(fwd.frames.length)
+  for (const [i, frame] of fwd.frames.entries()) {
+    assertFrameMirror(frame.player, rev.frames[i]!.enemy, battle.width, `${context} player tick ${i}`)
+    assertFrameMirror(frame.enemy, rev.frames[i]!.player, battle.width, `${context} enemy tick ${i}`)
+  }
+  return { fwd, observation }
 }
 
 describe('prepared terrain combat', () => {
@@ -272,23 +297,7 @@ it('mirrors every frame in at least 100 seeded procedural pairs, including expan
     }
     const seed = deriveSeed(root, 'battle')
     const battle = prepared(a, right.city, rules, seed)
-    const reversedBattle = prepared(right.city, a, rules, seed)
-    const options = { replay: true, audit: true }
-    const { result: fwd, observation } = observePreparedSiege(battle, options)
-    const { result: rev, observation: reversed } = observePreparedSiege(reversedBattle, options)
-    const context = `seed ${index} (${leftProfile}/${rightProfile})`
-    expect([battle.width, battle.height], context).toEqual([reversedBattle.width, reversedBattle.height])
-    expect([rev.endReason, rev.duration, rev.playerKeepDestroyedAt, rev.enemyKeepDestroyedAt], context)
-      .toEqual([fwd.endReason, fwd.duration, fwd.enemyKeepDestroyedAt, fwd.playerKeepDestroyedAt])
-    expect(rev.outcome, context).toBe(fwd.outcome === 'draw' ? 'draw' : fwd.outcome === 'win' ? 'loss' : 'win')
-    expect([rev.playerSpawned, rev.enemySpawned], context).toEqual([fwd.enemySpawned, fwd.playerSpawned])
-    expect([rev.playerDestroyedIds, rev.enemyDestroyedIds], context).toEqual([fwd.enemyDestroyedIds, fwd.playerDestroyedIds])
-    expect(reversed.endGold, context).toEqual([...observation.endGold].reverse())
-    expect(rev.frames.length, context).toBe(fwd.frames.length)
-    for (const [i, frame] of fwd.frames.entries()) {
-      assertFrameMirror(frame.player, rev.frames[i]!.enemy, battle.width, `${context} player tick ${i}`)
-      assertFrameMirror(frame.enemy, rev.frames[i]!.player, battle.width, `${context} enemy tick ${i}`)
-    }
+    const { fwd, observation } = assertBattleMirror(battle, `seed ${index} (${leftProfile}/${rightProfile})`)
     if (fwd.playerSpawned + fwd.enemySpawned > 0) moving++
     if (observation.deaths.length > 0) destructive++
     sizes.add(`${battle.width}×${battle.height}`)
@@ -302,4 +311,21 @@ it('mirrors every frame in at least 100 seeded procedural pairs, including expan
   expect(expanded).toBeGreaterThan(10)
   expect(sizes.size).toBeGreaterThan(8)
   expect(matchupProfiles.size).toBe(16)
+})
+
+it('reflects real tower decisions and combat in 24 seeded ranged-heavy forest and rock matchups', { timeout: 120_000 }, () => {
+  for (const cover of ['forest', 'rock'] as const) {
+    const totals = { losCalls: 0, shots: 0, terrainBlocked: 0 }
+    for (let i = 0; i < 12; i++) {
+      const seed = formatSeed(820 + i)
+      const battle = rangedStressBattle(seed, cover)
+      const { fwd, observation } = assertBattleMirror(battle, `${cover} ranged ${seed}`, 12)
+      expect(fwd.playerSpawned + fwd.enemySpawned).toBeGreaterThan(20)
+      expect(observation.meter.ranged.invalidEndpoints).toBe(0)
+      for (const key of ['losCalls', 'shots', 'terrainBlocked'] as const) totals[key] += observation.meter.ranged[key]
+    }
+    console.log({ cover, ...totals })
+    expect(totals.shots).toBeGreaterThan(0)
+    expect(totals.terrainBlocked).toBeGreaterThan(0)
+  }
 })

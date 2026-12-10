@@ -41,6 +41,22 @@ export type FlowKindTiming = FlowTiming & {
   sides: [FlowTiming, FlowTiming]
 }
 
+export type RangedTiming = {
+  /** Entire tower target search, including sight queries. */
+  targetingMs: number
+  /** Living opposing unit candidates scanned on ready procedural tower pulses. */
+  candidates: number
+  frontageRejected: number
+  rangeRejected: number
+  preferenceRejected: number
+  losCalls: number
+  losMs: number
+  terrainBlocked: number
+  buildingBlocked: number
+  invalidEndpoints: number
+  shots: number
+}
+
 export type FightMeter = {
   /** Wall time of the instrumented run. Sampling cost is included. */
   totalMs: number
@@ -49,6 +65,7 @@ export type FightMeter = {
   /** Tower target picks plus unit nearest-foe searches. Excludes attack-slot scans. */
   targetingMs: number
   targetingCalls: number
+  ranged: RangedTiming
   /** Movement planning and resolution, including engagement queries and strikes. */
   movementMs: number
   /** Tick-loop assignAttackSlots only. Replay snapshots are not included. */
@@ -152,6 +169,10 @@ export function emptyMeter(): FightMeter {
     },
     targetingMs: 0,
     targetingCalls: 0,
+    ranged: {
+      targetingMs: 0, candidates: 0, frontageRejected: 0, rangeRejected: 0, preferenceRejected: 0,
+      losCalls: 0, losMs: 0, terrainBlocked: 0, buildingBlocked: 0, invalidEndpoints: 0, shots: 0,
+    },
     movementMs: 0,
     attackSlotsMs: 0,
     attackSlotsCalls: 0,

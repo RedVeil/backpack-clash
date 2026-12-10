@@ -1,10 +1,10 @@
 import type { BuildingKind } from '../../balance'
 import { PROVISIONAL_PROCEDURAL_BATTLEFIELD, smallStartDevelopmentConfig } from '../../config'
 import type { TerrainKind } from '../../territory'
-import { prepareBattle, type PreparedBattle } from '../battlePreparation'
+import { prepareBattle, type BattleCity, type PreparedBattle } from '../battlePreparation'
 import { makeBuilding } from '../placement'
-import { formatSeed } from '../rng'
-import type { SimRules } from '../rules'
+import { createRng, formatSeed } from '../rng'
+import { prepareRules, type SimRules } from '../rules'
 import type { City, PlacedBuilding } from '../types'
 
 export type ProceduralBattle = Extract<PreparedBattle, { mode: 'procedural' }>
@@ -62,9 +62,51 @@ export function placeFixture(
   return id
 }
 
-export function prepared(player: City, enemy: City, rules: SimRules, seed = formatSeed(815)): ProceduralBattle {
+export function prepared(player: BattleCity, enemy: BattleCity, rules: SimRules, seed = formatSeed(815)): ProceduralBattle {
   const result = prepareBattle(player, enemy, rules, seed)
   if (!result.ok) throw new Error(`${seed} ${result.code}: ${result.message}`)
   if (result.context.mode !== 'procedural') throw new Error('Expected a prepared procedural battle')
   return result.context
+}
+
+/** Ranged-role production and tower fire on a short, terrain-heavy prepared field. */
+export function rangedStressBattle(seed: string, cover: 'forest' | 'rock'): ProceduralBattle {
+  const rng = createRng(seed)
+  const config = grassConfig(4 + Math.floor(rng.nextFloat() * 4), 18)
+  const { neutral } = config.territory.battlefield
+  config.territory.battlefield.neutral = {
+    ...neutral,
+    terrain: {
+      ...neutral.terrain,
+      [cover]: { weight: cover === 'forest' ? 75 : 55, minFraction: cover === 'forest' ? 0.35 : 0.2, maxFraction: 0.6 },
+    },
+  }
+  config.fight = { ...config.fight, towerNeutralReach: 9 }
+  config.buildings.archery = { ...config.buildings.archery, interval: 1, spawnCount: 2 }
+  config.buildings.crossbowmen = { ...config.buildings.crossbowmen, interval: 1, spawnCount: 2 }
+  config.buildings.longbowmen = { ...config.buildings.longbowmen, interval: 1, spawnCount: 2 }
+  config.buildings.academy = {
+    ...config.buildings.academy, shape: 'cells', hp: 12,
+    cells: Array.from({ length: 7 }, (_, y) => y === 6
+      ? Array.from({ length: 9 }, (_, x) => ({ x, y }))
+      : [{ x: 0, y }, { x: 8, y }]).flat(),
+  }
+  config.buildings.wall = { ...config.buildings.wall, hp: 10 }
+  const rules = prepareRules(config)
+  const city = (width: number, stream: ReturnType<typeof createRng>, shift: number, gold: number) => {
+    const result = fixtureCity(width, 18, (x, y) =>
+      x === width - 2 && y % 5 !== 1 && (y + shift) % 5 !== 3 && stream.nextFloat() < 0.75 ? cover : 'grass')
+    result.gold = gold
+    placeFixture(result, rules, 'keep', 1, 7)
+    placeFixture(result, rules, 'academy', 8, 6)
+    for (const [index, kind] of (['archery', 'crossbowmen', 'longbowmen'] as const).entries()) {
+      placeFixture(result, rules, kind, width - 5, 2 + 5 * index)
+    }
+    for (const y of [0, 5, 10, 15]) {
+      placeFixture(result, rules, 'tower', width - 4, y)
+      placeFixture(result, rules, 'wall', width - 1, y + 1)
+    }
+    return result
+  }
+  return prepared(city(24, rng.derive('left'), 0, 160), city(22, rng.derive('right'), 2, 55), rules, seed)
 }

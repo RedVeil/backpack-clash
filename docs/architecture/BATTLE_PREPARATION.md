@@ -1,6 +1,6 @@
 # Battlefield and deployment preparation · E02.5e.1
 
-The headless preparation entry point accepts two cities after opponent selection and produces one immutable battle context. The shipped Ready flow, resolver, recording and replay still run the legacy lane. The development harness can resolve prepared movement under the existing gameplay guard. [Prepared combat movement](TERRAIN_COMBAT.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
+The headless preparation entry point accepts two cities after opponent selection and produces one immutable battle context. The shipped Ready flow, resolver, recording and replay still run the legacy lane. The development harness resolves movement and tower LOS using the prepared field under the existing gameplay guard. [Prepared movement](TERRAIN_COMBAT.md) · [Prepared tower fire](TERRAIN_LOS.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Interfaces
 
@@ -69,7 +69,7 @@ After generation, preparation checks the actual footprint occupancy in a separat
 
 ## Integration audit and handoff
 
-The audit below records the E02.5e.1 baseline. The [E02.5e.2 integration](TERRAIN_COMBAT.md) adopts prepared geometry, deployment and movement in the development harness.
+The audit below records the E02.5e.1 baseline. The development harness now uses prepared geometry, deployment, movement and ranged terrain. [E02.5e.2 movement](TERRAIN_COMBAT.md) · [E02.5e.3 ranged eligibility](TERRAIN_LOS.md)
 
 | Seam | E02.5e.1 and remaining assumptions |
 |---|---|
@@ -89,7 +89,7 @@ The audit below records the E02.5e.1 baseline. The [E02.5e.2 integration](TERRAI
 1. Use `PreparedBattle` on the procedural resolver and inspection paths. Size per-battle occupancy and path fields from the prepared dimensions. Keep the legacy resolver as a compatibility baseline while validating any shared adapter.
 2. Wire [terrain movement](TERRAIN_MOVEMENT.md) to projected footprints and the exact terrain table. Publish topology revisions on live building changes, enforce actual field cost bounds, and spend departure-tile movement budget consistently for every move source while preserving side-relative tie breaks and contact semantics.
 3. Exercise spawns, routes that require demolition, terrain barriers, topology invalidation and side-swapped whole fights on variable geometry. Profile larger fields against a playable budget and rerun the locked legacy comparisons.
-4. Keep the activation gate in place until ranged eligibility, recording/retry provenance and replay consumers use the decided battlefield inputs. The [ranged package](TERRAIN_LOS.md) documents the remaining policy and integration decisions.
+4. Keep the activation gate in place until ranged eligibility, recording/retry provenance and replay consumers use the decided battlefield inputs. E02.5e.3 supplies the prepared tower eligibility check. [Terrain LOS](TERRAIN_LOS.md)
 
 ## Verification
 
