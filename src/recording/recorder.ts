@@ -139,7 +139,7 @@ export class BattleRecorder {
         }
         const stored = await this.library.getBattle(attempt.battleId)
         if (stored) return await this.recover(attempt, stored)
-        if (input.prepared?.recordId !== undefined) {
+        if (attempt.phase === 'done' || input.prepared?.recordId !== undefined) {
           throw new SnapshotConflictError('The committed battle recording is missing.')
         }
       }

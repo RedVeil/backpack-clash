@@ -9,7 +9,6 @@ import { battleSeed, deriveSeed } from '../sim/rng'
 import type { City, FightResult, RunState } from '../sim/types'
 import type { SimRules } from '../sim/rules'
 import { scriptedRivalForWins } from './scriptedRival'
-import { canonicalEqual } from '../snapshot/canonical'
 import type { SnapshotOrigin } from '../snapshot/types'
 import type {
   BattleAttempt, BattleRecorder, BattleSimContext, OpponentSpec, RecordRequest,
@@ -70,7 +69,7 @@ export function createCommitController() {
       run.round === bound.round &&
       run.rules === bound.rules &&
       run.city === bound.city &&
-      (!prepared || (input.runId === bound.runId && canonicalEqual(input.origin, bound.origin)))
+      (!prepared || (input.runId === bound.runId && sameOrigin(input.origin, bound.origin)))
     )
   }
 
@@ -209,6 +208,12 @@ export function createCommitController() {
       return finish(openRecorder, run, input)
     },
   }
+}
+
+function sameOrigin(left: SnapshotOrigin, right: SnapshotOrigin): boolean {
+  if (left.type !== right.type) return false
+  if (left.type === 'human' || right.type === 'human') return true
+  return left.agent === right.agent && left.profile === right.profile
 }
 
 function prepareRecording(input: CommitInput, run: RunState): NonNullable<RecordRequest['prepared']> {

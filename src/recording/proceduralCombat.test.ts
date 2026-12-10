@@ -277,11 +277,13 @@ it.each(['player', 'opponent', 'round', 'run ID', 'configuration', 'record ID', 
 
 it('recovers if the recorder cannot open and keeps the selected field on retry', async () => {
   const { controller, input, recorder, library } = harness()
-  const failed = await controller.commit(async () => { throw new Error('storage unavailable') }, input)
+  const failed = await controller.commit(async () => { throw new Error('storage unavailable') }, {
+    ...input, origin: { type: 'ai', profile: undefined },
+  })
   expect(failed).toMatchObject({ status: 'failed', attempt: null, run: { phase: 'committed' } })
   expect(controller.pending).toBe(true)
   const retried = await controller.commit(async () => recorder, {
-    ...input, run: failed.run,
+    ...input, run: failed.run, origin: { type: 'ai' },
     selectOpponent: () => { throw new Error('should not select again') },
   })
   expect(retried.status).toBe('recorded')
