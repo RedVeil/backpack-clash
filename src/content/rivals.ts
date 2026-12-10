@@ -1,7 +1,7 @@
 import type { BuildingKind, ShopKind } from '../balance'
 import { isMilitaryKind, requireBuilding } from '../sim/catalog'
 import { legacySquareTerritory } from '../territory/legacy'
-import { assertBattleSupported } from '../sim/battleMode'
+import { assertBattleSupported, UnsupportedBattleModeError } from '../sim/battleMode'
 import { buildingOutput, facingIssue } from '../sim/facing'
 import { resolveFootprint } from '../geometry/footprint'
 import { cellsFor, cellsOverlap, footprint, inBoundsCells, makeBuilding } from '../sim/placement'
@@ -189,6 +189,7 @@ const AUTHORED = {
 
 export function rivalForWins(wins: number, rules?: SimRules): City {
   const active = rules ?? shippedRules()
+  if (active.territory.mode !== 'legacy') throw new UnsupportedBattleModeError('The authored rival roster requires legacy rules.')
   assertBattleSupported(active)
   const index = Math.min(RIVAL_COUNT - 1, Math.max(0, Math.floor(wins)))
   const layout = layouts[index]!

@@ -1,6 +1,6 @@
 # Snapshot library
 
-Status: E02.I adds schema 2, which stores the territory a city stands on. E01.1c added the Snapshot Explorer on top of E01.1a persistence and E01.1b capture. The explorer reads the library. It does not resimulate battles.
+Status: E02.I adds schema 2, which stores the territory a city stands on. E01.1c added the Snapshot Explorer on top of E01.1a persistence and E01.1b capture. The explorer reads the library and links to verified reconstruction and playback for supported battle records.
 
 The library records pre-battle cities, separate occurrences of those cities, and battle summaries. It does not store replay frames, and it does not change combat, balance, or the regression reference.
 
@@ -75,7 +75,7 @@ Approximate land is for drawing only. `simulationTerritory` throws for it, so ap
 
 ### Recording without a battle
 
-`BattleRecorder.recordCity({ capture, player })` writes one city snapshot (content, occurrence, balance document) without a battle, for build-phase records such as a procedural run, where no battle exists until E02.5. A failed write returns the capture. Passing it back retries the same ids, timestamp, content and configuration copy. The stored configuration document keeps the territory section, so the config identity, territory and seed identity of a record agree after retries. No battle is recorded and none is fabricated. The commit controller refuses to record a procedural run (`unsupported-mode`) instead of writing a one-sided battle.
+`BattleRecorder.recordCity({ capture, player })` writes one city snapshot (content, occurrence, balance document) without a battle, for build-phase records such as a procedural run, where no battle exists until E02.5. A failed write returns the capture. Passing it back retries the same ids, timestamp, content and configuration copy. The stored configuration document keeps the territory section, so the config identity, territory and seed identity of a record agree after retries. No battle is recorded and none is fabricated. Procedural battle capture requires the opt-in described in [Procedural combat](PROCEDURAL_COMBAT.md).
 
 ### How the three versions relate
 
@@ -90,6 +90,10 @@ The balance fingerprint (SHA-256 of the stored configuration body) names the exa
 ### Explorer
 
 The city panel draws the stored land first (terrain colours per tile; `data-tile`, `data-terrain`, `data-parcel`), then buildings, then output markers. Cells inside the drawn frame that are not owned are hatched and counted (`data-unowned`), negative coordinates are framed correctly, and approximate land is drawn dashed, translucent and labelled (`data-approximate`, `data-territory="approximate"`). There is no market UI.
+
+## Procedural battle records
+
+An active procedural commitment stores `rulesVersion: "procedural-combat:v1"` and a `battlefield` object alongside the two city occurrence IDs. The object supplies dimensions, the drawn separation, generator and stream identifiers, and a digest of the exact world field. A recording writes both cities before resolving combat, and the Explorer verifies the reconstructed field and combat summary before offering playback. The compatibility matrix and failure behavior are in [Procedural combat activation](PROCEDURAL_COMBAT.md).
 
 ## Occurrences and battles
 

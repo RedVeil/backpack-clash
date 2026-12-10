@@ -6,7 +6,7 @@ Roles: the task scoped the measurement. Prototype development ran it and wrote t
 
 After this write-up, on the same commit plus these two documents: `npm test` passed 21 files and 167 tests, skipped 1 file and 1 test (the benchmark, which runs only under `npm run bench`), in 37.39 s. `npm run build` completed `tsc --noEmit` and `vite build`.
 
-For prepared procedural battle timings, cache hit rates, memory and slot sampling, see [E02.5e.2 performance](TERRAIN_COMBAT.md#whole-battle-benchmark).
+For prepared procedural battle timings, cache hit rates, memory and slot sampling, see [E02.5e.2 performance](TERRAIN_COMBAT.md#whole-battle-benchmark). The development activation adds [end-to-end procedural timings and a 1,000-battle retention run](PROCEDURAL_COMBAT_PERFORMANCE.md).
 
 ## Pinned commit
 

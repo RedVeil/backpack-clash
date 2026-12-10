@@ -33,6 +33,13 @@ export class SnapshotStorageError extends SnapshotLibraryError {
   }
 }
 
+/** A stored record points to a missing configuration or city body. */
+export class SnapshotReferenceError extends SnapshotStorageError {
+  constructor(readonly missing: 'config' | 'snapshot', message: string) {
+    super(message)
+  }
+}
+
 export type ImportIssueCode = 'malformed' | 'conflict' | 'fingerprint-mismatch' | 'missing-reference'
 
 export type ImportIssue = {

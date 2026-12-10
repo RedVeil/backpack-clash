@@ -93,6 +93,12 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 - Keep the legacy flow builder for historical battles. Its handling of masked goals differs from the terrain module's terminal attack hints. Use a verified compatibility adapter or an explicitly versioned transition before retiring it.
 - E02.5e.3 integrates tower ranged eligibility with the prepared world. Recording, retry and replay must reconstruct the same battlefield before activation. Development frames rely on the prepared context supplied by the caller. [TERRAIN_COMBAT](../architecture/TERRAIN_COMBAT.md) · [TERRAIN_LOS](../architecture/TERRAIN_LOS.md)
 
+## Resolved for E02.5e.4
+
+- Development combat is active with the explicit `procedural-combat:v1` marker. The Ready controller prepares once, persists both participants and binds the verified fight to settlement. Configuration identity and legacy records are preserved.
+- Snapshot Explorer can reconstruct the exact recorded field and replay the battle. The development fixture exercises this in Chromium. [Activation and compatibility](../architecture/PROCEDURAL_COMBAT.md) · [Performance](../architecture/PROCEDURAL_COMBAT_PERFORMANCE.md)
+- E02.6 brings the real territory editor to the shared Ready path. Use the measured compact field budget for initial playtests and carry forward the legacy simulation until an adapter passes locked replay equivalence.
+
 ## Resolved for E01.1
 - Scripted rival cities are recorded as `origin: 'scripted'` snapshots. Battle records cite those occurrence ids. A layout index is not a participant.
 - E01.1 browser storage is IndexedDB plus JSON import/export. See [SNAPSHOTS](../architecture/SNAPSHOTS.md).

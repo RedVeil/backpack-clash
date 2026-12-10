@@ -9,6 +9,7 @@ import {
   type Rect,
   type TerrainKind,
   type Territory,
+  type TerritoryLimits,
   type TerritoryRejection,
 } from '../territory'
 import { localToWorldCell, type BattlefieldSide, type CityRegion } from './geometry'
@@ -83,8 +84,8 @@ function invalidParameter(parameter: keyof BattlefieldParams, min: number, max: 
   return { ok: false, code: 'invalid-parameters', parameter, message: `${parameter} must be an integer from ${min} to ${max}.` }
 }
 
-function readCity(territory: Territory, side: BattlefieldSide) {
-  const check = validateTerritory(territory, CITY_LIMITS)
+function readCity(territory: Territory, side: BattlefieldSide, limits: TerritoryLimits) {
+  const check = validateTerritory(territory, limits)
   if (!check.ok) {
     return { ok: false, code: 'invalid-territory', side, cause: check, message: check.message } as const
   }
@@ -117,6 +118,7 @@ export function assembleBattlefield(
   player: Territory,
   opponent: Territory,
   params: BattlefieldParams,
+  cityLimits: TerritoryLimits = CITY_LIMITS,
 ): BattlefieldAssemblyResult {
   if (!params || !validInteger(params.maxWidth, 2, BATTLEFIELD_LIMITS.maxWidth)) {
     return invalidParameter('maxWidth', 2, BATTLEFIELD_LIMITS.maxWidth)
@@ -131,9 +133,9 @@ export function assembleBattlefield(
     return invalidParameter('neutralTiles', 0, BATTLEFIELD_LIMITS.maxWidth - 2)
   }
 
-  const left = readCity(player, 0)
+  const left = readCity(player, 0, cityLimits)
   if (!left.ok) return left
-  const right = readCity(opponent, 1)
+  const right = readCity(opponent, 1, cityLimits)
   if (!right.ok) return right
 
   const opponentX = left.bounds.w + params.neutralTiles

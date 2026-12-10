@@ -435,3 +435,22 @@ body[data-screen='explorer'] #hud {
 #explorer [data-available='false'] {
   color: #d2b56b;
 }
+
+
+[data-combat-demo] {
+  pointer-events: auto;
+  max-width: 34rem;
+  margin: 2rem auto;
+  padding: 1.25rem;
+  background: #22271e;
+  border: 1px solid #48533a;
+}
+
+[data-combat-demo] a,
+.explorer-detail a {
+  color: #d2e3ad;
+}
+
+[data-combat-demo] button {
+  margin-right: 1rem;
+}

@@ -88,7 +88,7 @@ Check order, first match wins:
 - Begin build: `wrong-phase` during `committed` or `battle`. Legal during `build` (locks again) and `settled`. Also legal when `over`, which is how the ended run reaches the build screen.
 - Start run: always legal.
 - Land commands: parameter shape first (`invalid-coordinate`, `invalid-rotation`, `invalid-price`, an offer or parcel id that is not a string), then `run-complete`, then `wrong-phase` unless `build`, then `not-procedural`, then the command's own checks. Buy: offer exists, offer available, placement legal (rotation, overlap, connectivity, size limit), price equals `expectedPrice`, gold, then every building still legal. Reposition: parcel exists, parcel is `new`, placement legal, every building still legal. Clear: tile owned, tile is clearable forest, gold, no building needs the tile as forest. Reroll: reroll configured, gold, at least one legal offer.
-- In procedural mode `beginBattle` (after `run-complete` and the `committed` phase check) and `applyBattleResult` (after `already-settled` and `run-complete`) return `unsupported-mode` before the commitment checks. See [Combat guard](#combat-guard).
+- For procedural documents without the combat opt-in, `beginBattle` (after `run-complete` and the `committed` phase check) and `applyBattleResult` (after `already-settled` and `run-complete`) return `unsupported-mode` before the commitment checks. See [Combat guard](#combat-guard).
 
 ### Rejection codes
 
@@ -207,4 +207,8 @@ Procedural runs add three things to the build rules. First, construction (place,
 
 ### Combat guard
 
-Combat is not enabled for procedural territory until E02.5. `src/sim/battleMode.ts` is the single guard. `runSiege`, `computeKeepFlowFields`, `mirroredSightMismatch` and `rivalForWins` call `assertBattleSupported`, which throws `UnsupportedBattleModeError` (code `unsupported-battle-mode`) unless the rules are legacy and every city stands on the legacy square. The commit controller and the commands refuse earlier with `unsupported-mode`, so no battle record, no opponent snapshot and no misleading result is written. E02.5 removes the restriction by replacing `battleModeSupported` with a check that the assembled battlefield is valid. Nothing else in combat needs to change for the guard.
+The shared combat check in `src/sim/battleMode.ts` accepts legacy square cities and procedural documents that explicitly set the supported combat rules. Activated procedural matchups also pass `prepareBattle`. The authored rival roster and legacy-only field and ray diagnostics retain their square interfaces. Use the prepared field inspection API for procedural battles.
+
+### Prepared procedural battles
+
+Use the Ready controller with the editable run. It calls `commitCity` on a tentative copy, prepares the field, and records the matchup before publishing a usable commitment. An active procedural `beginBattle` requires the current recording ID, its matching prepared context, and the current run commitment and seed. `applyBattleResult` accepts the stored fight for that commitment and releases the prepared state on success. See [Procedural combat](PROCEDURAL_COMBAT.md#ready-and-settlement).

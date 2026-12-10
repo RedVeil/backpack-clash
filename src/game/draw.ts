@@ -1,3 +1,6 @@
+import type { Battlefield } from '../battlefield'
+import type { TerrainKind } from '../territory'
+import type { ProceduralBattle } from '../sim/battlePreparation'
 import Phaser from 'phaser'
 import { FACE_DELTA, type BuildingKind, type Facing, type UnitKind } from '../balance'
 import { isEcoKind, isMilitaryKind, isTowerKind, requireBuilding, requireUnit } from '../sim/catalog'
@@ -198,7 +201,7 @@ export type DrawBuilding = {
   y: number
   w: number
   h: number
-  cells: Cell[]
+  cells: readonly Cell[]
   rot?: 0 | 1 | 2 | 3
   facing?: Facing
   /** Output tile to draw. Left out, it is the authored output of the kind, or the calculated one. */
@@ -447,7 +450,7 @@ export function focusCamera(
   camera.centerOn(originX + (tilesW / 2) * TILE, originY + (tilesH / 2) * TILE)
 }
 
-export function focusLaneCamera(camera: Phaser.Cameras.Scene2D.Camera, geometry: LaneGeometry) {
+export function focusLaneCamera(camera: Phaser.Cameras.Scene2D.Camera, geometry: Pick<LaneGeometry, 'laneW' | 'grid'>) {
   const zoom = Math.min(camera.width / (geometry.laneW * TILE), (camera.height - 40) / ((geometry.grid + 2) * TILE))
   camera.setZoom(Math.max(0.12, zoom))
   camera.centerOn((geometry.laneW / 2) * TILE, (geometry.grid / 2) * TILE)
@@ -483,19 +486,21 @@ export function drawLane(
   playerUnits: GridFrame['units'],
   enemyUnits: GridFrame['units'],
   rules: SimRules,
+  prepared?: ProceduralBattle | null,
 ): LabelEntry[] {
   const geometry = rules.geometry
   const originY = 0
-  strokeGrid(graphics, 0, originY, geometry.grid, geometry.grid, 0x30362b)
-  graphics.fillStyle(0x1a1e16, 0.35)
-  graphics.fillRect(geometry.grid * TILE, originY, geometry.neutral * TILE, geometry.grid * TILE)
-  strokeGrid(graphics, geometry.grid * TILE, originY, geometry.neutral, geometry.grid, 0x30362b, 0.45)
-  strokeGrid(graphics, geometry.enemyCityOrigin * TILE, originY, geometry.grid, geometry.grid, 0x30362b)
+  if (!prepared) {
+    strokeGrid(graphics, 0, originY, geometry.grid, geometry.grid, 0x30362b)
+    graphics.fillStyle(0x1a1e16, 0.35)
+    graphics.fillRect(geometry.grid * TILE, originY, geometry.neutral * TILE, geometry.grid * TILE)
+    strokeGrid(graphics, geometry.grid * TILE, originY, geometry.neutral, geometry.grid, 0x30362b, 0.45)
+    strokeGrid(graphics, geometry.enemyCityOrigin * TILE, originY, geometry.grid, geometry.grid, 0x30362b)
 
-  graphics.lineStyle(2, 0xc4554a, 0.9)
-  graphics.strokeRect((geometry.grid - 1) * TILE, originY, TILE, geometry.grid * TILE)
-  graphics.strokeRect(geometry.enemyCityOrigin * TILE, originY, TILE, geometry.grid * TILE)
-
+    graphics.lineStyle(2, 0xc4554a, 0.9)
+    graphics.strokeRect((geometry.grid - 1) * TILE, originY, TILE, geometry.grid * TILE)
+    graphics.strokeRect(geometry.enemyCityOrigin * TILE, originY, TILE, geometry.grid * TILE)
+  }
   const labels: LabelEntry[] = []
 
   const drawSide = (
@@ -507,7 +512,8 @@ export function drawLane(
   ) => {
     buildings.forEach((building, index) => {
       if (hp && hp[index]! <= 0) return
-      const world = worldBuilding(side, building, geometry)
+      const projected = prepared?.buildings[side][index]
+      const world = projected ? { ...projected.bounds, cells: projected.cells } : worldBuilding(side, building, geometry)
       const authored = building.rot === undefined ? null : authoredOutput({ kind: building.kind, rot: building.rot, cells: building.cells }, rules)
       const output = authored ? (side === 0 ? authored.cell : { x: mirrorCityX(authored.cell.x, geometry), y: authored.cell.y }) : undefined
       const mirroredFacing =
@@ -528,8 +534,8 @@ export function drawLane(
         w: world.w,
         h: world.h,
         cells: world.cells,
-        output,
-        facing: mirroredFacing,
+        output: projected ? projected.output?.cell ?? null : output,
+        facing: projected ? projected.output?.facing : mirroredFacing,
       }, rules, {
         hpRatio: hp ? hp[index]! / max : null,
         cycle: hasClock(rules, building.kind) && cycles ? cycles[index]! : null,
@@ -554,6 +560,23 @@ export function drawLane(
   return labels
 }
 
+const TERRAIN_FILL: Record<TerrainKind, number> = {
+  grass: 0x48533a, forest: 0x24523e, rock: 0x71746a, water: 0x315775,
+  fertile: 0x788043, mineral: 0x795c49,
+}
+
+/** The same cells the resolver uses, including neutral terrain and unowned city gaps. */
+export function drawPreparedTerrain(graphics: Phaser.GameObjects.Graphics, field: Battlefield) {
+  for (let y = 0; y < field.height; y++) {
+    for (let x = 0; x < field.width; x++) {
+      const cell = field.cellAt({ x, y })!
+      graphics.fillStyle(TERRAIN_FILL[cell.terrain], cell.owner === null ? 0.75 : 1)
+      graphics.fillRect(x * TILE, y * TILE, TILE, TILE)
+    }
+  }
+  strokeGrid(graphics, 0, 0, field.width, field.height, 0x263125, 0.45)
+}
+
 /** Circle matching the engage check: euclidean distance in tiles. */
 export function drawAggroRing(
   graphics: Phaser.GameObjects.Graphics,
@@ -574,7 +597,7 @@ export function drawFlowFieldOverlay(
   graphics: Phaser.GameObjects.Graphics,
   nextX: readonly [Int16Array, Int16Array],
   nextY: readonly [Int16Array, Int16Array],
-  geometry: LaneGeometry,
+  geometry: Pick<LaneGeometry, 'laneW' | 'laneH'>,
 ) {
   const mapW = geometry.laneW
   const mapH = geometry.laneH

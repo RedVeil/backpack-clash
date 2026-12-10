@@ -1,6 +1,6 @@
 # Terrain movement and pathfinding · E02.5c
 
-The headless movement module lives in `src/battlefield/movement/`. It takes the immutable E02.5a battlefield and the validated terrain table, and builds the four existing building-directed fields in world space. The E02.5e.2 development resolver uses these fields. Gameplay activation and replay integration are later slices. [Movement integration](TERRAIN_COMBAT.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
+The headless movement module lives in `src/battlefield/movement/`. It takes the immutable E02.5a battlefield and the validated terrain table, and builds the four existing building-directed fields in world space. The E02.5e.2 development resolver uses these fields. Opted-in combat and field inspection use this movement module. [Activation](PROCEDURAL_COMBAT.md) [Movement integration](TERRAIN_COMBAT.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Interface
 

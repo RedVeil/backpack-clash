@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { reflectCell, reflectPoint } from '../battlefield'
 import { createProceduralRival, type ProceduralRivalProfile } from '../content/proceduralRivals'
 import { smallStartDevelopmentConfig } from '../config'
 import { attachParcel, commitParcels, enumeratePlacements, type TerrainKind } from '../territory'
@@ -12,7 +11,8 @@ import { fixtureCity, grassConfig, placeFixture, prepared, rangedStressBattle, t
 import { observePreparedSiege, observeSiege, resolveSiege } from './fight'
 import { createRng, deriveSeed, formatSeed } from './rng'
 import { prepareRules } from './rules'
-import type { FightResult, GridFrame } from './types'
+import { assertBattleMirror, assertFrameMirror } from './bench/terrainSymmetry'
+import type { FightResult } from './types'
 
 function march(terrain: (x: number, y: number) => TerrainKind, singleSpawn = false) {
   const config = grassConfig(8, 12)
@@ -70,55 +70,11 @@ function oneLane(separation: number, forestGate = false) {
   return { ...battle, battlefield: lane.battlefield }
 }
 
-function assertFrameMirror(forward: GridFrame, reverse: GridFrame, width: number, context: string) {
-  if (forward.hp.join() !== reverse.hp.join() || forward.cycle.join() !== reverse.cycle.join() ||
-      forward.units.length !== reverse.units.length || forward.path.length !== reverse.path.length) {
-    throw new Error(`${context}: frame totals differ`)
-  }
-  for (const [i, unit] of forward.units.entries()) {
-    const other = reverse.units[i]!
-    if (reflectPoint(unit.x, width) !== other.x || unit.y !== other.y || unit.hp !== other.hp ||
-        unit.kind !== other.kind || unit.intent !== other.intent || unit.target !== other.target ||
-        Math.abs(reflectPoint(unit.targetX, width) - other.targetX) > 1e-9 ||
-        unit.targetY !== other.targetY || unit.pathAt !== other.pathAt || unit.pathTiles !== other.pathTiles) {
-      throw new Error(`${context}: unit ${i} differs: ${JSON.stringify([unit, other])}`)
-    }
-  }
-  for (let i = 0; i < forward.path.length; i += 2) {
-    if (reflectCell(forward.path[i]!, width) !== reverse.path[i] || forward.path[i + 1] !== reverse.path[i + 1]) {
-      throw new Error(`${context}: path tile ${i / 2} differs`)
-    }
-  }
-}
 
 function firstUnit(frame: FightResult['frames'][number], side: 'player' | 'enemy') {
   return frame[side].units[0]?.x ?? -1
 }
 
-function assertBattleMirror(battle: ProceduralBattle, context: string, duration?: number) {
-  const [left, right] = battle.cities
-  const reversedBattle = prepared(right, left, battle.rules, battle.seed)
-  const options = { replay: true, audit: true, duration }
-  const { result: fwd, observation } = observePreparedSiege(battle, options)
-  const { result: rev, observation: reversed } = observePreparedSiege(reversedBattle, options)
-  expect([battle.width, battle.height], context).toEqual([reversedBattle.width, reversedBattle.height])
-  expect([rev.endReason, rev.duration, rev.playerKeepDestroyedAt, rev.enemyKeepDestroyedAt], context)
-    .toEqual([fwd.endReason, fwd.duration, fwd.enemyKeepDestroyedAt, fwd.playerKeepDestroyedAt])
-  expect(rev.outcome, context).toBe(fwd.outcome === 'draw' ? 'draw' : fwd.outcome === 'win' ? 'loss' : 'win')
-  expect([rev.playerSpawned, rev.enemySpawned], context).toEqual([fwd.enemySpawned, fwd.playerSpawned])
-  expect([rev.playerDestroyedIds, rev.enemyDestroyedIds], context).toEqual([fwd.enemyDestroyedIds, fwd.playerDestroyedIds])
-  expect(reversed.endGold, context).toEqual([...observation.endGold].reverse())
-  // Either corner flank can report the first blocker when both block at the same instant.
-  const stats = ({ losMs: _los, targetingMs: _targeting, terrainBlocked, buildingBlocked, ...counts }:
-    typeof observation.meter.ranged) => ({ ...counts, blocked: terrainBlocked + buildingBlocked })
-  expect(stats(reversed.meter.ranged), context).toEqual(stats(observation.meter.ranged))
-  expect(rev.frames.length, context).toBe(fwd.frames.length)
-  for (const [i, frame] of fwd.frames.entries()) {
-    assertFrameMirror(frame.player, rev.frames[i]!.enemy, battle.width, `${context} player tick ${i}`)
-    assertFrameMirror(frame.enemy, rev.frames[i]!.player, battle.width, `${context} enemy tick ${i}`)
-  }
-  return { fwd, observation }
-}
 
 describe('prepared terrain combat', () => {
   it('matches a whole all-grass legacy fight including frames and field digests, with the normal guard still active', () => {

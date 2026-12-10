@@ -5,7 +5,10 @@ import {
 import { isPlainObject } from '../snapshot/canonical'
 import type { ConfigIssue } from './errors'
 
+export const PROCEDURAL_COMBAT_RULES = 'procedural-combat:v1' as const
+
 export type ProceduralBattlefieldConfig = Readonly<{
+  combatRules?: typeof PROCEDURAL_COMBAT_RULES
   separation: Readonly<{ min: number; max: number }>
   minHeight: number
   maxWidth: number
@@ -23,8 +26,11 @@ export const PROVISIONAL_PROCEDURAL_BATTLEFIELD: ProceduralBattlefieldConfig = O
 
 export function validateBattlefieldSection(value: unknown, issues: ConfigIssue[]): void {
   const path = 'territory.battlefield'
-  const section = object(value, ['separation', 'minHeight', 'maxWidth', 'maxHeight', 'neutral'], path, issues)
+  const section = object(value, ['combatRules', 'separation', 'minHeight', 'maxWidth', 'maxHeight', 'neutral'], path, issues)
   if (!section) return
+  if (Object.hasOwn(section, 'combatRules') && section.combatRules !== PROCEDURAL_COMBAT_RULES) {
+    issues.push({ code: 'type', path: `${path}.combatRules`, message: 'Unsupported procedural combat rules.' })
+  }
   const width = integer(section.maxWidth, 2, BATTLEFIELD_LIMITS.maxWidth, `${path}.maxWidth`, issues)
   const height = integer(section.maxHeight, 1, BATTLEFIELD_LIMITS.maxHeight, `${path}.maxHeight`, issues)
   integer(section.minHeight, 1, height ?? BATTLEFIELD_LIMITS.maxHeight, `${path}.minHeight`, issues)

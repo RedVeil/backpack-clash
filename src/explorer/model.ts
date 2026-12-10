@@ -319,6 +319,10 @@ export type Metric = {
 
 export function battleMetrics(battle: BattleRecord): Metric[] {
   return [
+    ...(battle.battlefield ? [
+      ready('battlefield', 'Battlefield', `${battle.battlefield.width} × ${battle.battlefield.height}`),
+      ready('battlefield-digest', 'Battlefield digest', battle.battlefield.digest),
+    ] : []),
     ready('outcome', 'Recorded outcome (player)', battle.outcome),
     ready('enemy-outcome', 'Enemy outcome', participantOutcome('enemy', battle.outcome)),
     ready('end-reason', 'End reason', battle.endReason),

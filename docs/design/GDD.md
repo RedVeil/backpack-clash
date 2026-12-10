@@ -21,6 +21,8 @@ Status labels used here: **Approved** (owner decision, E02.1), **Proposed** (pro
 
 **Implementation status (E02.5a).** Headless battlefield assembly projects both territories, their actual terrain and irregular footprints into one envelope. Unowned gaps, the central strip and extra space due to unequal heights start as neutral grass. Centering by territory bounds, rounding odd padding down for the top offset and the example dimensions are provisional. Terrain generation, terrain-aware movement and line of sight, and procedural combat activation are subsequent slices. [BATTLEFIELD](../architecture/BATTLEFIELD.md)
 
+**Implementation status (E02.5e.4).** The procedural development fixture can prepare, record, fight, replay and settle using shared commands. The shipped game remains on the legacy lane. E02.6 supplies the integrated territory and market interface and playtesting. [Procedural combat](../architecture/PROCEDURAL_COMBAT.md)
+
 ### Territory (approved)
 - Cities occupy irregular, tile-based owned territory. It is not one rectangular grid.
 - Starting territories use compact or moderately irregular shapes, never branching shapes. Starting conditions stay identical for every player in the prototype.

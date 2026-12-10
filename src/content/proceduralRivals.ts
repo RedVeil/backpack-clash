@@ -49,17 +49,6 @@ export function createProceduralRival(
     return { ok: false, code: 'invalid-seed', message: 'A fixture needs a mulberry32-1 seed with a uint32 state.' }
   }
 
-  const [first, second] = RECIPES[profile]
-  const firstPrice = shopPrice(rules, first)
-  const secondPrice = shopPrice(rules, second)
-  if (firstPrice === null || secondPrice === null) {
-    return { ok: false, code: 'missing-building', message: `The ${profile} fixture needs ${first} and ${second} in the shop.` }
-  }
-  const cost = firstPrice + secondPrice
-  if (cost > rules.startGold) {
-    return { ok: false, code: 'insufficient-gold', message: `The ${profile} fixture costs ${cost} gold.` }
-  }
-
   let run: RunState
   try {
     run = createRunWithRules(rules, { seed: rng.seed })
@@ -67,6 +56,35 @@ export function createProceduralRival(
     if (!(error instanceof RunCreationError)) throw error
     return { ok: false, code: 'run-creation-failed', cause: error.code, message: error.message }
   }
+  const built = buildProceduralFixture(run, profile, rng)
+  if (!built.ok) return built
+  const committed = executeCommand(built.run, { type: 'commitCity' })
+  if (!committed.ok) return { ok: false, code: 'no-legal-layout', message: committed.message }
+  return { ok: true, city: committed.run.city }
+}
+
+/** Apply an existing fixture recipe to an editable run using the shared build commands. */
+export function buildProceduralFixture(
+  run: RunState, profile: ProceduralRivalProfile, rng: Rng,
+): { ok: true; run: RunState } | Extract<ProceduralRivalResult, { ok: false }> {
+  const { rules } = run
+  if (rules.territory.mode !== 'procedural') {
+    return { ok: false, code: 'legacy-rules', message: 'A procedural fixture requires procedural territory rules.' }
+  }
+  if (!Object.hasOwn(RECIPES, profile)) {
+    return { ok: false, code: 'invalid-profile', message: 'Unknown procedural fixture profile.' }
+  }
+  const [first, second] = RECIPES[profile]
+  const firstPrice = shopPrice(rules, first)
+  const secondPrice = shopPrice(rules, second)
+  if (firstPrice === null || secondPrice === null) {
+    return { ok: false, code: 'missing-building', message: `The ${profile} fixture needs ${first} and ${second} in the shop.` }
+  }
+  const cost = firstPrice + secondPrice
+  if (cost > run.city.gold) {
+    return { ok: false, code: 'insufficient-gold', message: `The ${profile} fixture costs ${cost} gold.` }
+  }
+
   const placementRng = rng.derive(`fixture:${profile}:v1`)
   const firstChoices = candidates(run, first, placementRng.derive('first'))
   const secondChoices = candidates(run, second, placementRng.derive('second'))
@@ -78,8 +96,7 @@ export function createProceduralRival(
     for (const next of secondChoices) {
       const built = executeCommand(placed.run, next)
       if (!built.ok || firstOutputIssue(built.run.city, rules)) continue
-      const committed = executeCommand(built.run, { type: 'commitCity' })
-      if (committed.ok) return { ok: true, city: committed.run.city }
+      return { ok: true, run: built.run }
     }
   }
   return { ok: false, code: 'no-legal-layout', message: `This start cannot fit the ${profile} fixture legally.` }

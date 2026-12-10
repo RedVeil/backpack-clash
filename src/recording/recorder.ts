@@ -2,11 +2,19 @@ import type { SnapshotLibrary } from '../persistence/types'
 import {
   battleRecordFromFight,
   captureCityContent,
+  canonicalEqual,
   contentFingerprint,
   createOccurrence,
   fingerprintBalance,
+  SnapshotConflictError,
 } from '../snapshot/index'
 import type { CitySnapshotContent, SnapshotOccurrence, SnapshotOrigin } from '../snapshot/types'
+import { PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
+import type { GameConfig } from '../config/types'
+import type { ProceduralBattle } from '../sim/battlePreparation'
+import { proceduralCombatEnabled } from '../sim/battleMode'
+import { resolvePreparedSiege } from '../sim/fight'
+import { recordBattlefield } from './battlefield'
 import { formatSeed, parseSeedState } from '../sim/rng'
 import type { City, FightResult } from '../sim/types'
 import type { Clock } from './clock'
@@ -71,6 +79,9 @@ export type BattleAttempt = {
   enemyOccurrence: SnapshotOccurrence | null
   enemyCapturedAt: string | null
   fight: FightResult | null
+  prepared?: ProceduralBattle
+  battlefield?: ReturnType<typeof recordBattlefield>
+  replay?: boolean
   /** Seed captured when the attempt began. A retry does not replace it. */
   seed: string
   phase: AttemptPhase
@@ -89,6 +100,7 @@ export type RecordRequest = {
   player: PlayerCommit
   /** Used only when `attempt` is null. A retry keeps the attempt's seed. */
   seed: string
+  prepared?: { commitmentId: string; battle: ProceduralBattle; opponent: OpponentSpec; replay: boolean }
   selectOpponent: (battle: BattleSimContext) => OpponentSpec
   resolve: (player: City, enemy: City, battle: BattleSimContext) => FightResult
 }
@@ -96,6 +108,10 @@ export type RecordRequest = {
 export type RecordResult =
   | { ok: true; attempt: BattleAttempt; fight: FightResult; enemy: City }
   | { ok: false; attempt: BattleAttempt | null; error: unknown }
+
+export class DuplicateBattleRecordingError extends Error {
+  readonly code = 'duplicate-battle-recording'
+}
 
 export type RecorderOptions = {
   appVersion: string
@@ -119,7 +135,13 @@ export class BattleRecorder {
   async record(input: RecordRequest): Promise<RecordResult> {
     let attempt = input.attempt
     try {
-      if (!attempt) attempt = this.begin(input.player, input.seed)
+      if (!attempt) {
+        const key = input.prepared ? contentFingerprint(input.prepared.commitmentId) : undefined
+        if (key && await this.library.getBattle(`battle-${key}`)) {
+          throw new DuplicateBattleRecordingError('This commitment already has a battle recording.')
+        }
+        attempt = this.begin(input, key)
+      }
       return await this.advance(attempt, input)
     } catch (error) {
       return { ok: false, attempt, error }
@@ -148,7 +170,7 @@ export class BattleRecorder {
     }
   }
 
-  private captureCity(player: PlayerCommit) {
+  private captureCity(player: PlayerCommit, rulesVersion = this.options.rulesVersion, occurrenceId?: string) {
     const balanceConfig = frozenCopy(this.options.balanceConfig)
     const balanceFingerprint = fingerprintBalance(balanceConfig)
     const city = structuredClone(player.city)
@@ -157,11 +179,11 @@ export class BattleRecorder {
       round: player.round,
       wins: player.wins,
       losses: player.losses,
-      rulesVersion: this.options.rulesVersion,
+      rulesVersion,
       balanceFingerprint,
     })
     const occurrence = createOccurrence({
-      occurrenceId: this.clock.newId(),
+      occurrenceId: occurrenceId ?? this.clock.newId(),
       contentId: contentFingerprint(content),
       runId: player.runId,
       capturedAt: this.clock.now(),
@@ -172,7 +194,7 @@ export class BattleRecorder {
       runId: player.runId,
       balanceFingerprint,
       balanceConfig,
-      rulesVersion: this.options.rulesVersion,
+      rulesVersion,
       appVersion: this.options.appVersion,
       city,
       content,
@@ -180,10 +202,26 @@ export class BattleRecorder {
     }
   }
 
-  private begin(player: PlayerCommit, seed: string): BattleAttempt {
-    const canonicalSeed = formatSeed(parseSeedState(seed))
-    const captured = this.captureCity(player)
-    return {
+  private begin(input: RecordRequest, key?: string): BattleAttempt {
+    const canonicalSeed = formatSeed(parseSeedState(input.seed))
+    const { prepared } = input
+    const config = this.options.balanceConfig as GameConfig | null
+    const section = config?.territory
+    if (prepared) {
+      const battle = prepared.battle
+      if (!proceduralCombatEnabled(battle.rules) || battle.seed !== canonicalSeed ||
+          !canonicalEqual(battle.rules.config, config) ||
+          !canonicalEqual(battle.cities[0], input.player.city) ||
+          !canonicalEqual(battle.cities[1], prepared.opponent.city)) {
+        throw new Error('The prepared battlefield does not match the recording inputs.')
+      }
+    } else if (section?.mode === 'procedural') {
+      throw new Error('Procedural combat recording requires a prepared battlefield.')
+    }
+    const captured = this.captureCity(
+      input.player, prepared ? PROCEDURAL_COMBAT_RULES : undefined, key ? `player-${key}` : undefined,
+    )
+    const attempt: BattleAttempt = {
       runId: captured.runId,
       balanceFingerprint: captured.balanceFingerprint,
       balanceConfig: captured.balanceConfig,
@@ -192,8 +230,8 @@ export class BattleRecorder {
       playerCity: captured.city,
       playerContent: captured.content,
       playerOccurrence: captured.occurrence,
-      enemyOccurrenceId: this.clock.newId(),
-      battleId: this.clock.newId(),
+      enemyOccurrenceId: key ? `opponent-${key}` : this.clock.newId(),
+      battleId: key ? `battle-${key}` : this.clock.newId(),
       enemyCity: null,
       enemyContent: null,
       enemyOccurrence: null,
@@ -202,6 +240,13 @@ export class BattleRecorder {
       seed: canonicalSeed,
       phase: 'player',
     }
+    if (prepared) {
+      this.attachEnemy(attempt, prepared.opponent)
+      attempt.prepared = prepared.battle
+      attempt.battlefield = recordBattlefield(prepared.battle)
+      attempt.replay = prepared.replay
+    }
+    return attempt
   }
 
   private async advance(attempt: BattleAttempt, input: RecordRequest): Promise<RecordResult> {
@@ -209,7 +254,7 @@ export class BattleRecorder {
       return doneResult(attempt)
     }
     if (attempt.phase === 'player') {
-      await this.library.commitSnapshot(attempt.playerContent, attempt.playerOccurrence, attempt.balanceConfig)
+      attempt.playerOccurrence = await this.commitParticipant(attempt, attempt.playerContent, attempt.playerOccurrence)
       attempt.phase = 'opponent'
     }
     if (attempt.phase === 'opponent') {
@@ -219,7 +264,7 @@ export class BattleRecorder {
       if (!attempt.enemyContent || !attempt.enemyOccurrence) {
         throw new Error('The opponent snapshot was not prepared.')
       }
-      await this.library.commitSnapshot(attempt.enemyContent, attempt.enemyOccurrence, attempt.balanceConfig)
+      attempt.enemyOccurrence = await this.commitParticipant(attempt, attempt.enemyContent, attempt.enemyOccurrence)
       attempt.phase = 'battle'
     }
     if (attempt.phase === 'battle') {
@@ -227,7 +272,14 @@ export class BattleRecorder {
         throw new Error('The opponent snapshot was not prepared.')
       }
       if (!attempt.fight) {
-        attempt.fight = input.resolve(attempt.playerCity, attempt.enemyCity, battleContext(attempt))
+        attempt.fight = attempt.prepared
+          ? resolvePreparedSiege(attempt.prepared, { replay: attempt.replay })
+          : input.resolve(attempt.playerCity, attempt.enemyCity, battleContext(attempt))
+        if (attempt.prepared) {
+          Object.freeze(attempt.fight.playerDestroyedIds)
+          Object.freeze(attempt.fight.enemyDestroyedIds)
+          Object.freeze(attempt.fight)
+        }
       }
       await this.library.commitBattle(
         battleRecordFromFight({
@@ -237,12 +289,30 @@ export class BattleRecorder {
           rulesVersion: attempt.rulesVersion,
           balanceFingerprint: attempt.balanceFingerprint,
           seed: attempt.seed,
+          battlefield: attempt.battlefield,
           fight: attempt.fight,
         }),
       )
       attempt.phase = 'done'
     }
     return doneResult(attempt)
+  }
+
+  private async commitParticipant(
+    attempt: BattleAttempt, content: CitySnapshotContent, occurrence: SnapshotOccurrence,
+  ): Promise<SnapshotOccurrence> {
+    try {
+      await this.library.commitSnapshot(content, occurrence, attempt.balanceConfig)
+      return occurrence
+    } catch (error) {
+      if (!attempt.prepared || !(error instanceof SnapshotConflictError)) throw error
+      // Another controller can have written the same participant for this commitment.
+      // Reuse its timestamp only when the rest of the occurrence agrees.
+      const stored = await this.library.getOccurrence(occurrence.occurrenceId)
+      if (!stored || !canonicalEqual({ ...occurrence, capturedAt: stored.capturedAt }, stored)) throw error
+      await this.library.commitSnapshot(content, stored, attempt.balanceConfig)
+      return stored
+    }
   }
 
   private attachEnemy(attempt: BattleAttempt, spec: OpponentSpec): void {

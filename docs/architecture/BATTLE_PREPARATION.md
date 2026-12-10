@@ -1,6 +1,6 @@
 # Battlefield and deployment preparation · E02.5e.1
 
-The headless preparation entry point accepts two cities after opponent selection and produces one immutable battle context. The shipped Ready flow, resolver, recording and replay still run the legacy lane. The development harness resolves movement and tower LOS using the prepared field under the existing gameplay guard. [Prepared movement](TERRAIN_COMBAT.md) · [Prepared tower fire](TERRAIN_LOS.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
+The headless preparation entry point accepts two cities after opponent selection and produces one immutable battle context. The shipped game uses the legacy lane. Procedural Ready, combat, recording and replay use this field when the development configuration opts in. [Activation and recording](PROCEDURAL_COMBAT.md) [Prepared movement](TERRAIN_COMBAT.md) · [Prepared tower fire](TERRAIN_LOS.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Interfaces
 
@@ -65,6 +65,7 @@ After generation, preparation checks the actual footprint occupancy in a separat
 | `invalid-deployment` | Procedural output cannot spawn. The issues identify the buildings, cells and reasons. |
 | `permanent-terrain-obstruction` | Permanent terrain prevents the required frontage, endpoint, or output-to-HQ routes, or isolates an HQ. Connectivity lists the side and world cell of each affected output in `outputsWithoutHeadquartersRoute`. An isolated HQ report names its side. |
 | `neutral-generation-failed` | The neutral generator could not produce a field, with its cause and attempt count. Examples include impossible route geometry, composition quotas and exhausted route reservations. |
+| `movement-cost-overflow` | The actual field and its terrain and building costs cannot fit the flow distance sentinel. |
 | `route-inspection-failed` | The post-generation occupancy query rejected its inputs. Includes the route query's cause. |
 
 ## Integration audit and handoff

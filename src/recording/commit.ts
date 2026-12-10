@@ -1,10 +1,19 @@
+import { createProceduralRival, type ProceduralRivalProfile } from '../content/proceduralRivals'
+import { prepareBattle, type ProceduralBattle } from '../sim/battlePreparation'
+import { battleModeSupported, proceduralCombatEnabled } from '../sim/battleMode'
+import { battleCommitmentId, executeCommand, type RejectionCode } from '../sim/commands'
+import { BattlePreparationError, resolveSiege } from '../sim/fight'
 import { firstOutputIssue, type OutputIssue } from '../sim/facing'
 import { lockAllBuildings } from '../sim/placement'
-import { battleSeed } from '../sim/rng'
+import { battleSeed, deriveSeed } from '../sim/rng'
 import type { City, FightResult, RunState } from '../sim/types'
 import type { SimRules } from '../sim/rules'
+import { scriptedRivalForWins } from './scriptedRival'
 import type { SnapshotOrigin } from '../snapshot/types'
-import type { BattleAttempt, BattleRecorder, BattleSimContext, OpponentSpec } from './recorder'
+import {
+  DuplicateBattleRecordingError, type BattleAttempt, type BattleRecorder, type BattleSimContext,
+  type OpponentSpec, type RecordRequest,
+} from './recorder'
 
 export type { OutputIssue }
 export { firstOutputIssue }
@@ -13,15 +22,19 @@ export type CommitInput = {
   run: RunState
   runId: string
   origin: SnapshotOrigin
-  selectOpponent: (encounter: { round: number; wins: number }, battle: BattleSimContext) => OpponentSpec
-  resolve: (player: City, enemy: City, battle: BattleSimContext) => FightResult
+  selectOpponent?: (encounter: { round: number; wins: number }, battle: BattleSimContext) => OpponentSpec
+  resolve?: (player: City, enemy: City, battle: BattleSimContext) => FightResult
+  /** The default procedural opponent recipe. Its seed derives from the battle seed. */
+  proceduralProfile?: ProceduralRivalProfile
+  replay?: boolean
 }
 
 export type CommitResult =
   | { status: 'ignored'; run: RunState }
   | { status: 'invalid'; run: RunState; issue: OutputIssue }
+  | { status: 'rejected'; run: RunState; code: RejectionCode; message: string }
   | { status: 'failed'; run: RunState; attempt: BattleAttempt | null; error: unknown }
-  | { status: 'recorded'; run: RunState; attempt: BattleAttempt; fight: FightResult; enemy: City }
+  | { status: 'recorded'; run: RunState; attempt: BattleAttempt; fight: FightResult; enemy: City; prepared?: ProceduralBattle }
   | { status: 'duplicate'; run: RunState }
   | { status: 'refused'; run: RunState; code: 'run-complete' | 'wrong-phase' | 'stale-battle' | 'unsupported-mode' }
 
@@ -42,6 +55,7 @@ export function createCommitController() {
   let inflight = false
   let attempt: BattleAttempt | null = null
   let bound: BoundRecording | null = null
+  let prepared: RecordRequest['prepared']
   const recorded = new Set<string>()
 
   function sameRecording(run: RunState): boolean {
@@ -56,10 +70,14 @@ export function createCommitController() {
   }
 
   function refusal(run: RunState): CommitResult | null {
-    if (run.rules.territory.mode !== 'legacy') return { status: 'refused', run, code: 'unsupported-mode' }
+    if (!battleModeSupported(run.rules, run.city)) return { status: 'refused', run, code: 'unsupported-mode' }
     if (run.over) return { status: 'refused', run, code: 'run-complete' }
     if (run.phase !== 'committed' || !run.commitment) return { status: 'refused', run, code: 'wrong-phase' }
-    if (attempt) {
+    if (run.commitment.id !== battleCommitmentId(run.runKey, run.seed, run.round) ||
+        run.commitment.seed !== run.seed || run.commitment.round !== run.round) {
+      return { status: 'refused', run, code: 'stale-battle' }
+    }
+    if (attempt || prepared) {
       if (!sameRecording(run)) return { status: 'refused', run, code: 'stale-battle' }
       return null
     }
@@ -88,8 +106,12 @@ export function createCommitController() {
   ): Promise<CommitResult> {
     try {
       const recorder = await openRecorder()
+      const select = input.selectOpponent ?? ((encounter) => scriptedRivalForWins(encounter, run.rules))
+      const resolve = input.resolve ?? ((player, enemy, battle) =>
+        resolveSiege(player, enemy, { rules: run.rules, seed: battle.seed, replay: input.replay ?? true }))
       const result = await recorder.record({
         attempt,
+        prepared,
         player: {
           city: run.city,
           round: run.round,
@@ -99,12 +121,18 @@ export function createCommitController() {
           runId: input.runId,
         },
         seed: battleSeed(run.seed, run.round),
-        selectOpponent: (battle) => input.selectOpponent({ round: battle.round, wins: battle.wins }, battle),
-        resolve: (player, enemy, battle) => input.resolve(player, enemy, battle),
+        selectOpponent: (battle) => select({ round: battle.round, wins: battle.wins }, battle),
+        resolve,
       })
       if (!result.ok) {
+        if (result.error instanceof DuplicateBattleRecordingError) {
+          attempt = null
+          prepared = undefined
+          bound = null
+          return { status: 'duplicate', run: input.run }
+        }
         attempt = result.attempt
-        if (attempt) remember(run)
+        if (attempt || prepared) remember(run)
         else bound = null
         return { status: 'failed', run, attempt, error: result.error }
       }
@@ -112,12 +140,20 @@ export function createCommitController() {
       if (commitment) recorded.add(commitment.id)
       attempt = null
       bound = null
+      const field = result.attempt.prepared
+      prepared = undefined
       const stamped = commitment
-        ? { ...run, commitment: { ...commitment, recordId: result.attempt.battleId } }
+        ? {
+            ...run,
+            commitment: {
+              ...commitment, recordId: result.attempt.battleId,
+              ...(field ? { procedural: { prepared: field, recordId: result.attempt.battleId, fight: result.fight } } : {}),
+            },
+          }
         : run
-      return { status: 'recorded', run: stamped, attempt: result.attempt, fight: result.fight, enemy: result.enemy }
+      return { status: 'recorded', run: stamped, attempt: result.attempt, fight: result.fight, enemy: result.enemy, prepared: field }
     } catch (error) {
-      if (!attempt) bound = null
+      if (!attempt && !prepared) bound = null
       return { status: 'failed', run, attempt, error }
     } finally {
       inflight = false
@@ -129,27 +165,71 @@ export function createCommitController() {
       return inflight
     },
     get pending(): boolean {
-      return attempt !== null
+      return attempt !== null || prepared !== undefined
     },
     reset(): void {
       if (inflight) return
       attempt = null
       bound = null
+      prepared = undefined
       recorded.clear()
     },
     commit(openRecorder: () => Promise<BattleRecorder>, input: CommitInput): Promise<CommitResult> {
       if (inflight) return Promise.resolve({ status: 'ignored', run: input.run })
-      const refused = refusal(input.run)
-      if (refused) return Promise.resolve(refused)
-      if (!attempt) {
-        const issue = firstOutputIssue(input.run.city, input.run.rules)
-        if (issue) return Promise.resolve({ status: 'invalid', run: input.run, issue })
+      let run = input.run
+      const procedural = proceduralCombatEnabled(run.rules)
+      if (procedural && run.phase === 'build' && !prepared && !attempt) {
+        const committed = executeCommand(run, { type: 'commitCity' })
+        if (!committed.ok) {
+          return Promise.resolve({ status: 'rejected', run, code: committed.code, message: committed.message })
+        }
+        run = committed.run
       }
-      const locked = !attempt && input.run.city.buildings.every((building) => building.locked)
-      const run = attempt || locked ? input.run : { ...input.run, city: lockAllBuildings(input.run.city) }
+      const refused = refusal(run)
+      if (refused) return Promise.resolve(refused)
+      if (!attempt && !prepared) {
+        const issue = firstOutputIssue(run.city, run.rules)
+        if (issue) return Promise.resolve({ status: 'invalid', run: input.run, issue })
+        if (procedural) {
+          try {
+            prepared = prepareRecording(input, run)
+            remember(run)
+          } catch (error) {
+            return Promise.resolve({ status: 'failed', run: input.run, attempt: null, error })
+          }
+        } else if (!run.city.buildings.every(building => building.locked)) {
+          run = { ...run, city: lockAllBuildings(run.city) }
+        }
+      }
       inflight = true
       return finish(openRecorder, run, input)
     },
+  }
+}
+
+function prepareRecording(input: CommitInput, run: RunState): NonNullable<RecordRequest['prepared']> {
+  const { rules, round, wins } = run
+  const seed = battleSeed(run.seed, round)
+  const opponent = input.selectOpponent
+    ? input.selectOpponent({ round, wins }, { config: rules.config, round, wins, seed })
+    : proceduralFixture(input.proceduralProfile ?? 'mixed', seed, run)
+  const result = prepareBattle(run.city, opponent.city, rules, seed)
+  if (!result.ok) throw new BattlePreparationError(result)
+  if (result.context.mode !== 'procedural') throw new Error('Expected a procedural battlefield.')
+  // Retain the opponent snapshot inputs even if storage is temporarily unavailable.
+  return {
+    commitmentId: run.commitment!.id,
+    battle: result.context, opponent: structuredClone(opponent), replay: input.replay ?? true,
+  }
+}
+
+function proceduralFixture(profile: ProceduralRivalProfile, seed: string, run: RunState): OpponentSpec {
+  const fixture = createProceduralRival(profile, deriveSeed(seed, 'opponent'), run.rules)
+  if (!fixture.ok) throw Object.assign(new Error(fixture.message), { code: fixture.code })
+  return {
+    city: fixture.city,
+    round: run.round, wins: 0, losses: 0,
+    origin: { type: 'scripted', agent: 'createProceduralRival', profile },
   }
 }
 

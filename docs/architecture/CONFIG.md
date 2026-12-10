@@ -294,3 +294,8 @@ The original plan left seeds for a later slice. This slice added `mulberry32-1` 
 - Rival layouts that match the authored 30-column sizes use the historical builder, including one covered barracks door on tiers 5–9. Other grids and footprints place only legal buildings. See [INJECTION](INJECTION.md).
 - `ShopKind` is the shipped union. Adding a shop id is a catalogue change, not a numeric edit.
 - Optional rules arguments on economy, placement, and the other helpers still fall back to `shippedRules()`. The fight loop and both scenes pass rules explicitly. The list is in [INJECTION](INJECTION.md).
+
+
+### Procedural combat opt-in
+
+A procedural schema 2 document can set `territory.battlefield.combatRules` to `"procedural-combat:v1"`. Supply the full explicit battlefield section with the activation marker. Existing documents without the marker keep their fingerprints and territory-only behavior. The shipped default is the legacy document. See [supported configurations and provenance](PROCEDURAL_COMBAT.md#supported-configurations).

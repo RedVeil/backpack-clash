@@ -1,6 +1,7 @@
 import type { BuildingKind, Facing, ShopKind, UnitKind } from '../balance'
 import type { MarketState } from '../market/types'
 import type { Territory } from '../territory/types'
+import type { ProceduralBattle } from './battlePreparation'
 import type { SimRules } from './rules'
 
 /** What a unit is trying to do on this frame. */
@@ -68,6 +69,8 @@ export type BattleCommitment = {
   round: number
   seed: string
   recordId: string | null
+  /** Present on a recorded procedural commitment until settlement. */
+  procedural?: { readonly prepared: ProceduralBattle; readonly fight: FightResult; readonly recordId: string }
 }
 
 export type RunState = {
