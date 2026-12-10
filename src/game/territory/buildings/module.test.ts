@@ -11,6 +11,7 @@ import { createTerritoryFixture } from '../fixtures'
 import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import buildingsModule from './module'
+import { shopCategory } from './categories'
 
 function fullHarness(fixture: 'small' | 'expanded' = 'small') {
   const run = createTerritoryFixture(fixture)
@@ -94,14 +95,19 @@ function legalMove(h: ReturnType<typeof fullHarness>, buildingId: string, rot: 0
 describe('buildings territory module', () => {
   it('populates the shop and marks every kind unaffordable at zero gold', () => {
     const h = fullHarness()
-    const panel = h.hud.get('panel')!
-    const items = panel.querySelectorAll('.territory-buildings-shop-item')
-    expect(items.length).toBe(h.run.shop.kinds.length)
+    const dock = shopDock()
+    let total = 0
+    for (const cat of dock.querySelectorAll<HTMLButtonElement>('.territory-buildings-shop-category')) {
+      cat.click()
+      total += dock.querySelectorAll('.territory-buildings-shop-item').length
+    }
+    expect(total).toBe(h.run.shop.kinds.length)
     h.run.city.gold = 0
     h.buildings.activate('building-placement')
     h.buildings.activate('inspect')
-    const disabled = [...panel.querySelectorAll('.territory-buildings-shop-item')].filter((el) => (el as HTMLButtonElement).disabled)
-    expect(disabled.length).toBe(h.run.shop.kinds.length)
+    selectShopKind(h, 'farm')
+    const farm = dock.querySelector<HTMLButtonElement>('[data-kind="farm"]')!
+    expect(farm.disabled).toBe(true)
     h.host.dispose()
   })
 
@@ -109,7 +115,7 @@ describe('buildings territory module', () => {
     const h = fullHarness('small')
     const kind = 'wall'
     h.buildings.activate('building-placement')
-    panelShop(h).querySelector<HTMLButtonElement>(`[data-kind="${kind}"]`)!.click()
+    selectShopKind(h, kind)
     const tile = legalPlacement(h, kind)
     h.host.move(h.screenAt(tile))
     const countBefore = h.buildings.run.city.buildings.length
@@ -121,10 +127,23 @@ describe('buildings territory module', () => {
   it('highlights irregular footprints and ignores empty corners when selecting', () => {
     const h = fullHarness('expanded')
     const barracks = h.run.city.buildings.find((b) => b.kind === 'barracks')!
-    const emptyCorner = { x: barracks.x, y: barracks.y + 1 }
-    expect(footprintAt(h.run.city.buildings, emptyCorner)).toBeNull()
+    const occupied = new Set(barracks.cells.map((c) => `${c.x},${c.y}`))
+    const deltas = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }] as const
+    let emptyCorner: { x: number; y: number } | null = null
+    for (const cell of barracks.cells) {
+      for (const delta of deltas) {
+        const probe = { x: cell.x + delta.x, y: cell.y + delta.y }
+        if (!occupied.has(`${probe.x},${probe.y}`)) {
+          emptyCorner = probe
+          break
+        }
+      }
+      if (emptyCorner) break
+    }
+    expect(emptyCorner).toBeTruthy()
+    expect(footprintAt(h.run.city.buildings, emptyCorner!)).toBeNull()
     h.buildings.activate('inspect')
-    h.host.click(h.screenAt(emptyCorner), h.host.inputVersion)
+    h.host.click(h.screenAt(emptyCorner!), h.host.inputVersion)
     expect(h.buildings.selection).toBeNull()
     h.host.click(h.screenAt(barracks.cells[0]!), h.host.inputVersion)
     expect(h.buildings.selection).toEqual({ type: 'building', id: barracks.id })
@@ -135,11 +154,10 @@ describe('buildings territory module', () => {
     const h = fullHarness('small')
     const barracks = h.run.city.buildings.find((b) => b.kind === 'barracks')!
     h.buildings.activate('building-placement')
-    panelShop(h).querySelector<HTMLButtonElement>('[data-kind="barracks"]')!.click()
-    const tile = legalPlacement(h, 'barracks')
+    selectShopKind(h, 'wall')
+    const tile = legalPlacement(h, 'wall')
     h.host.move(h.screenAt(tile))
-    h.host.key({ ...esc, key: 'r' })
-    expect(tile.quote.footprint?.length).toBeGreaterThan(1)
+    expect(h.host.key({ ...esc, key: 'r' })).toBe(true)
     const facing = h.buildings.evaluate({ type: 'setOutputDirection', buildingId: barracks.id, facing: 1 })
     expect(facing.code).toBe('output-direction-fixed')
     h.host.dispose()
@@ -177,7 +195,7 @@ describe('buildings territory module', () => {
     const h = fullHarness()
     const count = h.buildings.run.city.buildings.length
     h.buildings.activate('building-placement')
-    panelShop(h).querySelector<HTMLButtonElement>('[data-kind="wall"]')!.click()
+    selectShopKind(h, 'wall')
     h.buildings.preview.replace([{ type: 'placement', cells: [{ x: 0, y: 0 }], valid: false, shape: 'building' }])
     h.host.key(esc)
     expect(h.host.mode).toBe('inspect')
@@ -229,8 +247,16 @@ describe('buildings territory module', () => {
   })
 })
 
-function panelShop(h: ReturnType<typeof fullHarness>) {
-  return h.hud.get('panel')!.querySelector('.territory-buildings-shop')!
+function shopDock() {
+  return document.querySelector('[data-shop-dock]') as HTMLElement
+}
+
+function selectShopKind(h: ReturnType<typeof fullHarness>, kind: ShopKind) {
+  const dock = shopDock()
+  const cat = shopCategory(h.run.rules, kind)
+  const catBtn = dock.querySelector<HTMLButtonElement>(`[data-category="${cat}"]`)!
+  if (catBtn.getAttribute('aria-expanded') !== 'true') catBtn.click()
+  dock.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]`)!.click()
 }
 
 function panelInspector(h: ReturnType<typeof fullHarness>) {

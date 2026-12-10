@@ -98,15 +98,21 @@ export function bindTerritoryInput(
     host.camera.zoomBy(Math.exp(-Math.max(-600, Math.min(600, delta)) * 0.002), point)
   }, { signal, passive: false })
 
+  const blocksShortcut = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return true
+    const tag = target.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+    return target.isContentEditable
+  }
+
   window.addEventListener('keydown', (event) => {
     const target = event.target
     if (!(target instanceof HTMLElement) || (target !== canvas && !hud.contains(target))) return
+    if (blocksShortcut(target)) return
     if (event.key === 'Escape') {
       stop(null)
-    } else if (target !== canvas) {
-      return
     }
-    if (event.key === ' ') {
+    if (event.key === ' ' && target === canvas) {
       space = true
       event.preventDefault()
       return

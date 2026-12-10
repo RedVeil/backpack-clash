@@ -47,6 +47,7 @@ const module: InteractionModule<'buildings'> = {
     toolsRoot.classList.add('territory-buildings-tools')
     const panelRoot = context.mountHud('panel')
     panelRoot.classList.add('territory-buildings-panel')
+    const panelSlot = panelRoot
 
     let armed: ShopKind | null = null
     let tool: PlacementTool | null = null
@@ -79,9 +80,8 @@ const module: InteractionModule<'buildings'> = {
     }, { signal: context.signal })
     toolsRoot.append(placeBtn, inspectBtn, rotateBtn, facingBtn)
 
-    const shopHost = document.createElement('div')
-    panelRoot.append(shopHost)
-    const shop = mountBuildingShop(shopHost, {
+    const playRoot = typeof document !== 'undefined' ? document.querySelector('.territory-play') : null
+    const shop = mountBuildingShop({
       onSelect(kind) {
         if (armed === kind && tool?.mode === 'place') {
           disarm()
@@ -100,6 +100,9 @@ const module: InteractionModule<'buildings'> = {
         context.activate('building-placement')
       },
     }, context.signal)
+    const shopParent = playRoot ?? (typeof document !== 'undefined' ? document.body : panelRoot)
+    shopParent.append(shop.dock)
+    context.signal.addEventListener('abort', () => shop.dock.remove(), { once: true })
 
     const inspectorHost = document.createElement('div')
     panelRoot.append(inspectorHost)
@@ -168,7 +171,7 @@ const module: InteractionModule<'buildings'> = {
     }
 
     function syncHud() {
-      shop.sync(context.run, armed)
+      shop.sync(context.run, armed, !panelSlot.hidden)
       const selected = buildingForTool(context, tool)
       const hint = lastInspectorHint ?? localHint
       inspector.sync(context.run, selected, inspectorTool(), hint)

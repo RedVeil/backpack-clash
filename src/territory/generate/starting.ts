@@ -16,6 +16,25 @@ import { assignTerrain, baseWeights, buildableWeights, drawTerrain, resolveWeigh
 import { DEFAULT_MAX_ATTEMPTS, TerritoryGenerationError } from './types'
 import type { StartingAcceptance, StartingTerritoryParams } from './types'
 
+function headquartersGrassSize(params: StartingTerritoryParams): { w: number; h: number } {
+  const reserve = params.headquartersGrass
+  return reserve ? { w: reserve.width, h: reserve.height } : { w: params.buildable.minRectWidth, h: params.buildable.minRectHeight }
+}
+
+function grassReservationRect(
+  rng: Rng,
+  spot: { x: number; y: number; w: number; h: number },
+  size: { w: number; h: number },
+): { x: number; y: number; w: number; h: number } {
+  const offX = spot.w > size.w ? randomInt(rng, spot.w - size.w + 1) : 0
+  const offY = spot.h > size.h ? randomInt(rng, spot.h - size.h + 1) : 0
+  return { x: spot.x + offX, y: spot.y + offY, w: size.w, h: size.h }
+}
+
+function tileInRect(tile: { x: number; y: number }, rect: { x: number; y: number; w: number; h: number }): boolean {
+  return tile.x >= rect.x && tile.x < rect.x + rect.w && tile.y >= rect.y && tile.y < rect.y + rect.h
+}
+
 export type StartingTerritoryResult = {
   territory: Territory
   metrics: TerritoryMetrics
@@ -85,6 +104,10 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
       continue
     }
 
+    const spot = spots[randomInt(terrainRng, spots.length)]
+    const grassRect = grassReservationRect(terrainRng, spot, headquartersGrassSize(params))
+    const headquartersReserve = { rect: grassRect, kinds: ['grass' as const] as readonly TerrainKind[] }
+
     let tiles: ParcelTile[]
     if (constrained) {
       let cc = countConstraints.get(tileCount)
@@ -97,20 +120,20 @@ export function generateStartingTerritoryDetailed(rng: Rng, params: StartingTerr
         lastReason = solved.reason
         continue
       }
-      const spot = spots[randomInt(terrainRng, spots.length)]
-      tiles = assignCounted(terrainRng, coords, solved.counts, params.terrain.clustering, { rect: spot, kinds: buildable.terrains })
+      tiles = assignCounted(terrainRng, coords, solved.counts, params.terrain.clustering, headquartersReserve)
       const broken = compositionViolations(tiles, cc)
-      if (broken.length > 0) throw new TerritoryGenerationError('internal-invalid', `Generated composition broke its constraints: ${broken.join('; ')}`)
+      if (broken.length > 0) {
+        lastReason = `headquarters grass reservation broke composition: ${broken.join('; ')}`
+        continue
+      }
     } else {
       const weights = resolveWeights(terrainRng, params.terrain)
       const forBuildable = buildableWeights(weights, baseWeights(params.terrain), buildable.terrains)
       tiles = assignTerrain(terrainRng, coords, weights, params.terrain.clustering)
 
-      const spot = spots[randomInt(terrainRng, spots.length)]
       for (const t of tiles) {
-        if (t.x >= spot.x && t.x < spot.x + spot.w && t.y >= spot.y && t.y < spot.y + spot.h) {
-          t.terrain = drawTerrain(terrainRng, forBuildable)
-        }
+        if (tileInRect(t, grassRect)) t.terrain = 'grass'
+        else if (tileInRect(t, spot)) t.terrain = drawTerrain(terrainRng, forBuildable)
       }
       topUpBuildable(terrainRng, tiles, buildable.terrains, buildable.minTiles, forBuildable)
     }

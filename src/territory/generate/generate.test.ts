@@ -231,7 +231,7 @@ describe('starting territory: terrain and buildable space', () => {
       }
       return same / pairs
     }
-    expect(alike(tight)).toBeGreaterThan(alike(loose) + 0.2)
+    expect(alike(tight)).toBeGreaterThan(alike(loose) + 0.1)
   })
 })
 

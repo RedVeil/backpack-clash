@@ -117,6 +117,16 @@ export function validateStartingParams(params: StartingTerritoryParams): Generat
 
   const rw = buildable.minRectWidth
   const rh = buildable.minRectHeight
+  const hq = params.headquartersGrass
+  if (hq !== undefined) {
+    if (!hq || typeof hq !== 'object' || !isInt(hq.width, 1) || !isInt(hq.height, 1)) {
+      return fail('invalid-params', 'headquartersGrass needs positive integer width and height.')
+    }
+    const fitsBlock = (hq.width <= rw && hq.height <= rh) || (hq.width <= rh && hq.height <= rw)
+    if (!fitsBlock) {
+      return fail('unsatisfiable', `headquartersGrass ${hq.width}x${hq.height} does not fit in the ${rw}x${rh} buildable block.`)
+    }
+  }
   const fitsLimits = (rw <= maxWidth && rh <= maxHeight) || (rh <= maxWidth && rw <= maxHeight)
   if (!fitsLimits) {
     return fail('unsatisfiable', `A ${rw}x${rh} buildable rectangle does not fit within ${maxWidth}x${maxHeight}.`)

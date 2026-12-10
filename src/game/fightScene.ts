@@ -19,7 +19,7 @@ import {
   drawPreparedTerrain,
   focusLaneCamera,
 } from './draw'
-import { ensureHud, hideTooltip, placeFightLabels, renderHud, showTooltip } from './hud'
+import { dismissFightOverlay, ensureHud, hideTooltip, placeFightLabels, renderHud, showTooltip } from './hud'
 
 const SPEED = 1.25
 type FightCityView = Pick<RunState, 'city' | 'rules' | 'shop' | 'round' | 'wins' | 'losses'>
@@ -129,7 +129,8 @@ export class FightScene extends Phaser.Scene {
     const resize = (size: Phaser.Structs.Size) => this.layout(size.width, size.height)
     this.scale.on('resize', resize)
     this.input.mouse?.disableContextMenu()
-    this.input.keyboard?.on('keydown-SPACE', () => this.finish())
+    const onSpace = () => this.finish()
+    this.input.keyboard?.on('keydown-SPACE', onSpace)
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (pointer.button !== 2) return
       this.panning = true
@@ -154,8 +155,9 @@ export class FightScene extends Phaser.Scene {
     })
     this.events.once('shutdown', () => {
       this.scale.off('resize', resize)
+      this.input.keyboard?.off('keydown-SPACE', onSpace)
       this.labels.clear()
-      hideTooltip()
+      dismissFightOverlay()
     })
     this.refresh()
     if (this.done) this.drawFrame()
@@ -197,7 +199,7 @@ export class FightScene extends Phaser.Scene {
     const next = pressContinue(this.session, this.fight)
     this.run = this.session.run
     if (!next.ok) return
-    hideTooltip()
+    dismissFightOverlay()
     this.labels.clear()
     if (this.fixture) {
       this.exportNote = `Battle settled. Round ${next.run.round} · ${next.run.city.gold} gold.`

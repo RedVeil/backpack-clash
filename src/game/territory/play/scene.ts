@@ -29,6 +29,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
   private activeModule: ModuleId = 'buildings'
   private host: TerritoryHost | undefined
   private refreshHud: (() => void) | undefined
+  private playHudHeader: HTMLElement | null = null
   private runEpoch = 0
   /** Build-phase snapshot taken immediately before the first commitCity on Ready. */
   private editableBeforeReady: RunState | null = null
@@ -57,20 +58,28 @@ export class ProceduralPlayScene extends Phaser.Scene {
     this.activeModule = 'buildings'
   }
 
+  private mapViewport(header: HTMLElement) {
+    const { width, height } = this.scale.gameSize
+    const y = Math.max(0, Math.min(height - 1, Math.ceil(header.getBoundingClientRect().height)))
+    let bottom = 0
+    if (this.activeModule === 'buildings') {
+      const dock = document.querySelector<HTMLElement>('[data-shop-dock]:not([hidden])')
+      if (dock) bottom = Math.ceil(dock.getBoundingClientRect().height)
+    }
+    return { x: 0, y, w: Math.max(1, width), h: Math.max(1, height - y - bottom) }
+  }
+
   create() {
     const hud = createPlayHud((id) => this.focusModule(id), {
       onReady: () => void this.ready(),
       onNewRun: () => this.startNewRun(),
       onExplorer: () => undefined,
     })
+    this.playHudHeader = hud.header
     const lifetime = new AbortController()
     const { signal } = lifetime
     const camera = this.cameras.main
-    const viewport = () => {
-      const { width, height } = this.scale.gameSize
-      const y = Math.max(0, Math.min(height - 1, Math.ceil(hud.header.getBoundingClientRect().height)))
-      return { x: 0, y, w: Math.max(1, width), h: Math.max(1, height - y) }
-    }
+    const viewport = () => this.mapViewport(hud.header)
     const renderer = new TerritoryRenderer(this)
     let detachInput: (() => void) | undefined
     let observer: ResizeObserver | undefined
@@ -119,6 +128,9 @@ export class ProceduralPlayScene extends Phaser.Scene {
           this.run = run
           renderer.render(run)
           syncHud()
+          const dock = document.querySelector('[data-shop-dock]')
+          if (dock instanceof HTMLElement && observer) observer.observe(dock)
+          resize()
         },
         renderCamera: ({ viewport, center, zoom }) => {
           camera.setViewport(viewport.x, viewport.y, viewport.w, viewport.h)
@@ -148,6 +160,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
       this.scale.on(Phaser.Scale.Events.RESIZE, resize)
       observer = new ResizeObserver(resize)
       observer.observe(hud.header)
+      observer.observe(hud.root)
       void openGameLibrary().catch(() => undefined)
     } catch (error) {
       hud.status(error instanceof Error ? error.message : String(error))
@@ -170,6 +183,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
       }
     }
     this.refreshHud?.()
+    if (this.playHudHeader) this.host.resize(this.mapViewport(this.playHudHeader))
   }
 
   private cancelInteraction() {

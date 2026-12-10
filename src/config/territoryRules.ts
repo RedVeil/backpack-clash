@@ -98,6 +98,7 @@ export function prepareTerritoryRules(config: GameConfig): TerritoryRules {
         limits: { maxWidth: section.limits.maxWidth, maxHeight: section.limits.maxHeight },
         parcelId: STARTING_PARCEL_ID,
         buildable: { ...section.starting.buildable, terrains },
+        headquartersGrass: headquartersGrassReserve(config),
       },
       parcel: parcelRules(section.parcel, terrains),
       battlefield: section.battlefield ? structuredClone(section.battlefield) : PROVISIONAL_PROCEDURAL_BATTLEFIELD,
@@ -106,6 +107,18 @@ export function prepareTerritoryRules(config: GameConfig): TerritoryRules {
       refresh: section.market.refresh,
     },
   })
+}
+
+function headquartersGrassReserve(config: GameConfig): { width: number; height: number } {
+  const keep = config.buildings.keep
+  if (keep.shape === 'rect') return { width: keep.w, height: keep.h }
+  let width = 0
+  let height = 0
+  for (const cell of keep.cells) {
+    width = Math.max(width, cell.x + 1)
+    height = Math.max(height, cell.y + 1)
+  }
+  return { width, height }
 }
 
 function parcelRules(config: ParcelGenerationConfig, terrains: readonly TerrainKind[]): ParcelParams {

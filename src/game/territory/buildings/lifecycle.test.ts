@@ -9,6 +9,8 @@ import { createTerritoryFixture } from '../fixtures'
 import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import buildingsModule from './module'
+import type { ShopKind } from '../../../balance'
+import { shopCategory } from './categories'
 
 function legalWallTile(h: ReturnType<typeof dualHarness>) {
   for (let y = -8; y < 12; y++) {
@@ -78,17 +80,25 @@ function dualHarness() {
   return { buildings, market, host, status, drawn: () => drawn, screenAt, modeChanged, get marketRunChanges() { return marketRunChanges } }
 }
 
-function shop(h: ReturnType<typeof dualHarness>) {
-  return h.buildings.mountHud('panel').querySelector('.territory-buildings-shop')!
+function shopDock() {
+  return document.querySelector('[data-shop-dock]') as HTMLElement
+}
+
+function selectShopKind(h: ReturnType<typeof dualHarness>, kind: ShopKind) {
+  const dock = shopDock()
+  const cat = shopCategory(h.buildings.run.rules, kind)
+  const catBtn = dock.querySelector<HTMLButtonElement>(`[data-category="${cat}"]`)!
+  if (catBtn.getAttribute('aria-expanded') !== 'true') catBtn.click()
+  dock.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]`)!.click()
 }
 
 describe('buildings mode lifecycle', () => {
   it('keeps a shop placement session across inspect → building-placement transition', () => {
     const h = dualHarness()
     expect(h.host.mode).toBe('inspect')
-    shop(h).querySelector<HTMLButtonElement>('[data-kind="farm"]')!.click()
+    selectShopKind(h, 'farm')
     expect(h.host.mode).toBe('building-placement')
-    const farmBtn = shop(h).querySelector<HTMLButtonElement>('[data-kind="farm"]')!
+    const farmBtn = shopDock().querySelector<HTMLButtonElement>('[data-kind="farm"]')!
     expect(farmBtn.getAttribute('aria-pressed')).toBe('true')
     h.host.move(h.screenAt({ x: 3, y: 2 }))
     expect(h.drawn().some((layer) => layer.some((o) => o.type === 'placement'))).toBe(true)
@@ -99,9 +109,9 @@ describe('buildings mode lifecycle', () => {
     const h = dualHarness()
     h.market.activate('parcel-placement')
     expect(h.host.mode).toBe('parcel-placement')
-    shop(h).querySelector<HTMLButtonElement>('[data-kind="wall"]')!.click()
+    selectShopKind(h, 'wall')
     expect(h.host.mode).toBe('building-placement')
-    expect(shop(h).querySelector('[data-kind="wall"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(shopDock().querySelector('[data-kind="wall"]')?.getAttribute('aria-pressed')).toBe('true')
     h.host.dispose()
   })
 
@@ -120,11 +130,11 @@ describe('buildings mode lifecycle', () => {
   it('cancels placement on escape without changing city state', () => {
     const h = dualHarness()
     const count = h.buildings.run.city.buildings.length
-    shop(h).querySelector<HTMLButtonElement>('[data-kind="farm"]')!.click()
+    selectShopKind(h, 'farm')
     h.host.key({ key: 'Escape', repeat: false, shift: false, alt: false, ctrl: false, meta: false })
     expect(h.host.mode).toBe('inspect')
     expect(h.buildings.run.city.buildings.length).toBe(count)
-    expect(shop(h).querySelector('[data-kind="farm"]')?.getAttribute('aria-pressed')).toBe('false')
+    expect(shopDock().querySelector('[data-kind="farm"]')?.getAttribute('aria-pressed')).toBe('false')
     h.host.dispose()
   })
 
@@ -140,7 +150,7 @@ describe('buildings mode lifecycle', () => {
 
   it('restores placement preview after pointer leave using the saved anchor', () => {
     const h = dualHarness()
-    shop(h).querySelector<HTMLButtonElement>('[data-kind="barracks"]')!.click()
+    selectShopKind(h, 'barracks')
     const tile = { x: 2, y: 0 }
     h.host.move(h.screenAt(tile))
     expect(h.drawn().some((layer) => layer.some((o) => o.type === 'placement'))).toBe(true)
@@ -153,7 +163,7 @@ describe('buildings mode lifecycle', () => {
 
   it('rotates from the HUD using the last map anchor after the pointer leaves', () => {
     const h = dualHarness()
-    shop(h).querySelector<HTMLButtonElement>('[data-kind="barracks"]')!.click()
+    selectShopKind(h, 'barracks')
     const tile = { x: 2, y: 0 }
     h.host.move(h.screenAt(tile))
     const before = h.drawn()
@@ -165,7 +175,7 @@ describe('buildings mode lifecycle', () => {
 
   it('stays passive while another module owns the mode during run updates', () => {
     const h = dualHarness()
-    shop(h).querySelector<HTMLButtonElement>('[data-kind="farm"]')!.click()
+    selectShopKind(h, 'farm')
     h.host.move(h.screenAt({ x: 3, y: 2 }))
     expect(h.drawn().some((layer) => layer.some((o) => o.type === 'placement'))).toBe(true)
     h.market.activate('parcel-placement')
@@ -185,21 +195,21 @@ describe('buildings mode lifecycle', () => {
     })
     expect(bought.ok).toBe(true)
     if (!bought.ok) return
-    const gold = shop(h).querySelector('.territory-buildings-gold')
+    const gold = shopDock().querySelector('.territory-buildings-gold')
     expect(gold?.textContent).toBe(`Gold ${h.buildings.run.city.gold}`)
     h.host.dispose()
   })
 
   it('allows repeated wall placement without returning to inspect', () => {
     const h = dualHarness()
-    shop(h).querySelector<HTMLButtonElement>('[data-kind="wall"]')!.click()
+    selectShopKind(h, 'wall')
     const tile = legalWallTile(h)
     const before = h.buildings.run.city.buildings.length
     h.host.move(h.screenAt(tile))
     h.host.click(h.screenAt(tile), h.host.inputVersion)
     expect(h.buildings.run.city.buildings.length).toBe(before + 1)
     expect(h.host.mode).toBe('building-placement')
-    expect(shop(h).querySelector('[data-kind="wall"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(shopDock().querySelector('[data-kind="wall"]')?.getAttribute('aria-pressed')).toBe('true')
     h.host.dispose()
   })
 })

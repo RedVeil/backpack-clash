@@ -95,6 +95,13 @@ export type StartingAcceptance = {
   maxTerrainFraction?: Partial<Record<TerrainKind, number>>
 }
 
+export type HeadquartersGrassParams = {
+  /** Width of the reserved ordinary-grass block for headquarters placement. */
+  width: number
+  /** Height of the reserved ordinary-grass block for headquarters placement. */
+  height: number
+}
+
 export type StartingTerritoryParams = {
   limits: TerritoryLimits
   /** Exact number of owned tiles. Give exactly one of `tileCount` and `tileRange`. */
@@ -105,6 +112,11 @@ export type StartingTerritoryParams = {
   parcelId?: string
   shape: StartingShapeParams
   buildable: StartingBuildableParams
+  /**
+   * Headquarters footprint reserved as ordinary grass inside the buildable block.
+   * When omitted, equals `buildable.minRectWidth` × `buildable.minRectHeight`.
+   */
+  headquartersGrass?: HeadquartersGrassParams
   terrain: TerrainParams
   acceptance?: StartingAcceptance
   /** Bound on whole-territory attempts, 1..10000. Default `DEFAULT_MAX_ATTEMPTS`. */
