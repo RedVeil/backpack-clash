@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { assembleBattlefield, BATTLEFIELD_LIMITS, reflectPoint } from '..'
+import { assembleBattlefield, BATTLEFIELD_LIMITS, reflectCell, reflectPoint } from '..'
 import { evaluateRangedShot, PROVISIONAL_TERRAIN_TABLE, validateApprovedTerrainRules } from '../../terrain'
 import { legacySquareTerritory, type Coord } from '../../territory'
 import {
   checkRangedBuildings,
   checkRangedEligibility,
   checkRangedTerrain,
+  findRangedBuildingTarget,
   PROVISIONAL_FOREST_POLICY,
   RAY_SUBTILES_PER_TILE,
   rangedCellCenter,
+  rangedFootprintEndpoints,
   traverseRangedTiles,
   type RangedBuilding,
   type RangedBuildingRules,
@@ -149,9 +151,26 @@ describe('building sight', () => {
       { ...rules, originBuilding: ordinary, targetBuilding: target },
     ).eligible)
     expect(results).toEqual([false, false, true])
+    const liveTarget = { ...target, cells: targetCells }
+    const source = { ...rules, originBuilding: ordinary }
+    expect(findRangedBuildingTarget(battlefield, shot.origin, liveTarget, terrainRules, source))
+      .toEqual({ x: 4.5, y: 3.5, cell: point(4, 3) })
+    expect(findRangedBuildingTarget(battlefield, shot.origin, { ...liveTarget, alive: false }, terrainRules, source))
+      .toBeUndefined()
+    const changed = battlefield.withNeutralTerrain([{ index: battlefield.indexOf(point(4, 3))!, terrain: 'forest' }])
+    if (!changed.ok) throw new Error(changed.message)
+    expect(findRangedBuildingTarget(changed.battlefield, shot.origin, liveTarget, terrainRules, source)).toBeUndefined()
 
     expect(checkRangedBuildings(battlefield, ray(3, 3, 4, 3), rules))
       .toMatchObject({ reason: 'building', role: 'target', building: { side: 1 } })
+  })
+
+  it('orders equal-centroid candidates by local column even when footprint arrays arrive reversed', () => {
+    const cells = [point(2, 0), point(3, 0), point(2, 1), point(3, 1)]
+    const width = battlefield.width
+    const mirrored = cells.map(cell => point(reflectCell(cell.x, width), cell.y)).reverse()
+    expect(rangedFootprintEndpoints(cells, 0).map(({ cell }) => cell)).toEqual(cells)
+    expect(rangedFootprintEndpoints(mirrored, 1).map(({ cell }) => cell)).toEqual([...mirrored].reverse())
   })
 })
 
@@ -189,6 +208,21 @@ describe('supercover traversal', () => {
       .toBe('invalid-target')
     expect(checkRangedEligibility(grid, { origin, target: point(2, 1.5) }, terrainRules, emptyBuildings))
       .toEqual({ eligible: false, reason: 'invalid-target' })
+  })
+
+  it('uses the occupied cell at an edge transition and reflects the point and anchor separately', () => {
+    const battlefield = field(6, 5, ['forest'])
+    const mirror = field(6, 5, ['grass', 'grass', 'grass', 'grass', 'grass', 'forest'])
+    const width = battlefield.width
+    const origin = { x: 2, y: 1.5, cell: point(1, 1) }
+    const target = rangedCellCenter(point(4, 1))
+    expect(checkRangedTerrain(battlefield, { origin, target }, terrainRules)).toEqual({ eligible: true })
+    expect(checkRangedTerrain(mirror, {
+      origin: { x: reflectPoint(origin.x, width), y: origin.y, cell: point(reflectCell(origin.cell.x, width), 1) },
+      target: point(reflectPoint(target.x, width), target.y),
+    }, terrainRules)).toEqual({ eligible: true })
+    expect(checkRangedTerrain(battlefield, { origin: { ...origin, cell: point(2, 1) }, target }, terrainRules))
+      .toMatchObject({ reason: 'terrain', role: 'intermediate', terrain: 'forest' })
   })
 
   it('reflects binary half-subtile ties consistently', () => {

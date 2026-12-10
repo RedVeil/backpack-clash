@@ -20,6 +20,18 @@ import {
   towerRange,
 } from './economy'
 import { createTerrainMovement, FLOW_UNREACHABLE as INF, type FlowField } from '../battlefield/movement'
+import type { Battlefield } from '../battlefield'
+import {
+  checkRangedEligibility,
+  compareRangedPosition,
+  PROVISIONAL_FOREST_POLICY,
+  rangedCentroid,
+  rangedCentroidDistanceSquared,
+  rangedFootprintEndpoints,
+  type RangedBuildingOccupancy,
+  type RangedEndpoint,
+  type RangedTerrainRules,
+} from '../battlefield/ranged'
 import type { BattleCity, PreparedBattle, PreparedBuilding } from './battlePreparation'
 import { assertBattleSupported } from './battleMode'
 import { shippedRules, type SimRules } from './rules'
@@ -52,6 +64,7 @@ import {
   type FlowKind,
   type InvalidationReason,
   type Probe,
+  type RangedTiming,
   type TickSample,
   type UnitMarkSample,
 } from './observe'
@@ -64,6 +77,12 @@ type SimBuilding = {
   /** Centre of the occupied cells. For a rectangle this is the centre of its bounding box. */
   centerX: number
   centerY: number
+  towerSight: {
+    origin: RangedEndpoint
+    centroid: ReturnType<typeof rangedCentroid>
+    rangeSquared: number
+  } | null
+  isWall: boolean
   /** Prepared or authored output, in world coordinates. */
   output: Cell | null
   facing: Facing
@@ -87,7 +106,9 @@ type Unit = {
   order: UnitOrder
   peelToUnits: boolean
   attackBuildings: boolean
-  /** Tile center coordinates. */
+  /** The occupied tile, set at spawn or when a move is committed. Also anchors LOS. */
+  cell: Readonly<Cell>
+  /** Continuous world coordinates, currently the centre of the occupied tile. */
   x: number
   y: number
   hp: number
@@ -177,6 +198,9 @@ type BattleGrid = {
 type LegacyGrid = BattleGrid & { mode: 'legacy'; cache: FlowCache; geometry: MapGeometry }
 type TerrainGrid = BattleGrid & {
   mode: 'procedural'
+  battlefield: Battlefield
+  rangedTerrain: RangedTerrainRules
+  buildingAt: RangedBuildingOccupancy
   movement: ReturnType<typeof createTerrainMovement>
   footprintIndices: number[][]
   maskedSmash: [boolean, boolean]
@@ -274,10 +298,14 @@ function makeTerrainGrid(battle: ProceduralBattle, probe: Probe | null): Terrain
     ...makeSimBuildings(rules, battle.cities[0], 0, battle.buildings[0]),
     ...makeSimBuildings(rules, battle.cities[1], 1, battle.buildings[1]),
   ]
+  const occ = new Uint32Array(cells)
   return {
     mode: 'procedural',
+    battlefield,
+    rangedTerrain: { table: rules.territory.terrain, forestPolicy: PROVISIONAL_FOREST_POLICY },
+    buildingAt: index => buildings[occ[index]! - 1],
     buildings,
-    occ: new Uint32Array(cells),
+    occ,
     unitOcc: new Uint32Array(cells),
     units: [],
     // The movement instance owns the buffers. Each slot is installed on the opening rebuild.
@@ -294,7 +322,7 @@ function makeTerrainGrid(battle: ProceduralBattle, probe: Probe | null): Terrain
       : undefined),
     footprintIndices: buildings.map((building) => building.cells.map(({ x, y }) => y * width + x)),
     maskedSmash: [false, false],
-    // Apply the existing tower reach rule from each prepared neutral-facing edge.
+    // These continuous-coordinate limits reflect into each other on a side swap.
     towerLimits: [
       battlefield.neutral.x + towerNeutralReach,
       battlefield.neutral.x + battlefield.neutral.w - towerNeutralReach,
@@ -362,8 +390,8 @@ function mapIndex(grid: Grid, x: number, y: number): number {
   return y * grid.geometry.width + x
 }
 
-function tileOf(unit: Unit): { x: number; y: number } {
-  return { x: Math.floor(unit.x), y: Math.floor(unit.y) }
+function tileOf(unit: Unit): Readonly<Cell> {
+  return unit.cell
 }
 
 function center(x: number, y: number): { x: number; y: number } {
@@ -383,6 +411,9 @@ function makeSimBuildings(
     const facing = side === 0 ? building.facing : mirrorFacing(building.facing)
     const interval = pulseInterval(building, rules)
     const authored = prepared ? null : authoredOutput(building, rules)
+    const isTower = isTowerKind(rules, building.kind)
+    const range = isTower ? towerRange(building, rules) : 0
+    const centroid = prepared && isTower ? rangedCentroid(cells) : null
     return {
       id: building.id,
       kind: building.kind,
@@ -390,13 +421,19 @@ function makeSimBuildings(
       cells,
       centerX: prepared?.centroid.x ?? centerOf(cells, 'x'),
       centerY: prepared?.centroid.y ?? centerOf(cells, 'y'),
+      towerSight: centroid && {
+        centroid,
+        origin: rangedFootprintEndpoints(cells, side)[0]!,
+        rangeSquared: (range * centroid.scale) ** 2,
+      },
+      isWall: isWallKind(building.kind),
       output: prepared
         ? prepared.output?.cell ?? null
         : authored && (side === 0 ? authored.cell : { x: mirrorCityX(authored.cell.x, rules.geometry), y: authored.cell.y }),
       facing,
       scarred: building.scarred,
-      range: isTowerKind(rules, building.kind) ? towerRange(building, rules) : 0,
-      damage: isTowerKind(rules, building.kind) ? towerDamage(building, rules) : 0,
+      range,
+      damage: isTower ? towerDamage(building, rules) : 0,
       interval,
       hp: requireBuilding(rules, building.kind).hp,
       alive: true,
@@ -550,6 +587,7 @@ function emitUnit(grid: Grid, building: SimBuilding, out: Cell) {
     order: unitSpec.order,
     peelToUnits: unitSpec.peelToUnits,
     attackBuildings: unitSpec.attackBuildings,
+    cell: out,
     x: pos.x,
     y: pos.y,
     hp: unitSpec.hp,
@@ -1299,13 +1337,12 @@ function computeFlow(
   finish()
 }
 
-function nearestEnemyUnit(grid: Grid, tower: SimBuilding): Unit | null {
+function nearestEnemyUnit(grid: LegacyGrid, tower: SimBuilding): Unit | null {
   const cx = tower.centerX
   const cy = tower.centerY
   const range = tower.range
   const side = tower.side
-  const limit = grid.mode === 'procedural' ? grid.towerLimits[side]
-    : side === 0 ? grid.rules.geometry.playerTowerMaxX : grid.rules.geometry.enemyTowerMinX
+  const limit = side === 0 ? grid.rules.geometry.playerTowerMaxX : grid.rules.geometry.enemyTowerMinX
   let best: Unit | null = null
   let bestDist = range * range
   for (const unit of grid.units) {
@@ -1322,14 +1359,66 @@ function nearestEnemyUnit(grid: Grid, tower: SimBuilding): Unit | null {
   return best
 }
 
+/** Acquire on each pulse, with frontage, radius and target preference ahead of LOS. */
+function nearestClearTowerTarget(grid: TerrainGrid, tower: SimBuilding, meter: RangedTiming | undefined): Unit | null {
+  const { origin, centroid, rangeSquared } = tower.towerSight!
+  const { side } = tower
+  const limit = grid.towerLimits[side]
+  const buildingRules = {
+    buildingAt: grid.buildingAt, shooterSide: side, originBuilding: tower, shootOverFriendlyWalls: true,
+  }
+  let best: Unit | null = null
+  let bestDist = rangeSquared
+  for (const unit of grid.units) {
+    if (unit.hp <= 0 || unit.side === side) continue
+    if (meter) meter.candidates += 1
+    if (side === 0 ? unit.x > limit : unit.x < limit) {
+      if (meter) meter.frontageRejected += 1
+      continue
+    }
+    const dist = rangedCentroidDistanceSquared(centroid, unit)
+    if (dist > rangeSquared) {
+      if (meter) meter.rangeRejected += 1
+      continue
+    }
+    if (dist > bestDist || (dist === bestDist && best && compareRangedPosition(side, unit, best) >= 0)) {
+      if (meter) meter.preferenceRejected += 1
+      continue
+    }
+    const started = meter ? performance.now() : 0
+    const sight = checkRangedEligibility(grid.battlefield, { origin, target: unit }, grid.rangedTerrain, buildingRules)
+    if (meter) {
+      meter.losCalls += 1
+      meter.losMs += performance.now() - started
+      if (!sight.eligible) {
+        if (sight.reason === 'terrain') meter.terrainBlocked += 1
+        else if (sight.reason === 'building') meter.buildingBlocked += 1
+        else meter.invalidEndpoints += 1
+      }
+    }
+    if (!sight.eligible) continue
+    best = unit
+    bestDist = dist
+  }
+  return best
+}
+
 function fireTower(grid: Grid, tower: SimBuilding, probe: Probe | null) {
   const started = probe ? performance.now() : 0
-  const target = nearestEnemyUnit(grid, tower)
+  const ranged = grid.mode === 'procedural' ? probe?.observation.meter.ranged : undefined
+  const target = grid.mode === 'procedural'
+    ? nearestClearTowerTarget(grid, tower, ranged)
+    : nearestEnemyUnit(grid, tower)
   if (probe) {
-    probe.observation.meter.targetingMs += performance.now() - started
+    const elapsed = performance.now() - started
+    probe.observation.meter.targetingMs += elapsed
     probe.observation.meter.targetingCalls += 1
+    if (ranged) ranged.targetingMs += elapsed
   }
-  if (target) target.hp -= tower.damage
+  if (target) {
+    target.hp -= tower.damage
+    if (ranged) ranged.shots += 1
+  }
 }
 
 /** True when this shot lands. Cooldown advances either way, matching the old strike functions. */
@@ -1500,6 +1589,7 @@ function flowForUnit(grid: Grid, unit: Unit): FlowSet | null {
 }
 
 function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | null {
+  // The ranged role changes acquisition radius. All current unit strikes use the same melee gate.
   const range = unit.order === 'hunt' ? grid.geometry.width + grid.geometry.height : engageRangeOf(grid.rules, unit)
   const aimStarted = probe ? performance.now() : 0
   const foe =
@@ -1817,7 +1907,7 @@ function departureCost(grid: Grid, unit: Unit): number {
 
 function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
   const accepted = acceptedMoves(grid, plans)
-  const moved: { unit: Unit; x: number; y: number }[] = []
+  const moved: { unit: Unit; cell: Readonly<Cell> }[] = []
   for (const plan of plans) {
     const gain = plan.unit.speed * grid.rules.tick
     if (plan.step.kind === 'charge') {
@@ -1825,7 +1915,7 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
     } else if (plan.step.kind === 'move') {
       if (accepted.has(plan.unit)) {
         plan.unit.moveAcc += gain - departureCost(grid, plan.unit)
-        moved.push({ unit: plan.unit, x: plan.step.x, y: plan.step.y })
+        moved.push({ unit: plan.unit, cell: plan.step })
       } else {
         plan.unit.moveAcc += gain
       }
@@ -1839,11 +1929,13 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
     if (grid.unitOcc[old] !== 0) grid.unitOcc[old] = 0
   }
   for (const move of moved) {
-    const pos = center(move.x, move.y)
+    const { x, y } = move.cell
+    const pos = center(x, y)
+    move.unit.cell = move.cell
     move.unit.x = pos.x
     move.unit.y = pos.y
     const idx = grid.units.indexOf(move.unit)
-    if (idx >= 0) grid.unitOcc[mapIndex(grid, move.x, move.y)] = idx + 1
+    if (idx >= 0) grid.unitOcc[mapIndex(grid, x, y)] = idx + 1
   }
 
   const unitDamage: { target: Unit; damage: number }[] = []
@@ -2013,8 +2105,7 @@ function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace 
 }
 
 function traceMarch(grid: Grid, unit: Unit): Trace {
-  let x = Math.floor(unit.x)
-  let y = Math.floor(unit.y)
+  let { x, y } = tileOf(unit)
   if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return emptyTrace(unit)
   const flow = flowForUnit(grid, unit)
   if (!flow) return emptyTrace(unit)

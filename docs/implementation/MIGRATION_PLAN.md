@@ -91,7 +91,7 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 
 - The development harness resolves movement from an immutable procedural `PreparedBattle`. Ready, production recording and playback still use the guarded legacy path.
 - Keep the legacy flow builder for historical battles. Its handling of masked goals differs from the terrain module's terminal attack hints. Use a verified compatibility adapter or an explicitly versioned transition before retiring it.
-- E02.5e.3 integrates ranged eligibility with the prepared world. Recording, retry and replay must reconstruct the same battlefield before activation. The movement harness's frames are development data with the prepared context supplied by the caller. See [TERRAIN_COMBAT](../architecture/TERRAIN_COMBAT.md).
+- E02.5e.3 integrates tower ranged eligibility with the prepared world. Recording, retry and replay must reconstruct the same battlefield before activation. Development frames rely on the prepared context supplied by the caller. [TERRAIN_COMBAT](../architecture/TERRAIN_COMBAT.md) · [TERRAIN_LOS](../architecture/TERRAIN_LOS.md)
 
 ## Resolved for E01.1
 - Scripted rival cities are recorded as `origin: 'scripted'` snapshots. Battle records cite those occurrence ids. A layout index is not a participant.

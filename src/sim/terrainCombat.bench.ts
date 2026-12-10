@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { createProceduralRival } from '../content/proceduralRivals'
 import { isTraversable } from '../terrain'
-import { fixtureCity, grassConfig, placeFixture, prepared, terrainConfig, type ProceduralBattle } from './bench/terrainScenarios'
+import { fixtureCity, grassConfig, placeFixture, prepared, rangedStressBattle, terrainConfig, type ProceduralBattle } from './bench/terrainScenarios'
 import { observePreparedSiege } from './fight'
 import { formatSeed } from './rng'
 import { prepareRules } from './rules'
@@ -49,7 +49,7 @@ function expandedBattle(obstacles: boolean) {
   return prepared(city(w), city(w - 3), rules)
 }
 
-function frontlineBattle(destruction: boolean) {
+function frontlineBattle(destruction: boolean, defendingTowers = false) {
   const config = grassConfig(9, 15)
   config.units.guard = {
     ...config.units.guard, peelToUnits: !destruction, order: destruction ? 'siege' : 'smash',
@@ -59,6 +59,7 @@ function frontlineBattle(destruction: boolean) {
     config.buildings.wall = { ...config.buildings.wall, hp: 10 }
     config.buildings.keep = { ...config.buildings.keep, hp: 8000 }
   }
+  if (defendingTowers) config.buildings.tower = { ...config.buildings.tower, hp: 15 }
   const rules = prepareRules(config)
   const city = (attacking: boolean) => {
     const result = fixtureCity(18, 15, (x, y) => x === 15 && y % 4 !== 1 && !destruction ? 'rock' : 'grass')
@@ -73,6 +74,10 @@ function frontlineBattle(destruction: boolean) {
         placeFixture(result, rules, 'wall', 17, y)
         placeFixture(result, rules, 'wall', 12, y)
       }
+    }
+    if (defendingTowers && !attacking) {
+      placeFixture(result, rules, 'tower', 12, 1)
+      placeFixture(result, rules, 'tower', 12, 10)
     }
     return result
   }
@@ -92,6 +97,9 @@ const setups = [
   ['obstacle-heavy', () => expandedBattle(true)],
   ['congestion', () => frontlineBattle(false)],
   ['destruction', () => frontlineBattle(true)],
+  ['destruction-towers', () => frontlineBattle(true, true)],
+  ['ranged-forest', () => rangedStressBattle(formatSeed(821), 'forest')],
+  ['ranged-rock', () => rangedStressBattle(formatSeed(864), 'rock')],
 ] as const
 
 function percentile(values: number[], fraction: number) {
@@ -161,8 +169,8 @@ it.skipIf(import.meta.env.MODE !== 'terrain-combat-bench')('profiles whole prepa
   for (const [id, setup] of setups) {
     const battle = setup()
     const run = () => {
-      const { observation } = observePreparedSiege(battle)
-      return { ...observation.meter, deaths: observation.deaths.length }
+      const { observation, result } = observePreparedSiege(battle)
+      return { ...observation.meter, deaths: observation.deaths.length, spawned: result.playerSpawned + result.enemySpawned }
     }
     for (let i = 0; i < 3; i++) run()
     const heap: number[] = []
@@ -185,20 +193,30 @@ it.skipIf(import.meta.env.MODE !== 'terrain-combat-bench')('profiles whole prepa
       retainedBuffers.push(settled.arrayBuffers - before.arrayBuffers)
       measures.push(row)
     }
-    const { ticks, deaths, topologyRevision, flow } = measures[0]!
+    const { ticks, deaths, spawned, topologyRevision, flow, ranged, targetingCalls } = measures[0]!
     const field = Object.fromEntries(Object.entries(flow).map(([kind, row]) => [
       kind, { builds: row.calls, hitRate: Number((100 * row.hits / (row.hits + row.calls || 1)).toFixed(2)) },
     ]))
     const replay = observePreparedSiege(battle, { replay: true, audit: true })
     const p = (values: number[], fraction = 0.5) => Number(percentile(values, fraction).toFixed(2))
+    const { candidates, losCalls, shots, frontageRejected, rangeRejected, preferenceRejected } = ranged
     console.log(JSON.stringify({
-      id, world: `${battle.width}×${battle.height}`, ticks, deaths, topologyRevision, field,
+      id, world: `${battle.width}×${battle.height}`, ticks, deaths, spawned, topologyRevision, field,
       wholeMs: [p(measures.map(row => row.totalMs)), p(measures.map(row => row.totalMs), 0.95)],
       replayMs: Number(replay.observation.meter.totalMs.toFixed(2)),
       flowMs: p(measures.map(row => Object.values(row.flow).reduce((ms, entry) => ms + entry.ms, 0))),
       cacheMs: p(measures.map(row => row.cacheCheckMs)),
       movementMs: p(measures.map(row => row.movementMs)),
       attackSlotsMs: p(measures.map(row => row.attackSlotsMs)),
+      targetingCalls,
+      targetingMs: p(measures.map(row => row.targetingMs)),
+      ranged: {
+        ...ranged,
+        targetingMs: p(measures.map(row => row.ranged.targetingMs)),
+        losMs: p(measures.map(row => row.ranged.losMs)),
+        losBattlePct: p(measures.map(row => 100 * row.ranged.losMs / row.totalMs)),
+        earlyRejectPct: p([100 * (frontageRejected + rangeRejected + preferenceRejected) / (candidates || 1)]),
+      },
       heapKiB: p(heap.map(bytes => bytes / 1024)),
       bufferKiB: p(buffers.map(bytes => bytes / 1024)),
       retainedHeapKiB: p(retainedHeap.map(bytes => bytes / 1024)),
@@ -209,5 +227,17 @@ it.skipIf(import.meta.env.MODE !== 'terrain-combat-bench')('profiles whole prepa
     expect(flow.rush.calls).toBe(2 * topologyRevision)
     expect(flow.siege.calls).toBe(2 * topologyRevision)
     if (id === 'destruction') expect(deaths).toBeGreaterThanOrEqual(10)
+    if (id === 'destruction-towers') {
+      expect(deaths).toBeGreaterThanOrEqual(10)
+      expect(ranged.buildingBlocked).toBeGreaterThan(0)
+      expect(shots).toBeGreaterThan(0)
+    }
+    if (id === 'ranged-forest' || id === 'ranged-rock') {
+      expect(spawned).toBeGreaterThan(20)
+      expect(losCalls).toBeGreaterThan(shots)
+      expect(shots).toBeGreaterThan(0)
+      expect(ranged.terrainBlocked).toBeGreaterThan(0)
+      expect(ranged.invalidEndpoints).toBe(0)
+    }
   }
 }, 120_000)

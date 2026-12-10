@@ -1,6 +1,6 @@
 # Terrain rules — E02.4
 
-Status: pure terrain rules exist in `src/terrain/`. E02.I wired them into construction checks, the `clearTerrain` command, the configuration's `territory.terrain` table and snapshot schema 2, for procedural territory only. Combat, pathfinding and line of sight do not use them yet (E02.5, E06). Parent issue: #4. Territory contract: [TERRITORY](TERRITORY.md). Design rules: [GDD](../design/GDD.md).
+The rules in `src/terrain/` drive procedural construction, `clearTerrain` and the configuration's `territory.terrain` table. The guarded development resolver uses them for pathfinding, movement and tower LOS. [Prepared movement](TERRAIN_COMBAT.md) · [Prepared tower fire](TERRAIN_LOS.md) · [Territory contract](TERRITORY.md) · [GDD](../design/GDD.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 `TerrainKind` and `TERRAIN_KINDS` are defined once, in `src/territory/types.ts`. This module imports them and defines no second list. A new kind needs an entry in `TERRAIN_KINDS` and in every terrain table; `validateTerrainTable` rejects a table missing one.
 
@@ -95,7 +95,7 @@ Per-role queries: `rangedBlocks(table, kind, 'origin' | 'target' | 'intermediate
 - `origin-and-target-directional`: shooter in forest and target in forest. The rules allow leaving forest and forbid entering it; both apply.
 - `consecutive-directional`: two forest tiles in a row anywhere along the shot (shooter and first tile, tile and next, last tile and target). It is unclear whether this is one entry, several, or depth-dependent cover.
 
-The caller must not treat `unresolved` as permitted or blocked until a design decision exists. Not implemented: line tracing, targeting, unit placement, and any change to `src/sim` targeting.
+Callers of `evaluateRangedShot` must surface `unresolved`. The separate battlefield LOS API uses an explicit provisional exact-origin policy for headless development. [Terrain LOS](TERRAIN_LOS.md#terrain-and-provisional-forest-policy)
 
 ## Clearing (`clearing.ts`)
 

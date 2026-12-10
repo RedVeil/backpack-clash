@@ -1,10 +1,13 @@
 import { rangedBlocks, type RangedRole, type TerrainTable } from '../../terrain'
 import type { TerrainKind } from '../../territory'
+import type { Coord } from '../../territory'
 import type { Battlefield } from '../assembly'
 import type { BattlefieldSide } from '../geometry'
-import { traverseRangedTiles, type RangedRay, type RangedTileRole } from './traversal'
+import { rangedFootprintEndpoints } from './footprint'
+import { traverseRangedTiles, type RangedEndpoint, type RangedRay, type RangedTileRole } from './traversal'
 
 export * from './traversal'
+export * from './footprint'
 
 /** Explicit opt-in for development and tests, pending owner approval. */
 export const PROVISIONAL_FOREST_POLICY = 'provisional-exact-origin'
@@ -99,4 +102,18 @@ export function checkRangedEligibility(
   buildingRules: RangedBuildingRules,
 ): RangedEligibility {
   return checkSight(battlefield, ray, terrainRules, buildingRules)
+}
+
+/** First visible occupied cell of a live target. The caller owns range eligibility. */
+export function findRangedBuildingTarget(
+  battlefield: Battlefield,
+  origin: RangedEndpoint,
+  building: RangedBuildingIdentity & Readonly<{ alive: boolean; cells: readonly Readonly<Coord>[] }>,
+  terrainRules: RangedTerrainRules,
+  buildingRules: RangedBuildingRules,
+): RangedEndpoint | undefined {
+  if (!building.alive) return undefined
+  const rules = { ...buildingRules, targetBuilding: building }
+  return rangedFootprintEndpoints(building.cells, building.side).find(target =>
+    checkRangedEligibility(battlefield, { origin, target }, terrainRules, rules).eligible)
 }
