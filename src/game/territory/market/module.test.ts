@@ -247,6 +247,23 @@ describe('land market module', () => {
     expect(refused.code).toBe('insufficient-gold')
   })
 
+  it('restores placement after a camera gesture without clearing the offer session', () => {
+    const run = createTerritoryFixture('small')
+    const h = marketHost(run)
+    const pick = firstPlaceable(run)
+    const spot = placementInView(h, pick.placements)
+    const buy = (h.toolsHud!.children[0] as HTMLElement).children[0] as HTMLElement
+    buy.dispatchEvent(new Event('click'))
+    offerButton(h.panelHud!, pick.offerId)!.dispatchEvent(new Event('click', { bubbles: true }))
+    h.host.move(h.at(spot))
+    h.host.beginPan()
+    h.host.endPan(h.at(spot))
+    h.hooks!.onClick!(h.pointerAt(spot))
+    const lastRun = h.renderRun.mock.calls.at(-1)?.[0]
+    expect(lastRun?.city.territory.parcels.some((parcel: Parcel) => parcel.id === pick.offerId)).toBe(true)
+    h.host.dispose()
+  })
+
   it('ignores map clicks during camera gestures and cleans up on mode change', () => {
     const run = createTerritoryFixture('small')
     const h = marketHost(run)
