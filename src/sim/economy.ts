@@ -36,7 +36,7 @@ export function ecoPulseGold(building: PlacedBuilding, rules?: SimRules): number
   return Math.floor(full * active.scarYield)
 }
 
-export function pulseInterval(building: PlacedBuilding, rules?: SimRules): number {
+export function pulseInterval(building: Pick<PlacedBuilding, 'kind'>, rules?: SimRules): number {
   return intervalOf(use(rules), building.kind)
 }
 
@@ -53,13 +53,13 @@ export function spawnChargeGain(building: PlacedBuilding, rules?: SimRules): num
   return building.scarred ? active.scarYield : 1
 }
 
-export function towerRange(building: PlacedBuilding, rules?: SimRules): number {
+export function towerRange(building: Pick<PlacedBuilding, 'kind'>, rules?: SimRules): number {
   const active = use(rules)
   if (!isTowerKind(active, building.kind)) return 0
   return rangeOf(active, building.kind)
 }
 
-export function towerDamage(building: PlacedBuilding, rules?: SimRules): number {
+export function towerDamage(building: Pick<PlacedBuilding, 'kind' | 'scarred'>, rules?: SimRules): number {
   const active = use(rules)
   if (!isTowerKind(active, building.kind)) return 0
   const full = damageOf(active, building.kind)

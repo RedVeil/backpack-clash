@@ -58,7 +58,7 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 | E03 settlement/food | `pulseEco`, `tryPulse` upkeep, `settleFight` gold carry, rival fight gold | New settlement function; remove in-fight gold last | Rivals rely on fight gold; rework rival budgets at the same time |
 | E04 synergies | UI-only `linkFamily` highlight | Sim-owned influence map; delete UI rule | Preview/sim divergence if UI keeps its own logic |
 | E05 catalogue/levels | `balance.buildings/upgrades`, stub families | Add `level` field; map retired kinds via migrator | Owner decisions on catalogue; snapshot kinds that disappear |
-| E06 combat/LOS/routes | `computeFlow`, `hasLineOfSight`, `towerMayEngage` | Extend step costs and LOS with terrain; add Defend/Support | Performance; symmetry regressions |
+| E06 combat/LOS/routes | `computeFlow`, `hasLineOfSight`, `nearestEnemyUnit` | Extend step costs and LOS with terrain; add Defend/Support | Performance; symmetry regressions |
 | E07 outcomes/overtime | `judge`, `settleFight`, scars | Draw = loss for both; overtime chip damage; remove generic scars | Records before E07 use old draw rule; tag by `rulesVersion` |
 | E08 matchmaking | `rivalForWins` | Snapshot pool by round; rivals as sparse-pool fallback | Sparse pool policy TBD (open in GDD) |
 
@@ -86,6 +86,12 @@ Usable today [run]: `createRun` → build functions → `resolveSiege` → `sett
 - `prepareBattle` assembles and freezes the geometry, deployment and neutral field for a matchup. Its terrain route guarantees evaluate permanent terrain. Destructible building obstruction and reduced redundancy are deployment diagnostics. See [BATTLE_PREPARATION](../architecture/BATTLE_PREPARATION.md).
 - `territory.battlefield` is optional for procedural schema 2 documents. Runtime defaults are resolved in `SimRules`. Stored documents, fingerprints, historical null battle seeds, and config, snapshot and rules versions are preserved.
 - The resolver, Ready flow, recording gate and replay still consume the legacy lane. E02.5e.2 adopts the prepared world for terrain movement and inspection. Ranged eligibility, recording provenance and replay remain activation gates.
+
+## Resolved for E02.5e.2
+
+- The development harness resolves movement from an immutable procedural `PreparedBattle`. Ready, production recording and playback still use the guarded legacy path.
+- Keep the legacy flow builder for historical battles. Its handling of masked goals differs from the terrain module's terminal attack hints. Use a verified compatibility adapter or an explicitly versioned transition before retiring it.
+- E02.5e.3 integrates ranged eligibility with the prepared world. Recording, retry and replay must reconstruct the same battlefield before activation. The movement harness's frames are development data with the prepared context supplied by the caller. See [TERRAIN_COMBAT](../architecture/TERRAIN_COMBAT.md).
 
 ## Resolved for E01.1
 - Scripted rival cities are recorded as `origin: 'scripted'` snapshots. Battle records cite those occurrence ids. A layout index is not a participant.

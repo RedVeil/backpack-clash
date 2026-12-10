@@ -1,6 +1,6 @@
 # Battlefield geometry · E02.5a
 
-`src/battlefield/` assembles the combat envelope for two independently generated or expanded territories. The result is a derived, immutable geometry and terrain view. `City.territory.parcels` remains the source of construction ownership and economic terrain. The playable resolver still uses the legacy lane and the procedural combat guard. Parent issue [#4](https://github.com/RedVeil/backpack-clash/issues/4).
+`src/battlefield/` assembles the combat envelope for two independently generated or expanded territories. The result is a derived, immutable geometry and terrain view. `City.territory.parcels` remains the source of construction ownership and economic terrain. The playable resolver uses the guarded legacy lane. The development combat harness consumes the prepared field. [Movement integration](TERRAIN_COMBAT.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Coordinate conventions
 
@@ -67,7 +67,7 @@ The three packages can test against base grass or authored neutral assignments. 
 
 ## Legacy audit and E02.5e integration
 
-E02.5e.1 exposes the assembled and generated battlefield through [battle preparation](BATTLE_PREPARATION.md). That document records the current consumer audit and the handoff for E02.5e.2.
+E02.5e.1 exposes the assembled and generated battlefield through [battle preparation](BATTLE_PREPARATION.md). The audit below records the E02.5a baseline. The [prepared combat movement](TERRAIN_COMBAT.md) handoff describes the current headless resolver and remaining work.
 
 | Current assumption or seam | Integration requirement |
 |---|---|

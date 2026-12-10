@@ -6,6 +6,8 @@ Roles: the task scoped the measurement. Prototype development ran it and wrote t
 
 After this write-up, on the same commit plus these two documents: `npm test` passed 21 files and 167 tests, skipped 1 file and 1 test (the benchmark, which runs only under `npm run bench`), in 37.39 s. `npm run build` completed `tsc --noEmit` and `vite build`.
 
+For prepared procedural battle timings, cache hit rates, memory and slot sampling, see [E02.5e.2 performance](TERRAIN_COMBAT.md#whole-battle-benchmark).
+
 ## Pinned commit
 
 Every number below is commit `ad52626157ff9c3f67c45becf82001f561f64855`, `Merge pull request #24 from RedVeil/e00.3d/combat-symmetry`. That commit is `origin/main` at the time of the run. Tick counts and flow-call counts match the E00.3d table, so these are the same fights measured again.

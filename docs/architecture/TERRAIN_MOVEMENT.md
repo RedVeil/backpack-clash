@@ -1,6 +1,6 @@
 # Terrain movement and pathfinding · E02.5c
 
-The headless movement module lives in `src/battlefield/movement/`. It takes the immutable E02.5a battlefield and the validated terrain table, and builds the four existing building-directed fields in world space. E02.5e owns the resolver, replay, and procedural combat activation. [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
+The headless movement module lives in `src/battlefield/movement/`. It takes the immutable E02.5a battlefield and the validated terrain table, and builds the four existing building-directed fields in world space. The E02.5e.2 development resolver uses these fields. Gameplay activation and replay integration are later slices. [Movement integration](TERRAIN_COMBAT.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Interface
 
@@ -50,6 +50,8 @@ The prepared terrain and neighbor tables live for one instance. Building revisio
 
 The binary heap uses a reusable index buffer and the distance array as its priority lookup. Because a cell's first discovery through a settled neighbor is already optimal under this departure-cost model, each cell enters the heap at most once. The search reuses all output, occupancy scratch, and heap buffers after the requested variants have been initialized. There is no cross-battle cache.
 
+The steps below record the original migration plan. See the [integration and compatibility status](TERRAIN_COMBAT.md).
+
 1. Assemble the battlefield after neutral terrain is decided. Project living footprints and military outputs once, and calculate loot eligibility using the existing resolver rule. Use one movement instance for the match. Retain the legacy paint revision cadence after building deaths and publish projected footprints on those revisions.
 2. Replace the embedded flow builders and their slot caches in `fight.ts` with calls to this module. Use the existing shaped lane through the same adapter for legacy replays only after verifying the locked regressions. Pass the selected fields to marching, progress grouping, attack slots, paths, and the field overlay. Keep both directed/contact and settled/clean phases and supply separate side masks.
 3. Centralize the duplicated neighbor construction, reverse search and field writing when adopting the adapter. Move the building policy from `src/sim/flowSearch.ts` into the common movement implementation or keep it as the single shared helper. Remove the superseded embedded heap, flow writers, topology caches, and size-only map cache once all their consumers migrate. The compatibility tests provide the comparison while both paths exist.
@@ -57,7 +59,7 @@ The binary heap uses a reusable index buffer and the distance array as its prior
 
 ## Verification
 
-The focused suite compares all eight opening fields from five live legacy scenarios, checks the Smash debug coordinate arrays directly, and compares weighted distances against a forward-edge Bellman–Ford reference over 32 deterministic layouts. It also checks shallow and steep forest penalties, allowed break routes, building footprints overlapping permanent terrain, explicit unreachable values, cache transitions and failed publishes, independent instances, integer limits and packed coordinates at the assembly ceiling, and reflected routes and around hints on unequal cities with congestion. Combat integration and human playtesting belong to later work.
+The focused suite compares all eight opening fields from five live legacy scenarios, checks the Smash debug coordinate arrays directly, and compares weighted distances against a forward-edge Bellman–Ford reference over 32 deterministic layouts. It also checks shallow and steep forest penalties, allowed break routes, building footprints overlapping permanent terrain, explicit unreachable values, cache transitions and failed publishes, independent instances, integer limits and packed coordinates at the assembly ceiling, and reflected routes and around hints on unequal cities with congestion. The [combat integration suite](TERRAIN_COMBAT.md) adds whole-battle checks. Human playtesting remains pending.
 
 ### Field benchmark
 

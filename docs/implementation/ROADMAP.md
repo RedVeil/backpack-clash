@@ -30,8 +30,8 @@ E02 slices: E02.1 territory foundation and design spec ([TERRITORY](../architect
 | E02.5c | Implemented headlessly. Terrain-aware movement and pathfinding. | E02.5a |
 | E02.5d | Implemented headlessly. Terrain-aware ranged line of sight. | E02.5a |
 | E02.5e.1 | Implemented headlessly. [Battlefield and deployment preparation](../architecture/BATTLE_PREPARATION.md), settings, permanent-terrain route guarantees and procedural opponent fixtures. | E02.5a, E02.5b |
-| E02.5e.2 | Planned. Wire prepared geometry, deployment and terrain movement into the resolver and inspection. Verify variable-size topology, costs, demolition routes, side swaps and legacy regressions. | E02.5e.1, E02.5c |
-| E02.5e | Remaining integration includes ranged eligibility, provenance and replay. Replace the procedural combat guard once those consumers and the resolver are ready. | E02.5d, E02.5e.2 |
+| E02.5e.2 | Implemented headlessly. [Prepared combat movement](../architecture/TERRAIN_COMBAT.md), variable-size topology, costs, demolition routes, side swaps and legacy regressions. | E02.5e.1, E02.5c |
+| E02.5e.3 | Planned. Integrate ranged eligibility into the prepared resolver. Production activation also needs recording provenance and replay integration. | E02.5d, E02.5e.2 |
 
 E02.5b, E02.5c and E02.5d own different directories and can proceed in parallel against the E02.5a contract.
 
