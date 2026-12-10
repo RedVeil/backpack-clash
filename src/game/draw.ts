@@ -215,13 +215,14 @@ export type LabelEntry = {
   x: number
   y: number
   color: string
+  maxWidth?: number
 }
 
 /** Manage Phaser text labels for building names. */
 export class BuildingLabels {
   private texts = new Map<string, Phaser.GameObjects.Text>()
 
-  constructor(private readonly scene: Phaser.Scene) {}
+  constructor(private readonly scene: Phaser.Scene, private readonly resolution = 1) {}
 
   sync(entries: readonly LabelEntry[]) {
     const seen = new Set<string>()
@@ -237,6 +238,7 @@ export class BuildingLabels {
             align: 'center',
             stroke: '#12140f',
             strokeThickness: 3,
+            resolution: this.resolution,
           })
           .setOrigin(0.5)
           .setDepth(5)
@@ -247,6 +249,7 @@ export class BuildingLabels {
         text.setPosition(entry.x, entry.y)
         text.setVisible(true)
       }
+      if (entry.maxWidth !== undefined) text.setScale(Math.min(1, entry.maxWidth / text.width))
     }
     for (const [id, text] of this.texts) {
       if (!seen.has(id)) {
@@ -560,7 +563,7 @@ export function drawLane(
   return labels
 }
 
-const TERRAIN_FILL: Record<TerrainKind, number> = {
+export const TERRAIN_FILL: Readonly<Record<TerrainKind, number>> = {
   grass: 0x48533a, forest: 0x24523e, rock: 0x71746a, water: 0x315775,
   fertile: 0x788043, mineral: 0x795c49,
 }

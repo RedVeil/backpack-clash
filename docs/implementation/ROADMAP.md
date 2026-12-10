@@ -36,4 +36,15 @@ E02 slices: E02.1 territory foundation and design spec ([TERRITORY](../architect
 
 E02.5b, E02.5c and E02.5d own different directories and can proceed in parallel against the E02.5a contract.
 
+### E02.6 territory UI slices
+
+| Slice | Status and scope | Depends on |
+|---|---|---|
+| E02.6a | Implemented for development. Procedural territory renderer, camera, previews, generated fixtures and a shared interaction host. [Territory UI contract](../architecture/TERRITORY_UI.md) | E02.F, E02.5e.4 |
+| E02.6b | Building shop, placement, rotation, inspection, repositioning, management and military output interaction. Owns `src/game/territory/buildings/`. | E02.6a |
+| E02.6c | Land offers, parcel preview, purchase, repositioning, refresh and supported rerolls. Owns `src/game/territory/market/`. | E02.6a |
+| E02.6d | Terrain inspection, clearing, legend and suitability overlays. Owns `src/game/territory/terrain/`. | E02.6a |
+
+E02.6b–d can proceed in parallel through the shared host. Playable integration, Ready and procedural rival selection, and human playtesting follow those packages.
+
 E00.2 audit additions (see [BASELINE](../architecture/BASELINE.md), [MIGRATION_PLAN](MIGRATION_PLAN.md)): E01.3 shared build commands are in [COMMANDS](../architecture/COMMANDS.md) (required before E02 placement changes and E09 AI); E01.4 mirrored-city symmetry regression test and runtime benchmark (required before E08–E10 metrics). E00.3a is the harness for that gate: [BENCHMARK](../architecture/BENCHMARK.md) records timings, and `src/sim/regression/reference.ts` locks battle results. E00.3d corrects the side bias those locks were holding; the contract and the outcome diffs are in [SYMMETRY](../architecture/SYMMETRY.md). E03 includes rival budget rework, since rivals depend on in-fight gold. Flow-field performance gates E02/E06 map growth. Before each subsequent epic, write concrete acceptance cases and resolve open design choices rather than asking an agent to implement the entire epic.

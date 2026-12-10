@@ -3,6 +3,8 @@ import { installGameExplorer } from './explorer/gameEntry'
 import { CombatDemoScene } from './game/combatDemoScene'
 import { BuildScene } from './game/buildScene'
 import { FightScene } from './game/fightScene'
+import { territoryDevModules } from './game/territory/devModules'
+import { TerritoryScene } from './game/territory/scene'
 import './style.css'
 
 installGameExplorer()
@@ -10,7 +12,14 @@ installGameExplorer()
 const params = new URLSearchParams(location.search)
 const replay = params.get('battle-replay')
 const fixture = import.meta.env.DEV && params.get('procedural-combat') === '1'
-const firstScene = fixture || replay !== null ? new CombatDemoScene(replay) : BuildScene
+const territory = import.meta.env.DEV ? params.get('procedural-territory') : null
+let firstScene: typeof BuildScene | Phaser.Scene = BuildScene
+if (fixture || replay !== null) {
+  firstScene = new CombatDemoScene(replay)
+} else if (territory === '1' || territory === 'small' || territory === 'expanded') {
+  firstScene = new TerritoryScene(territory === 'expanded' ? 'expanded' : 'small',
+    territoryDevModules(params.get('territory-module')))
+}
 
 new Phaser.Game({
   type: Phaser.AUTO,
