@@ -1,5 +1,7 @@
 # Snapshot library
 
+E02.8 adds schema 3 for complete map snapshots. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 Status: E02.I adds schema 2, which stores the territory a city stands on. E01.1c added the Snapshot Explorer on top of E01.1a persistence and E01.1b capture. The explorer reads the library and links to verified reconstruction and playback for supported battle records.
 
 The library records pre-battle cities, separate occurrences of those cities, and battle summaries. It does not store replay frames, and it does not change combat, balance, or the regression reference.

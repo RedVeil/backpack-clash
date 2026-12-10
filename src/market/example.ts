@@ -13,11 +13,6 @@ export const EXAMPLE_PRICING: PricingParams = {
 export const EXAMPLE_CONFIG: MarketConfig = { offerCount: 3, maxGenerationAttempts: 50 }
 export const EXAMPLE_LIMITS: TerritoryLimits = { maxWidth: 12, maxHeight: 12, minAttachmentTiles: 3 }
 
-const domino = (terrain: ParcelTile['terrain']): ParcelTile[] => [
-  { x: 0, y: 0, terrain },
-  { x: 1, y: 0, terrain },
-]
-
 const attachBar = (terrain: ParcelTile['terrain']): ParcelTile[] => [
   { x: 0, y: 0, terrain },
   { x: 1, y: 0, terrain },

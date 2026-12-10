@@ -139,6 +139,7 @@ export type ProceduralTerritoryConfig = {
   readonly pricing: PricingParams
   readonly market: MarketSettings
   readonly battlefield?: ProceduralBattlefieldConfig
+  readonly fullMap?: import('../territory/generate/fullMap').FullMapConfig
   readonly constructionRules?: { readonly [buildingId: string]: BuildingTerrainRule }
 }
 

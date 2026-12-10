@@ -12,6 +12,7 @@ import {
   type TerritoryLimits,
   type TerritoryRejection,
 } from '../territory'
+import { mapTiles, type FullMap } from '../territory/fullMap'
 import { localToWorldCell, type BattlefieldSide, type CityRegion } from './geometry'
 
 /** Safety ceilings for assembly storage. Final balance and combat budget are separate. */
@@ -41,6 +42,7 @@ const NEUTRAL_TERRAIN: readonly NeutralTerrain[] = ['grass', 'forest', 'rock', '
 
 export type BattlefieldCell =
   | { readonly region: 'owned-city'; readonly owner: BattlefieldSide; readonly terrain: TerrainKind }
+  | { readonly region: 'locked-city'; readonly owner: null; readonly city: BattlefieldSide; readonly terrain: TerrainKind }
   | { readonly region: 'city-gap'; readonly owner: null; readonly city: BattlefieldSide; readonly terrain: 'grass' }
   | { readonly region: 'central-neutral'; readonly owner: null; readonly terrain: NeutralTerrain }
   | { readonly region: 'extra-neutral'; readonly owner: null; readonly city: BattlefieldSide; readonly terrain: NeutralTerrain }
@@ -69,6 +71,7 @@ export type Battlefield = Readonly<BattlefieldLayout & {
 }>
 
 export type BattlefieldRejection =
+  | { ok: false; code: 'incompatible-maps'; message: string }
   | { ok: false; code: 'invalid-parameters'; parameter: keyof BattlefieldParams; message: string }
   | { ok: false; code: 'empty-territory'; side: BattlefieldSide; message: string }
   | { ok: false; code: 'invalid-territory'; side: BattlefieldSide; cause: TerritoryRejection; message: string }
@@ -133,6 +136,10 @@ export function assembleBattlefield(
     return invalidParameter('neutralTiles', 0, BATTLEFIELD_LIMITS.maxWidth - 2)
   }
 
+  if (player?.map || opponent?.map) {
+    return { ok: false, code: 'incompatible-maps', message: 'Complete maps require fixed battlefield assembly.' }
+  }
+
   const left = readCity(player, 0, cityLimits)
   if (!left.ok) return left
   const right = readCity(opponent, 1, cityLimits)
@@ -157,11 +164,43 @@ export function assembleBattlefield(
   return { ok: true, battlefield: makeBattlefield({ width, height, cities, neutral }, codes) }
 }
 
-function makeBattlefield(layout: BattlefieldLayout, codes: Uint8Array): Battlefield {
+/** Project persistent terrain and its independent ownership layer. */
+export function assembleFullMapBattlefield(
+  left: FullMap, right: FullMap, limits: Pick<BattlefieldParams, 'maxWidth' | 'maxHeight'>,
+): BattlefieldAssemblyResult {
+  if (left.width !== right.width || left.height !== right.height || left.neutralWidth !== right.neutralWidth) {
+    return { ok: false, code: 'incompatible-maps', message: 'Complete maps must use the same dimensions.' }
+  }
+  const { height } = left
+  const halfWidth = left.width + left.neutralWidth
+  const width = 2 * halfWidth
+  const { maxWidth, maxHeight } = limits
+  if (width > maxWidth || height > maxHeight) {
+    return { ok: false, code: 'dimensions-exceeded', width, height, maxWidth, maxHeight,
+      message: `Battlefield ${width}×${height} exceeds the ${maxWidth}×${maxHeight} limit.` }
+  }
+  const cities = Object.freeze([
+    cityRegion(0, { x: 0, y: 0, w: left.width, h: height }, 0, height),
+    cityRegion(1, { x: 0, y: 0, w: right.width, h: height }, right.width + 2 * right.neutralWidth, height),
+  ] as const)
+  const neutral = Object.freeze({ x: left.width, y: 0, w: 2 * left.neutralWidth, h: height })
+  const terrain = new Uint8Array(width * height)
+  const owned = new Uint8Array(terrain.length)
+  for (const [side, map] of ([left, right] as const).entries()) {
+    for (const tile of mapTiles(map)) {
+      const point = localToWorldCell(cities[side], tile)
+      const index = point.y * width + point.x
+      terrain[index] = TERRAIN_KINDS.indexOf(tile.terrain) + 1
+      owned[index] = Number(tile.state === 'owned')
+    }
+  }
+  return { ok: true, battlefield: makeBattlefield({ width, height, cities, neutral }, terrain, owned) }
+}
+
+function makeBattlefield(layout: BattlefieldLayout, codes: Uint8Array, owned?: Uint8Array): Battlefield {
   const { width, height, cities, neutral } = layout
   const rightX = cities[1].worldBounds.x
-  // Zero means default grass. Inside a city rectangle only owned cells can
-  // carry a nonzero code, since neutral assignments never write there.
+  // Historical gaps have code zero. Full maps store every terrain code and carry a separate ownership mask.
   const terrain = (code: number) => TERRAIN_KINDS[code - 1] ?? 'grass'
   const validIndex = (index: number) => validInteger(index, 0, codes.length - 1)
 
@@ -187,6 +226,7 @@ function makeBattlefield(layout: BattlefieldLayout, codes: Uint8Array): Battlefi
     if (cell.y < rect.y || cell.y >= rect.y + rect.h) {
       return { region: 'extra-neutral', owner: null, city, terrain: terrain(code) as NeutralTerrain }
     }
+    if (owned && !owned[index]) return { region: 'locked-city', owner: null, city, terrain: terrain(code) }
     return code
       ? { region: 'owned-city', owner: city, terrain: terrain(code) }
       : { region: 'city-gap', owner: null, city, terrain: 'grass' }
@@ -197,7 +237,7 @@ function makeBattlefield(layout: BattlefieldLayout, codes: Uint8Array): Battlefi
     for (let y = rect.y; y < rect.y + rect.h; y++) {
       for (let x = rect.x; x < rect.x + rect.w; x++) {
         const code = codes[y * width + x]!
-        if (code) yield { x, y, terrain: terrain(code) }
+        if (owned ? owned[y * width + x] : code) yield { x, y, terrain: terrain(code) }
       }
     }
   }
@@ -207,10 +247,10 @@ function makeBattlefield(layout: BattlefieldLayout, codes: Uint8Array): Battlefi
     for (const { index, terrain: kind } of assignments) {
       const cell = coordinateAt(index)
       const region = cell && cellAt(cell)?.region
-      if ((region !== 'central-neutral' && region !== 'extra-neutral') || !NEUTRAL_TERRAIN.includes(kind)) {
+      if (owned || (region !== 'central-neutral' && region !== 'extra-neutral') || !NEUTRAL_TERRAIN.includes(kind)) {
         return {
           ok: false, code: 'invalid-neutral-assignment', index,
-          message: 'Neutral assignments require a central or extra neutral cell and a neutral terrain kind.',
+          message: owned ? 'Persistent neutral terrain cannot be repainted.' : 'Neutral assignments require a central or extra neutral cell and a neutral terrain kind.',
         }
       }
       next ??= codes.slice()

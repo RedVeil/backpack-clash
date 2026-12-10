@@ -1,14 +1,15 @@
 import {
-  assembleBattlefield, localToWorldBuilding, localToWorldCell, localToWorldOutput, worldToLocalCell,
+  assembleBattlefield, assembleFullMapBattlefield, localToWorldBuilding, localToWorldCell, localToWorldOutput, worldToLocalCell,
   type Battlefield, type BattlefieldRejection, type BattlefieldSide, type MilitaryOutput,
 } from '../battlefield'
 import {
-  checkNeutralRoutes, generateNeutralTerrain, NEUTRAL_TERRAIN_VERSION,
+  checkNeutralRoutes, generateNeutralTerrain, measureNeutralTerrain, NEUTRAL_TERRAIN_VERSION,
   type NeutralTerrainGenerationResult, type NeutralTerrainParams, type RouteDiagnostics,
 } from '../battlefield/neutral'
 import { MovementCostOverflowError, validateBattlefieldMovement } from '../battlefield/movement'
+import { FULL_MAP_VERSION } from '../territory/fullMap'
 import { isTraversable } from '../terrain'
-import { coordKey, isLegacySquare, type Rect } from '../territory'
+import { coordKey, isLegacySquare, validateTerritory, type Rect } from '../territory'
 import { randomInt } from '../territory/generate/random'
 import { checkDeploymentRoutes, planPermanentEndpoints, type TacticalDeployment } from './battlePreparationRoutes'
 import { proceduralCombatEnabled } from './battleMode'
@@ -21,6 +22,7 @@ import type { SimRules } from './rules'
 import type { Cell, City } from './types'
 
 export const BATTLEFIELD_STREAM_VERSION = 'battlefield:v1' as const
+export const FULL_MAP_BATTLEFIELD_VERSION = 'battlefield:full-map-v1' as const
 
 export type { TacticalDeployment } from './battlePreparationRoutes'
 
@@ -48,7 +50,7 @@ export type DeploymentIssue = Readonly<{
 }>
 
 export type PreparedNeutralTerrain = Readonly<{
-  version: typeof NEUTRAL_TERRAIN_VERSION
+  version: typeof NEUTRAL_TERRAIN_VERSION | typeof FULL_MAP_VERSION
   seed: string
   params: NeutralTerrainParams
   attempts: number
@@ -132,9 +134,23 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
     neutralTiles: geometry.neutral, minHeight: geometry.laneH,
     maxWidth: geometry.laneW, maxHeight: geometry.laneH,
   }
-  const assembled = assembleBattlefield(
-    player.territory, opponent.territory, params, proceduralCombatEnabled(rules) ? rules.territory.limits : undefined,
-  )
+  const fixed = rules.territory.procedural?.fullMap
+  const leftMap = player.territory.map
+  const rightMap = opponent.territory.map
+  if (fixed || leftMap || rightMap) {
+    for (const side of [0, 1] as const) {
+      const territory = cities[side].territory
+      const map = territory.map
+      const check = validateTerritory(territory, rules.territory.limits)
+      if (!fixed || !map || !check.ok || map.width !== fixed.width || map.height !== fixed.height || map.neutralWidth !== fixed.neutralWidth) {
+        const message = 'The city map does not match the configured complete-map rules.'
+        return { ok: false, code: 'assembly-failed', cause: { ok: false, code: 'incompatible-maps', message }, message }
+      }
+    }
+  }
+  const assembled = leftMap && rightMap
+    ? assembleFullMapBattlefield(leftMap, rightMap, params)
+    : assembleBattlefield(player.territory, opponent.territory, params, proceduralCombatEnabled(rules) ? rules.territory.limits : undefined)
   if (!assembled.ok) return { ok: false, code: 'assembly-failed', cause: assembled, message: assembled.message }
   const { battlefield } = assembled
   const left = projectCity(player, 0, battlefield, rules)
@@ -166,10 +182,20 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
     }
   }
   const neutralRng = stream.derive('neutral')
-  const generated = generateNeutralTerrain(
-    battlefield, neutralRng, procedural.neutral, rules.territory.terrain,
-    { endpoints: plan.endpoints, headquartersRoutes: plan.headquartersRoutes },
-  )
+  const endpoints = { endpoints: plan.endpoints, headquartersRoutes: plan.headquartersRoutes }
+  const requiredRoutes = procedural.neutral.minRoutes
+  const checked = fixed ? checkNeutralRoutes(battlefield, rules.territory.terrain, requiredRoutes, endpoints) : null
+  if (checked && !checked.ok) return { ok: false, code: 'route-inspection-failed', cause: checked, message: checked.message }
+  if (checked && !checked.connectivity.viable) {
+    return {
+      ok: false, code: 'permanent-terrain-obstruction', connectivity: checked.connectivity,
+      message: 'Permanent terrain prevents the required routes between cities or from military outputs.',
+    }
+  }
+  const generated = checked
+    ? { ok: true as const, battlefield, connectivity: checked.connectivity, attempts: 0, reservedTiles: 0,
+      composition: measureNeutralTerrain(battlefield) }
+    : generateNeutralTerrain(battlefield, neutralRng, procedural.neutral, rules.territory.terrain, endpoints)
   if (!generated.ok) {
     if (generated.code === 'owned-obstruction' || generated.code === 'protected-neutral-obstruction' ||
         generated.code === 'fixed-obstruction') {
@@ -199,7 +225,8 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
       ...base(generated.battlefield),
       mode: 'procedural',
       neutral: {
-        version: NEUTRAL_TERRAIN_VERSION, seed: neutralRng.seed, params: procedural.neutral,
+        version: fixed ? FULL_MAP_VERSION : NEUTRAL_TERRAIN_VERSION,
+        seed: fixed ? rng.seed : neutralRng.seed, params: procedural.neutral,
         attempts: generated.attempts, reservedTiles: generated.reservedTiles,
         composition: generated.composition, connectivity: generated.connectivity,
         headquartersApproaches: plan.approaches,

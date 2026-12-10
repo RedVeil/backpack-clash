@@ -1,21 +1,13 @@
-/**
- * City schema written by this build. Schema 2 adds the `territory` field: the
- * parcels (shape, terrain, position, rotation, commitment) the buildings stand on.
- *
- * Schema 1 records are historical. They stay readable and are never rewritten;
- * their land is reconstructed on read (see `readCityTerritory`). Any other
- * integer is archived, not loaded.
- *
- * Still reserved for later schemas: building level, specialization (distinct
- * from today's upgrade-as-kind), resource allocation priorities, and boons.
- */
+/** Parcel and legacy-square city schema. Schema 1 is still readable without a territory field. */
 export const SNAPSHOT_SCHEMA_VERSION = 2 as const
+/** Complete terrain, region dimensions, and initial and acquired ownership. */
+export const FULL_MAP_SNAPSHOT_SCHEMA_VERSION = 3 as const
 
 /** The first city schema. Records of this schema have no territory field. */
 export const LEGACY_SNAPSHOT_SCHEMA_VERSION = 1 as const
 
-export function isReadableSnapshotSchema(value: unknown): value is typeof LEGACY_SNAPSHOT_SCHEMA_VERSION | typeof SNAPSHOT_SCHEMA_VERSION {
-  return value === LEGACY_SNAPSHOT_SCHEMA_VERSION || value === SNAPSHOT_SCHEMA_VERSION
+export function isReadableSnapshotSchema(value: unknown): value is typeof LEGACY_SNAPSHOT_SCHEMA_VERSION | typeof SNAPSHOT_SCHEMA_VERSION | typeof FULL_MAP_SNAPSHOT_SCHEMA_VERSION {
+  return value === LEGACY_SNAPSHOT_SCHEMA_VERSION || value === SNAPSHOT_SCHEMA_VERSION || value === FULL_MAP_SNAPSHOT_SCHEMA_VERSION
 }
 
 /**

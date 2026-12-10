@@ -251,7 +251,9 @@ describe('land market module', () => {
     const run = createTerritoryFixture('small')
     const h = marketHost(run)
     const pick = firstPlaceable(run)
-    const spot = placementInView(h, pick.placements)
+    const spots = pick.placements.filter(spot => spot.rot === 0)
+    expect(spots.length).toBeGreaterThan(0)
+    const spot = placementInView(h, spots)
     const buy = (h.toolsHud!.children[0] as HTMLElement).children[0] as HTMLElement
     buy.dispatchEvent(new Event('click'))
     offerButton(h.panelHud!, pick.offerId)!.dispatchEvent(new Event('click', { bubbles: true }))
@@ -311,7 +313,9 @@ describe('land market module', () => {
     const run = createTerritoryFixture('small')
     const h = marketHost(run)
     const pick = firstPlaceable(run)
-    const spot = placementInView(h, pick.placements)
+    const spots = pick.placements.filter(spot => spot.rot === 0)
+    expect(spots.length).toBeGreaterThan(0)
+    const spot = placementInView(h, spots)
     const alt = pick.placements.find((p) => (p.x !== spot.x || p.y !== spot.y) && p.rot === spot.rot) ?? spot
     const buy = (h.toolsHud!.children[0] as HTMLElement).children[0] as HTMLElement
     buy.dispatchEvent(new Event('click'))

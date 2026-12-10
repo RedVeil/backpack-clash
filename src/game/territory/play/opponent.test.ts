@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { proceduralCombatDevelopmentConfig } from '../../../config'
+import { fullMapDevelopmentConfig } from '../../../config'
 import { prepareBattle } from '../../../sim/battlePreparation'
 import { executeCommand } from '../../../sim/commands'
-import { createRng, deriveSeed, formatSeed } from '../../../sim/rng'
+import { deriveSeed, formatSeed } from '../../../sim/rng'
 import { createRunWithRules } from '../../../sim/run'
 import { prepareRules } from '../../../sim/rules'
+import { ownedTiles } from '../../../territory'
 import { pickOpponent } from './opponent'
 import { createProceduralPlayRun } from './run'
 
 describe('procedural opponent fallback', () => {
-  const rules = prepareRules(proceduralCombatDevelopmentConfig())
+  const rules = prepareRules(fullMapDevelopmentConfig())
 
   it('prepares a matchup for many generated seeds without changing the player city', () => {
     for (let n = 0; n < 24; n++) {
@@ -55,12 +56,9 @@ describe('procedural opponent fallback', () => {
 })
 
 function findWall(run: ReturnType<typeof createProceduralPlayRun>) {
-  const rng = createRng(run.seed)
-  for (let attempt = 0; attempt < 80; attempt++) {
-    const x = Math.floor(rng.nextFloat() * 12) - 4
-    const y = Math.floor(rng.nextFloat() * 12) - 4
+  for (const { x, y } of ownedTiles(run.city.territory)) {
     const quote = executeCommand(run, { type: 'placeBuilding', kind: 'wall', x, y, rot: 0, facing: 0 })
     if (quote.ok) return { x, y }
   }
-  return { x: 2, y: 0 }
+  throw new Error('No wall placement')
 }

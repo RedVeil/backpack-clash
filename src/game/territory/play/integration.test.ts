@@ -3,7 +3,8 @@
  */
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { mountSnapshotExplorer } from '../../../explorer/mount'
-import { evaluateOffers } from '../../../market'
+import { isPurchaseFrontier, mapTiles } from '../../../territory/fullMap'
+import { landPrice } from '../../../sim/tileLand'
 import { ownedTiles } from '../../../territory'
 import { createMemoryDatabase, openMemoryLibrary } from '../../../persistence'
 import { createCommitController } from '../../../recording/commit'
@@ -16,7 +17,6 @@ import { TerritoryCamera } from '../camera'
 import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import buildingsModule from '../buildings/module'
-import marketModule from '../market/module'
 import terrainModule from '../terrain/module'
 import { canExecuteBuildEdits, derivePlayUiState } from './lifecycle'
 import { proceduralOpponentSelector } from './opponent'
@@ -46,11 +46,9 @@ function combinedHarness(seed = formatSeed(42)) {
     return node
   }
   let buildings!: InteractionContext<'buildings'>
-  let market!: InteractionContext<'market'>
   let terrain!: InteractionContext<'terrain'>
   const modules: TerritoryModule[] = [
     { id: 'buildings', mount(c) { buildings = c as InteractionContext<'buildings'>; return buildingsModule.mount(c as InteractionContext<'buildings'>) } },
-    { id: 'market', mount(c) { market = c as InteractionContext<'market'>; return marketModule.mount(c as InteractionContext<'market'>) } },
     { id: 'terrain', mount(c) { terrain = c as InteractionContext<'terrain'>; return terrainModule.mount(c as InteractionContext<'terrain'>) } },
   ]
   const host = createTerritoryHost({
@@ -73,7 +71,6 @@ function combinedHarness(seed = formatSeed(42)) {
     get run() { return state.run },
     set run(next) { state.run = next; host.replaceRun(next) },
     buildings,
-    market,
     terrain,
     host,
     controller,
@@ -99,7 +96,8 @@ describe('procedural play integration', () => {
     expect(run.phase).toBe('build')
     expect(run.city.buildings).toHaveLength(1)
     expect(run.city.buildings[0]!.kind).toBe('keep')
-    expect(run.market.state.offers.length).toBeGreaterThan(0)
+    expect(run.market.state.offers).toHaveLength(0)
+    expect(run.city.territory.map).toMatchObject({ width: 14, height: 14, neutralWidth: 4 })
     expect(run.shop.kinds.length).toBeGreaterThan(1)
   })
 
@@ -109,8 +107,6 @@ describe('procedural play integration', () => {
     expect(h.host.mode).toBe('building-placement')
     h.host.key({ key: 'Escape', repeat: false, shift: false, alt: false, ctrl: false, meta: false })
     expect(h.host.mode).toBe('inspect')
-    h.market.activate('parcel-placement')
-    expect(h.host.mode).toBe('parcel-placement')
     h.terrain.activate('terrain-clearing')
     expect(h.host.mode).toBe('terrain-clearing')
   })
@@ -126,17 +122,10 @@ describe('procedural play integration', () => {
 
   it('buys land and places a building on acquired tiles', () => {
     const h = combinedHarness(formatSeed(12))
-    const pick = firstPlaceableOffer(h.run)
-    h.market.activate('parcel-placement')
-    const bought = h.market.execute({
-      type: 'buyParcel',
-      offerId: pick.offerId,
-      ...pick.placement,
-      expectedPrice: pick.price!,
-    })
+    const tile = purchasableGrass(h.run)
+    const bought = h.buildings.execute({ type: 'buyTile', x: tile.x, y: tile.y, expectedPrice: landPrice(h.run).price })
     expect(bought.ok).toBe(true)
-    expect(h.run.city.territory.parcels.some((p) => p.id === pick.offerId)).toBe(true)
-    const tile = findLegalWall(h.run)
+    expect(h.run.city.territory.map?.acquired).toBe(1)
     const wall = h.buildings.execute({ type: 'placeBuilding', kind: 'wall', x: tile.x, y: tile.y, rot: 0, facing: 0 })
     expect(wall.ok).toBe(true)
   })
@@ -187,6 +176,11 @@ describe('procedural play integration', () => {
   it('advances multiple rounds while retaining buildings and library history', async () => {
     const seed = formatSeed(7)
     let run = createProceduralPlayRun({ seed, runKey: 'multi-round' })
+    const purchased = purchasableGrass(run)
+    const bought = executeCommand(run, { type: 'buyTile', x: purchased.x, y: purchased.y, expectedPrice: 4 })
+    if (!bought.ok) throw new Error(bought.message)
+    run = bought.run
+    const geometry = run.city.territory.map
     const { library, recorder } = recorderFor(run)
     const controller = createCommitController()
     for (let battle = 0; battle < 2; battle++) {
@@ -212,6 +206,7 @@ describe('procedural play integration', () => {
       }).run
       run = executeCommand(run, { type: 'beginBuildPhase' }).run
     }
+    expect(run.city.territory.map).toBe(geometry)
     expect(run.round).toBeGreaterThanOrEqual(3)
     expect(run.city.buildings.length).toBeGreaterThan(1)
     expect((await library.queryBattles()).length).toBe(2)
@@ -221,7 +216,13 @@ describe('procedural play integration', () => {
     disposers.push(() => root.remove())
     mountSnapshotExplorer({ root, library, appVersion: 'test' })
     const replay = await replayBattle(library, (await library.queryBattles())[0]!.battleId)
-    expect(replay.ok).toBe(true)
+    if (!replay.ok) throw new Error(replay.message)
+    expect(replay.player.territory.map).toEqual(geometry)
+    expect(replay.enemy.territory.map).toBeDefined()
+    expect(replay.record.rulesVersion).toBe('procedural-combat:full-map-v1')
+    expect(replay.record.battlefield).toMatchObject({ width: 36, height: 14, separation: 8 })
+    const playerOccurrence = await library.getOccurrence(replay.record.playerOccurrenceId)
+    expect((await library.getContent(playerOccurrence!.contentId))?.schemaVersion).toBe(3)
   })
 
   it('ignores stale commit completion after a new run identity', async () => {
@@ -266,11 +267,9 @@ function findLegalWallOn(run: ReturnType<typeof createProceduralPlayRun>) {
   throw new Error('No legal wall placement')
 }
 
-function firstPlaceableOffer(run: ReturnType<typeof createProceduralPlayRun>) {
-  const pricing = run.rules.territory.procedural!.pricing
-  const rows = evaluateOffers(run.market.state, run.city.territory, run.rules.territory.limits, pricing)
-  const row = rows.find((entry) => entry.state === 'placeable' && entry.price !== null)
-  if (!row || row.price === null || row.placements.length === 0) throw new Error('No placeable offer.')
-  const placement = row.placements.find((spot) => spot.rot === 0) ?? row.placements[0]!
-  return { offerId: row.offerId, price: row.price, placement }
+function purchasableGrass(run: ReturnType<typeof createProceduralPlayRun>) {
+  const map = run.city.territory.map!
+  const tile = mapTiles(map).find(tile => tile.terrain === 'grass' && isPurchaseFrontier(map, tile))
+  if (!tile) throw new Error('No purchasable grass.')
+  return tile
 }

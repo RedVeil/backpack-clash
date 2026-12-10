@@ -1,5 +1,7 @@
 # Land market — E02.3
 
+The parcel offer market below describes historical procedural gameplay and development fixtures. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 Status: a pure, headless land market exists in `src/market/`. E02.I wired it into `RunState`, the shared commands, the configuration's `territory` section and snapshot schema 2, for procedural territory only. The shipped game has no market, there is no market UI, and procedural combat is disabled until E02.5. Parent issue: #4. Territory contract: [TERRITORY](TERRITORY.md). Design rules: [GDD](../design/GDD.md).
 
 Evidence tags: **[run]** executed in this slice, **[design]** a plan for later slices.

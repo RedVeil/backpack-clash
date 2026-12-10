@@ -9,6 +9,8 @@ import { createRng, type Rng } from '../sim/rng'
 import { createRunWithRules } from '../sim/run'
 import type { SimRules } from '../sim/rules'
 import type { City, RunState } from '../sim/types'
+import { landPrice } from '../sim/tileLand'
+import { isPurchaseFrontier, mapTiles } from '../territory/fullMap'
 import { ownedTiles } from '../territory'
 import { shuffle } from '../territory/generate/random'
 
@@ -56,7 +58,25 @@ export function createProceduralRival(
     if (!(error instanceof RunCreationError)) throw error
     return { ok: false, code: 'run-creation-failed', cause: error.code, message: error.message }
   }
-  const built = buildProceduralFixture(run, profile, rng)
+  let built = buildProceduralFixture(run, profile, rng)
+  if (!built.ok && built.code === 'no-legal-layout' && run.city.territory.map) {
+    const [first, second] = RECIPES[profile]
+    const budget = shopPrice(rules, first)! + shopPrice(rules, second)!
+    const expansion = rng.derive('rival-tile-expansion')
+    while (!built.ok) {
+      const map = run.city.territory.map!
+      const { price } = landPrice(run)
+      if (run.city.gold - price < budget) break
+      const frontier = mapTiles(map).filter(tile => isPurchaseFrontier(map, tile))
+      if (!frontier.length) break
+      shuffle(expansion, frontier)
+      const tile = frontier.find(tile => rules.territory.buildableTerrains.includes(tile.terrain)) ?? frontier[0]
+      const bought = executeCommand(run, { type: 'buyTile', x: tile.x, y: tile.y, expectedPrice: price })
+      if (!bought.ok) break
+      run = bought.run
+      built = buildProceduralFixture(run, profile, rng)
+    }
+  }
   if (!built.ok) return built
   const committed = executeCommand(built.run, { type: 'commitCity' })
   if (!committed.ok) return { ok: false, code: 'no-legal-layout', message: committed.message }

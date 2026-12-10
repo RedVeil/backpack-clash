@@ -34,7 +34,7 @@ const FEATURE = { frontage: 1, endpoint: 4, occupied: 16, output: 32, approach: 
 const LEFT_FEATURES = FEATURE.frontage | FEATURE.endpoint | FEATURE.output | FEATURE.approach
 const RIGHT_FEATURES = LEFT_FEATURES << 1
 
-const REGION_CODE = { 'owned-city': 0, 'city-gap': 1, 'central-neutral': 2, 'extra-neutral': 3 } as const
+const REGION_CODE = { 'owned-city': 0, 'city-gap': 1, 'central-neutral': 2, 'extra-neutral': 3, 'locked-city': 4 } as const
 
 function invalid(message: string): InputFailure {
   return { ok: false, code: 'invalid-route-input', message }
@@ -65,10 +65,12 @@ export function makeRouteGrid(
   for (let i = 0; i < size; i++) {
     const cell = battlefield.cellAt({ x: i % width, y: Math.floor(i / width) })!
     const side = cell.region === 'owned-city' ? cell.owner : cell.region === 'central-neutral' ? 0 : cell.city
-    location[i] = 16 * REGION_CODE[cell.region] + 8 * side + TERRAIN_KINDS.indexOf(cell.terrain)
+    // Ownership does not affect path selection inside the complete city map.
+    const region = cell.region === 'locked-city' ? 'owned-city' : cell.region
+    location[i] = 16 * REGION_CODE[region] + 8 * side + TERRAIN_KINDS.indexOf(cell.terrain)
     open[i] = Number(isTraversable(table, cell.terrain))
     eligible[i] = Number(regionSet.has(cell.region))
-    ownedBlock[i] = Number(cell.region === 'owned-city' && !open[i])
+    ownedBlock[i] = Number(region === 'owned-city' && !open[i])
   }
   for (const coord of inputs.occupied ?? []) {
     const i = coord ? battlefield.indexOf(coord) : undefined
@@ -95,7 +97,7 @@ export function makeRouteGrid(
         const i = coord ? battlefield.indexOf(coord) : undefined
         const cell = i === undefined ? undefined : battlefield.cellAt(coord)
         if (i === undefined || !cell) return invalid('Frontage and endpoints must lie on the battlefield.')
-        const cellSide = cell.region === 'owned-city' ? cell.owner : cell.region === 'city-gap' ? cell.city : null
+        const cellSide = cell.region === 'owned-city' ? cell.owner : (cell.region === 'city-gap' || cell.region === 'locked-city') ? cell.city : null
         if (cellSide !== side && (flag === FEATURE.frontage || cellSide !== null)) {
           return invalid('Frontage must lie inside its city. Endpoints may also lie in neutral space.')
         }

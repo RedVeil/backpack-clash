@@ -1,5 +1,7 @@
 # Shared gameplay commands — E01.3
 
+E02.8 adds the shared single-tile purchase command and retains parcel commands for historical fixtures. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 Status: the build scene, the fight scene, and headless runs use one command layer. Combat, balance numbers, the snapshot schema, and the regression reference are unchanged. Evidence tags: **[read]** code inspection, **[run]** executed in this slice.
 
 Roles for this slice: design lead scoped the audit below; systems design wrote the command contract; economy design was skipped because no cost, refund, or settlement formula changed; prototype development implemented it. Playtest review is the browser smoke in the PR, not a separate reviewer.

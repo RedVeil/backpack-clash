@@ -1,5 +1,6 @@
 import type { FightEnd, FightOutcome } from '../sim/types'
-import type { LEGACY_SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_SCHEMA_VERSION } from './version'
+import type { FullMap } from '../territory/fullMap'
+import type { FULL_MAP_SNAPSHOT_SCHEMA_VERSION, LEGACY_SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_SCHEMA_VERSION } from './version'
 
 /** One occupied tile, stored in the order the city had at capture. */
 export type SnapshotCell = {
@@ -89,7 +90,14 @@ export type CitySnapshotContentV2 = CityBody & {
   territory: TerritorySnapshot
 }
 
-export type CitySnapshotContent = CitySnapshotContentV1 | CitySnapshotContentV2
+export type FullMapSnapshot = { startingTileCount: number; map: FullMap }
+
+export type CitySnapshotContentV3 = CityBody & {
+  schemaVersion: typeof FULL_MAP_SNAPSHOT_SCHEMA_VERSION
+  territory: FullMapSnapshot
+}
+
+export type CitySnapshotContent = CitySnapshotContentV1 | CitySnapshotContentV2 | CitySnapshotContentV3
 
 /** Immutable balance configuration. The fingerprint is the SHA-256 of the canonical config. */
 export type BalanceDocument = {

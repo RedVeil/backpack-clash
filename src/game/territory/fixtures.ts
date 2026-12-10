@@ -15,7 +15,7 @@ function westBiasedPlacement(territory: RunState['city']['territory'], tiles: Ru
   const placements = enumeratePlacements(territory, tiles, limits)
   if (!placements[0]) throw new Error('No legal placement for expansion fixture offer.')
   const minX = (placement: Placement) =>
-    Math.min(...parcelTiles({ id: 'pick', status: 'new', tiles, ...placement }).map((tile) => tile.x))
+    Math.min(...parcelTiles({ tiles, ...placement }).map((tile) => tile.x))
   return [...placements].sort((a, b) => minX(a) - minX(b))[0]!
 }
 
@@ -43,7 +43,7 @@ export function createTerritoryFixture(fixture: TerritoryFixture): RunState {
 }
 
 /** First legal placement for a market offer in a fixture run (tests only). */
-export function placementForOffer(run: RunState, offerId: string) {
+export function placementForOffer(run: import('./interaction').ReadonlyRunState, offerId: string) {
   const offer = run.market.state.offers.find(({ id }) => id === offerId)
   const limits = run.rules.territory.limits
   if (!offer) throw new Error(`Missing offer ${offerId}.`)

@@ -7,6 +7,7 @@ import type { BattleSimContext, OpponentSpec } from '../../../recording/recorder
 import { prepareBattle } from '../../../sim/battlePreparation'
 import { executeCommand } from '../../../sim/commands'
 import { createRng, deriveSeed } from '../../../sim/rng'
+import { RunCreationError } from '../../../sim/land'
 import { createRunWithRules } from '../../../sim/run'
 import type { SimRules } from '../../../sim/rules'
 import type { City } from '../../../sim/types'
@@ -49,7 +50,13 @@ export function pickOpponent(
     if (preparesMatchup(player, spec.city, rules, battleSeed)) return spec
   }
   const minimalSeed = deriveSeed(battleSeed, 'opponent:minimal-hq')
-  const minimalRun = createRunWithRules(rules, { seed: minimalSeed })
+  let minimalRun
+  try {
+    minimalRun = createRunWithRules(rules, { seed: minimalSeed })
+  } catch (error) {
+    if (!(error instanceof RunCreationError)) throw error
+    throw new Error(MATCHUP_FAILURE, { cause: error })
+  }
   const committed = executeCommand(minimalRun, { type: 'commitCity' })
   if (committed.ok) {
     const spec: OpponentSpec = {

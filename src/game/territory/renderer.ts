@@ -2,6 +2,7 @@ import type Phaser from 'phaser'
 import { isMilitaryKind } from '../../sim/catalog'
 import { resolvedOutput } from '../../sim/facing'
 import type { RunState } from '../../sim/types'
+import { mapTiles } from '../../territory/fullMap'
 import { ownedTiles, parcelTiles, type Coord, type ParcelTile } from '../../territory'
 import {
   BuildingLabels, drawBuildingShell, drawSpawnTriangle, labelEntriesForCity, strokeFor, TERRAIN_FILL, TILE,
@@ -81,6 +82,20 @@ export class TerritoryRenderer {
   render({ city, rules }: RunState): void {
     const graphics = this.base.clear()
     const land = ownedTiles(city.territory)
+    const map = city.territory.map
+    if (map) {
+      const tiles = mapTiles(map)
+      const locked = tiles.filter(tile => tile.state === 'locked')
+      const neutral = tiles.filter(tile => tile.state === 'neutral')
+      paintTerrain(graphics, locked, 0.72)
+      paintTerrain(graphics, neutral, 0.93)
+      graphics.lineStyle(1, LIGHT, 0.28)
+      for (const tile of neutral) {
+        const { x, y } = tileToWorld(tile, TILE)
+        graphics.lineBetween(x + 4, y + TILE - 4, x + TILE - 4, y + 4)
+      }
+      outline(graphics, neutral, LIGHT, 0.65, 1, 1, true)
+    }
     paintTerrain(graphics, land, 1)
     outline(graphics, land, LIGHT, 0.42, 1, 0.5)
     for (const parcel of city.territory.parcels) {

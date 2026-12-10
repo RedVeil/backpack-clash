@@ -349,11 +349,12 @@ export function renderCitySvg(inspection: CityInspection): string {
   const width = (maxX - minX + 1) * CELL
   const height = (maxY - minY + 1) * CELL
   const inFrame = inspection.territory.tiles.filter((tile) => tile.x >= minX && tile.x <= maxX && tile.y >= minY && tile.y <= maxY)
-  const owned = new Set(inFrame.map((tile) => `${tile.x},${tile.y}`))
+  const owned = new Set(inFrame.filter(tile => !tile.state || tile.state === 'owned').map((tile) => `${tile.x},${tile.y}`))
   const land = inFrame
     .map(
       (tile) =>
-        `<rect data-tile="${tile.x},${tile.y}" data-terrain="${tile.terrain}" data-parcel="${escapeHtml(tile.parcelId)}" data-approximate="${inspection.territory.approximate ? 'true' : 'false'}" x="${(tile.x - minX) * CELL}" y="${(tile.y - minY) * CELL}" width="${CELL}" height="${CELL}" fill="${TERRAIN_COLOR[tile.terrain] ?? '#444'}" ${inspection.territory.approximate ? 'fill-opacity="0.45" stroke="#c9b458" stroke-dasharray="2 2" stroke-width="1"' : ''}></rect>`,
+        `<rect data-tile="${tile.x},${tile.y}" data-terrain="${tile.terrain}"${tile.state ? ` data-ownership="${tile.state}"` : ''} data-parcel="${escapeHtml(tile.parcelId)}" data-approximate="${inspection.territory.approximate ? 'true' : 'false'}" x="${(tile.x - minX) * CELL}" y="${(tile.y - minY) * CELL}" width="${CELL}" height="${CELL}" fill="${TERRAIN_COLOR[tile.terrain] ?? '#444'}" ${inspection.territory.approximate ? 'fill-opacity="0.45" stroke="#c9b458" stroke-dasharray="2 2" stroke-width="1"' : tile.state === 'locked' ? 'fill-opacity="0.66"' : tile.state === 'neutral'
+          ? 'stroke="#d0d7cd" stroke-opacity="0.6" stroke-dasharray="2 2"' : ''}></rect>`,
     )
     .join('')
   const unowned = unownedCount(inspection, owned)
@@ -379,10 +380,12 @@ export function renderCitySvg(inspection: CityInspection): string {
     inspection.cellsOutsideGrid === null
       ? ''
       : inspection.cellsOutsideGrid > 0
-        ? `<p>${inspection.cellsOutsideGrid} captured tiles lie outside the stored ${inspection.storedGrid}×${inspection.storedGrid} grid. They are still drawn.</p>`
+        ? `<p>${inspection.cellsOutsideGrid} captured tiles lie outside the stored ${inspection.fullMap?.width ?? inspection.storedGrid}×${inspection.fullMap?.height ?? inspection.storedGrid} grid. They are still drawn.</p>`
         : ''
-  const gridText =
-    inspection.storedGrid === null
+  const map = inspection.fullMap
+  const gridText = map
+    ? `<p data-grid="${map.width}x${map.height}">Map ${map.width}×${map.height} · ${map.neutralWidth} neutral columns</p>`
+    : inspection.storedGrid === null
       ? '<p data-grid="unavailable">Stored grid: unavailable</p>'
       : `<p data-grid="${inspection.storedGrid}">Stored grid: ${inspection.storedGrid}</p>`
   const clip = inspection.clippedToOccupied
@@ -429,6 +432,11 @@ function territoryNote(inspection: CityInspection, unowned: number): string {
   const land = inspection.territory
   if (land.status === 'unavailable') return unavailableTerritoryNote(inspection)
   const tiles = land.tiles.length
+  if (land.tiles[0]?.state) {
+    const owned = land.tiles.filter(tile => tile.state === 'owned').length
+    const neutral = land.tiles.filter(tile => tile.state === 'neutral').length
+    return `<p class="explorer-note" data-territory="exact" data-source="stored" data-tiles="${tiles}">${owned} owned (${land.startingTileCount} starting, ${owned - land.startingTileCount} acquired) · ${tiles - owned - neutral} locked · ${neutral} neutral</p>`
+  }
   const parcels = land.parcels.length
   const fresh = land.parcels.filter((parcel) => parcel.status === 'new').length
   if (land.approximate) {

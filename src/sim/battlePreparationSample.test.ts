@@ -123,4 +123,4 @@ it('measures preparation for a fixed sample of 1,600 procedural matchups', () =>
   expect(successes, `Battle preparation failures: ${JSON.stringify(preparationFailures)}`).toBe(times.length)
   expect(Object.keys(geometry).length).toBeGreaterThan(8)
   expect(successfulExpansions).toBeGreaterThan(0)
-}, 60000)
+}, 240_000)

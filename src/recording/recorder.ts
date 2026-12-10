@@ -9,7 +9,7 @@ import {
   SnapshotConflictError,
 } from '../snapshot/index'
 import type { BattleRecord, CitySnapshotContent, SnapshotOccurrence, SnapshotOrigin } from '../snapshot/types'
-import { PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
+import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
 import type { GameConfig } from '../config/types'
 import type { ProceduralBattle } from '../sim/battlePreparation'
 import { proceduralCombatEnabled } from '../sim/battleMode'
@@ -171,7 +171,7 @@ export class BattleRecorder {
     }
   }
 
-  private captureCity(player: PlayerCommit, rulesVersion = this.options.rulesVersion, occurrenceId?: string) {
+  private captureCity(player: PlayerCommit, rulesVersion = player.city.territory.map ? FULL_MAP_COMBAT_RULES : this.options.rulesVersion, occurrenceId?: string) {
     const balanceConfig = frozenCopy(this.options.balanceConfig)
     const balanceFingerprint = fingerprintBalance(balanceConfig)
     const city = structuredClone(player.city)
@@ -221,7 +221,9 @@ export class BattleRecorder {
     }
     const key = prepared ? contentFingerprint(prepared.commitmentId) : undefined
     const captured = this.captureCity(
-      input.player, prepared ? PROCEDURAL_COMBAT_RULES : undefined, key ? `player-${key}` : undefined,
+      input.player,
+      prepared ? (prepared.battle.cities[0].territory.map ? FULL_MAP_COMBAT_RULES : PROCEDURAL_COMBAT_RULES) : undefined,
+      key ? `player-${key}` : undefined,
     )
     const attempt: BattleAttempt = {
       runId: captured.runId,

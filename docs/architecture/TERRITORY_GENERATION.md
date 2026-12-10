@@ -1,5 +1,7 @@
 # Territory generation — E02.2 and E02.2b
 
+The starting and parcel generators below document historical procedural territory. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 Status (E02.2b adds optional constraints, see "Generation constraints"): seeded starting-territory and parcel generators exist in `src/territory/generate/`. E02.I wired them into run creation (the starting territory), the land market adapter and the configuration's `territory` section, for procedural mode only. The shipped game uses the legacy square. `CONFIG_SCHEMA_VERSION` and `SNAPSHOT_SCHEMA_VERSION` are 2 and `RULES_VERSION` is `prototype-0.3`. `src/territory/index.ts` and every E02.1 module are untouched; import the generators from `src/territory/generate`.
 
 Parent: [TERRITORY](TERRITORY.md) (data model, validator, the contract this slice implements). Design rules: [GDD](../design/GDD.md). Parent issue: #4.

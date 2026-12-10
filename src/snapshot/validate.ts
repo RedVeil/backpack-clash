@@ -1,3 +1,4 @@
+import { fullMapIssue, type FullMap } from '../territory/fullMap'
 import { BATTLEFIELD_LIMITS } from '../battlefield/assembly'
 import type { City, FightEnd, FightOutcome, FightResult } from '../sim/types'
 import { MAX_COORDINATE, MAX_TERRITORY_DIMENSION } from '../territory/types'
@@ -8,6 +9,7 @@ import type {
   BattleRecord,
   BuildingSnapshot,
   CitySnapshotContent,
+  FullMapSnapshot,
   ParcelSnapshot,
   SnapshotCell,
   SnapshotOccurrence,
@@ -15,7 +17,7 @@ import type {
   TerritorySnapshot,
 } from './types'
 import { encodeRuns, terrainOfLetter } from './runs'
-import { isReadableSnapshotSchema, LEGACY_SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_SCHEMA_VERSION } from './version'
+import { FULL_MAP_SNAPSHOT_SCHEMA_VERSION, isReadableSnapshotSchema, LEGACY_SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_SCHEMA_VERSION } from './version'
 
 const SHA256_HEX = /^[0-9a-f]{64}$/
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._+:@-]{0,63}$/
@@ -91,10 +93,10 @@ export function parseCityContent(value: unknown): CitySnapshotContent {
   const version = record.schemaVersion
   if (!isReadableSnapshotSchema(version)) {
     throw new SnapshotValidationError(
-      `content.schemaVersion must be ${LEGACY_SNAPSHOT_SCHEMA_VERSION} or ${SNAPSHOT_SCHEMA_VERSION}. Other versions are archived, not read as current cities.`,
+      `content.schemaVersion must be 1, 2 or 3. Other versions are archived, not read as current cities.`,
     )
   }
-  assertExactKeys(record, version === SNAPSHOT_SCHEMA_VERSION ? CONTENT_KEYS_V2 : CONTENT_KEYS, 'content')
+  assertExactKeys(record, version === LEGACY_SNAPSHOT_SCHEMA_VERSION ? CONTENT_KEYS : CONTENT_KEYS_V2, 'content')
   const buildings = parseBuildings(record.buildings)
   const body = {
     rulesVersion: requireRulesVersion(record.rulesVersion, 'content.rulesVersion'),
@@ -105,6 +107,9 @@ export function parseCityContent(value: unknown): CitySnapshotContent {
     gold: requireFinite(record.gold, 'content.gold'),
     nextId: requireInteger(record.nextId, 'content.nextId', 0),
     buildings,
+  }
+  if (version === FULL_MAP_SNAPSHOT_SCHEMA_VERSION) {
+    return freezeDeep({ schemaVersion: version, ...body, territory: parseFullMapTerritory(record.territory) })
   }
   const content: CitySnapshotContent =
     version === SNAPSHOT_SCHEMA_VERSION
@@ -195,7 +200,7 @@ export function captureCityContent(input: {
   balanceFingerprint: string
 }): CitySnapshotContent {
   return parseCityContent({
-    schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+    schemaVersion: input.city.territory.map ? FULL_MAP_SNAPSHOT_SCHEMA_VERSION : SNAPSHOT_SCHEMA_VERSION,
     rulesVersion: input.rulesVersion,
     balanceFingerprint: input.balanceFingerprint,
     round: input.round,
@@ -203,7 +208,9 @@ export function captureCityContent(input: {
     losses: input.losses,
     gold: input.city.gold,
     nextId: input.city.nextId,
-    territory: captureTerritory(input.city.territory),
+    territory: input.city.territory.map
+      ? { startingTileCount: input.city.territory.startingTileCount, map: { ...input.city.territory.map } }
+      : captureTerritory(input.city.territory),
     buildings: input.city.buildings.map((building) => ({
       id: building.id,
       kind: building.kind,
@@ -286,6 +293,17 @@ function encodeParcel(id: string, tiles: Territory['parcels'][number]['tiles']) 
     if (error instanceof RangeError) throw new SnapshotValidationError(`Parcel ${id}: ${error.message}`)
     throw error
   }
+}
+
+function parseFullMapTerritory(value: unknown): FullMapSnapshot {
+  const record = plain(value, 'content.territory')
+  assertExactKeys(record, ['map', 'startingTileCount'], 'content.territory')
+  const map = plain(record.map, 'content.territory.map')
+  assertExactKeys(map, ['version', 'seed', 'width', 'height', 'neutralWidth', 'terrain', 'ownership', 'acquired'], 'content.territory.map')
+  const startingTileCount = requireInteger(record.startingTileCount, 'content.territory.startingTileCount', 1)
+  const issue = fullMapIssue(map, startingTileCount)
+  if (issue) throw new SnapshotValidationError(issue)
+  return { startingTileCount, map: { ...map } as FullMap }
 }
 
 function parseTerritory(value: unknown): TerritorySnapshot {

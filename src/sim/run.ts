@@ -51,7 +51,7 @@ export function createRunWithRules(rules: SimRules, options?: Omit<CreateRunOpti
     market: emptyLandMarket(),
     commitment: null,
   }
-  return { ...run, market: refreshLandMarket(run) }
+  return territory.map ? run : { ...run, market: refreshLandMarket(run) }
 }
 
 /**
@@ -80,7 +80,7 @@ function startingLand(rules: SimRules, seed: string): Pick<RunState['city'], 'te
  * the round; opening the same round again keeps them.
  */
 export function beginBuildPhase(run: RunState): RunState {
-  const refresh = run.rules.territory.procedural?.refresh === 'each-build-phase' && run.market.refreshedRound !== run.round
+  const refresh = !run.city.territory.map && run.rules.territory.procedural?.refresh === 'each-build-phase' && run.market.refreshedRound !== run.round
   return {
     ...run,
     city: lockAllBuildings(run.city),

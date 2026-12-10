@@ -27,7 +27,7 @@ function approaches(field: Battlefield, city: CityProjection, side: BattlefieldS
     const cell = field.cellAt(point)
     if (!cell) return false
     if (cell.region === 'owned-city') return cell.owner === side
-    return cell.region !== 'city-gap' || cell.city === side
+    return (cell.region !== 'city-gap' && cell.region !== 'locked-city') || cell.city === side
   })
 }
 

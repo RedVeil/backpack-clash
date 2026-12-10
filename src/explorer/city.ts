@@ -1,3 +1,4 @@
+import { mapTiles, MAX_NEUTRAL_HALF_WIDTH, type MapTile } from '../territory/fullMap'
 import { placedOutput, resolveFootprint } from '../geometry/footprint'
 import { readCityTerritory, type ReadTerritory, type TerritorySource } from '../snapshot/territory'
 import type { BuildingSnapshot, CitySnapshotContent } from '../snapshot/types'
@@ -49,7 +50,7 @@ export type GridBounds = {
   maxY: number
 }
 
-export type InspectedTile = { x: number; y: number; terrain: TerrainKind; parcelId: string }
+export type InspectedTile = { x: number; y: number; terrain: TerrainKind; parcelId: string; state?: MapTile['state'] }
 
 export type InspectedTerritory = {
   source: TerritorySource
@@ -72,6 +73,7 @@ export type CityInspection = {
   /** `missing` is no stored document. `unreadable` failed schema validation. */
   definitions: 'ready' | 'unreadable' | 'missing'
   storedGrid: number | null
+  fullMap?: { width: number; height: number; neutralWidth: number }
   territory: InspectedTerritory
   /** Null when the stored grid itself is unavailable. Not reported as zero. */
   cellsOutsideGrid: number | null
@@ -129,13 +131,15 @@ export function inspectCity(
   )
   const read = readCityTerritory(content, usable?.grid ?? null)
   const territory = inspectTerritory(read)
+  const map = read.status === 'available' ? read.territory.map : undefined
   const frame = drawBounds(captured, markers, usable?.grid ?? null, read.source === 'stored' ? territory.bounds : null)
-  const drawable = frame.bounds === null || fitsTechnicalLimits(frame.bounds)
+  const drawable = frame.bounds === null || fitsTechnicalLimits(frame.bounds, Boolean(map))
   return {
     definitions: state,
-    storedGrid: usable ? usable.grid : null,
+    storedGrid: usable && !map ? usable.grid : null,
+    ...(map ? { fullMap: { width: map.width, height: map.height, neutralWidth: map.neutralWidth } } : {}),
     territory,
-    cellsOutsideGrid: usable ? cellsOutside(captured, usable.grid) : null,
+    cellsOutsideGrid: map ? cellsOutside(captured, map.width, map.height) : usable ? cellsOutside(captured, usable.grid) : null,
     bounds: drawable ? frame.bounds : null,
     layoutUnavailable: !drawable,
     clippedToOccupied: frame.clippedToOccupied,
@@ -164,7 +168,8 @@ function inspectTerritory(read: ReadTerritory): InspectedTerritory {
       bounds: null,
     }
   }
-  const tiles = ownedTiles(read.territory).map((tile) => ({ x: tile.x, y: tile.y, terrain: tile.terrain, parcelId: tile.parcelId }))
+  const map = read.territory.map
+  const tiles = map ? mapTiles(map).map(tile => ({ ...tile, parcelId: '' })) : ownedTiles(read.territory).map((tile) => ({ x: tile.x, y: tile.y, terrain: tile.terrain, parcelId: tile.parcelId }))
   return {
     source: read.source,
     status: 'available',
@@ -178,8 +183,8 @@ function inspectTerritory(read: ReadTerritory): InspectedTerritory {
 }
 
 /** A frame wider than any territory can be is a malformed record, not something to draw. */
-function fitsTechnicalLimits(bounds: GridBounds): boolean {
-  return bounds.maxX - bounds.minX < MAX_TERRITORY_DIMENSION && bounds.maxY - bounds.minY < MAX_TERRITORY_DIMENSION
+function fitsTechnicalLimits(bounds: GridBounds, completeMap: boolean): boolean {
+  return bounds.maxX - bounds.minX < MAX_TERRITORY_DIMENSION + (completeMap ? MAX_NEUTRAL_HALF_WIDTH : 0) && bounds.maxY - bounds.minY < MAX_TERRITORY_DIMENSION
 }
 
 function inspectBuilding(
@@ -239,10 +244,10 @@ function composition(buildings: readonly InspectedBuilding[]): CityInspection['c
     .map(([kind, value]) => ({ kind, label: value.label, count: value.count }))
 }
 
-function cellsOutside(cells: readonly { x: number; y: number }[], grid: number): number {
+function cellsOutside(cells: readonly { x: number; y: number }[], grid: number, height = grid): number {
   let outside = 0
   for (const cell of cells) {
-    if (cell.x < 0 || cell.y < 0 || cell.x >= grid || cell.y >= grid) outside += 1
+    if (cell.x < 0 || cell.y < 0 || cell.x >= grid || cell.y >= height) outside += 1
   }
   return outside
 }

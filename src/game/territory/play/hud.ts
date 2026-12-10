@@ -55,7 +55,7 @@ export function createPlayHud(actions: {
   newRun.className = 'secondary'
   newRun.textContent = 'New run'
   const explorer = document.createElement('a')
-  explorer.href = `${location.pathname}#explorer`
+  explorer.href = `${location.pathname}${location.search}#explorer`
   explorer.textContent = 'Snapshot Explorer'
   playActions.append(ready, newRun, explorer)
 
@@ -129,6 +129,7 @@ export function createPlayHud(actions: {
     update(snapshot: PlayHudSnapshot) {
       const { run } = snapshot
       runInfo.textContent = `Round ${run.round} · ${run.city.gold} gold · W ${run.wins} / L ${run.losses}`
+      fit.textContent = run.city.territory.map ? 'Fit full map' : 'Fit territory'
       const bounds = territoryBounds(run.city.territory)
       territorySummary.textContent = bounds
         ? `${tileCount(run.city.territory)} tiles · origin (${bounds.x}, ${bounds.y})`

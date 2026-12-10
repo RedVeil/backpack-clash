@@ -1,5 +1,7 @@
 # Battlefield geometry · E02.5a
 
+The ownership-dependent assembly below applies to historical parcel and legacy fields. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 `src/battlefield/` assembles the combat envelope for two independently generated or expanded territories. The result is a derived, immutable geometry and terrain view. `City.territory.parcels` remains the source of construction ownership and economic terrain. The shipped resolver uses the legacy lane. Opted-in procedural combat and replay consume the prepared field. [Activation](PROCEDURAL_COMBAT.md) [Movement integration](TERRAIN_COMBAT.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Coordinate conventions

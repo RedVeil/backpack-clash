@@ -3,13 +3,14 @@ import type { CommandPreview, GameplayCommand, RejectionCode } from '../../sim/c
 import type { RunState } from '../../sim/types'
 import type { Coord, Rect } from '../../territory'
 import type { TerritoryCamera } from './camera'
-import { containsPoint, screenToWorld, territoryWorldBounds, worldToTile, type CameraView } from './coordinates'
+import { containsPoint, screenToWorld, territoryWorldBounds, tilesToWorld, worldToTile, type CameraView } from './coordinates'
 import { PreviewLayers, type PreviewLayer, type TerritoryOverlay } from './overlays'
 import type { PlayUiBridge } from './play/playUi'
 
 export const MODULE_MODES = {
   buildings: ['inspect', 'building-placement'],
   market: ['parcel-placement'],
+  land: ['land-purchase'],
   terrain: ['terrain-inspection', 'terrain-clearing'],
 } as const
 
@@ -23,7 +24,7 @@ type DeepReadonly<T> = T extends (...args: never[]) => unknown
 export type ReadonlyRunState = DeepReadonly<RunState>
 export type BuildEditCommand = Extract<GameplayCommand, {
   type: 'placeBuilding' | 'moveBuilding' | 'setOutputDirection' | 'upgradeBuilding'
-    | 'buyParcel' | 'repositionParcel' | 'rerollLandMarket' | 'clearTerrain'
+    | 'buyTile' | 'buyParcel' | 'repositionParcel' | 'rerollLandMarket' | 'clearTerrain'
 }>
 
 export type BuildEditResult =
@@ -62,7 +63,7 @@ export type InteractionContext<Id extends ModuleId> = {
   readonly camera: {
     readonly view: CameraView
     readonly worldBounds: Readonly<Rect>
-    fit(): void
+    fit(complete?: boolean): void
     pan(delta: Coord): void
     zoomBy(factor: number, anchor?: Coord): void
   }
@@ -157,10 +158,14 @@ export function createTerritoryHost(options: InteractionHostOptions, modules: re
     move(screen)
   }
 
-  function fit() {
+  function fit(complete = false) {
     if (closed) return
+    const map = run.city.territory.map
     const bounds = territoryWorldBounds(run.city.territory, tileSize)
-    if (bounds) camera.fit(bounds)
+    if (map && complete) camera.fit(tilesToWorld({ x: 0, y: 0, w: map.width + map.neutralWidth, h: map.height }, tileSize))
+    else if (bounds && map) camera.fit({ x: bounds.x, y: Math.max(0, bounds.y - tileSize),
+      w: bounds.w + 2 * tileSize, h: bounds.h + 2 * tileSize })
+    else if (bounds) camera.fit(bounds)
     updateCamera()
   }
 
@@ -294,6 +299,7 @@ export function createTerritoryHost(options: InteractionHostOptions, modules: re
       switch (module.id) {
         case 'buildings': mount(module); break
         case 'market': mount(module); break
+        case 'land': mount(module); break
         case 'terrain': mount(module); break
       }
     }

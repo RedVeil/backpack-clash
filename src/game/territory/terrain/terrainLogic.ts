@@ -1,3 +1,4 @@
+import { mapTileAt, type MapTile } from '../../../territory/fullMap'
 import { TERRAIN_FILL } from '../../draw'
 import type { ReadonlyRunState } from '../interaction'
 import { footprintAt } from '../coordinates'
@@ -25,12 +26,13 @@ export type SuitabilityClass =
   | 'mineral-special'
 
 export type TileInspection =
-  | { readonly owned: false; readonly tile: Coord }
+  | { readonly owned: false; readonly tile: Coord; readonly mapTile?: MapTile }
   | {
       readonly owned: true
       readonly tile: Coord
       readonly terrain: TerrainKind
       readonly parcelId: string
+      readonly fullMap?: boolean
       readonly parcelStatus: 'new' | 'committed'
       readonly suitability: SuitabilityClass
       readonly construction: TerrainProperties['construction']
@@ -153,7 +155,7 @@ export function inspectTile(
   index: OccupancyIndex = buildOccupancyIndex(run.city.territory),
 ): TileInspection {
   const owned = index.tileAt(tile.x, tile.y)
-  if (!owned) return { owned: false, tile }
+  if (!owned) return { owned: false, tile, ...(run.city.territory.map ? { mapTile: mapTileAt(run.city.territory.map, tile) } : {}) }
   const table = run.rules.territory.terrain
   const parcel = run.city.territory.parcels.find((p) => p.id === owned.parcelId)
   const building = footprintAt(run.city.buildings, tile)
@@ -162,6 +164,7 @@ export function inspectTile(
     tile,
     terrain: owned.terrain,
     parcelId: owned.parcelId,
+    ...(run.city.territory.map ? { fullMap: true } : {}),
     parcelStatus: parcel?.status ?? 'committed',
     suitability: suitabilityForKind(table, owned.terrain),
     construction: table[owned.terrain].construction,

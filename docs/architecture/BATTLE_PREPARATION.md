@@ -1,5 +1,7 @@
 # Battlefield and deployment preparation · E02.5e.1
 
+E02.8 checks stored natural geography with the same route and deployment validators. See [persistent full-map territory](FULL_MAP_TERRITORY.md).
+
 The headless preparation entry point accepts two cities after opponent selection and produces one immutable battle context. The shipped game uses the legacy lane. Procedural Ready, combat, recording and replay use this field when the development configuration opts in. [Activation and recording](PROCEDURAL_COMBAT.md) [Prepared movement](TERRAIN_COMBAT.md) · [Prepared tower fire](TERRAIN_LOS.md) · [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Interfaces

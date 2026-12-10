@@ -116,7 +116,7 @@ function* nearestFirst(target: number, lo: number, hi: number): Generator<number
  * constraints are provably infeasible; `proven: false` means the node budget
  * ended first, which the caller must not report as a proof.
  */
-export function solveCounts(c: CountConstraints, target: readonly number[]): SolveResult {
+export function solveCounts(c: CountConstraints, target: readonly number[], allowed?: (kind: number, count: number) => boolean): SolveResult {
   const root: Bounds = { lo: [...c.lo], hi: [...c.hi] }
   const rootIssue = propagate(root, c.groups, c.total)
   if (rootIssue) return { ok: false, reason: rootIssue, proven: true }
@@ -125,6 +125,7 @@ export function solveCounts(c: CountConstraints, target: readonly number[]): Sol
     if (i === TERRAIN_KINDS.length) return [...b.lo]
     for (const v of nearestFirst(target[i], b.lo[i], b.hi[i])) {
       if (++nodes > NODE_BUDGET) return null
+      if (allowed && !allowed(i, v)) continue
       const next: Bounds = { lo: [...b.lo], hi: [...b.hi] }
       next.lo[i] = v
       next.hi[i] = v

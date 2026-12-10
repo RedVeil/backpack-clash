@@ -41,6 +41,7 @@ export type PlayUiBridge = {
   shopDockHost: HTMLElement
   unifiedShop: UnifiedShopMount | null
   market: MarketPlayApi | null
+  land?: { active(): boolean; toggle(): void; bindHover(element: HTMLElement): void } | null
   buildings: BuildingsPlayApi | null
   terrain: TerrainPlayApi | null
   requestViewportResize(): void

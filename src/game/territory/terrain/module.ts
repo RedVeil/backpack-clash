@@ -37,14 +37,16 @@ function renderInspection(container: HTMLElement, info: TileInspection | null) {
   if (!info) {
     container.append(Object.assign(document.createElement('p'), {
       className: 'terrain-hint',
-      textContent: 'Hover or select an owned tile to inspect terrain.',
+      textContent: 'Hover or select a tile to inspect terrain.',
     }))
     return
   }
   if (!info.owned) {
     container.append(Object.assign(document.createElement('p'), {
       className: 'terrain-unowned',
-      textContent: `(${info.tile.x}, ${info.tile.y}) is outside your territory. Unowned space is not buildable terrain.`,
+      textContent: info.mapTile
+        ? `(${info.tile.x}, ${info.tile.y}) · ${info.mapTile.terrain} · ${info.mapTile.state === 'neutral' ? 'Permanent neutral territory' : 'Locked land'}`
+        : `(${info.tile.x}, ${info.tile.y}) is outside your territory. Unowned space is not buildable terrain.`,
     }))
     return
   }
@@ -55,7 +57,7 @@ function renderInspection(container: HTMLElement, info: TileInspection | null) {
   const list = document.createElement('dl')
   list.className = 'terrain-facts'
   const rows: [string, string][] = [
-    ['Ownership', `${info.parcelStatus} parcel ${info.parcelId}`],
+    ['Ownership', info.fullMap ? 'Owned' : `${info.parcelStatus} parcel ${info.parcelId}`],
     ['Construction', info.construction],
     ['Movement', info.movementLabel],
     ['Ranged', info.rangedLabel],
@@ -221,6 +223,12 @@ const terrainModule: InteractionModule<'terrain'> = {
       const table = run.rules.territory.terrain
       if (legendTable !== table) {
         paintLegend(legendRoot, table)
+        if (run.city.territory.map) {
+          legendRoot.append(Object.assign(document.createElement('p'), {
+            className: 'terrain-hint',
+            textContent: 'Outlined land is owned. Dimmed tiles are locked. Hatched terrain is permanently neutral.',
+          }))
+        }
         legendTable = table
       }
       const overlayKey = `${territorySnapshot(run.city.territory)}|${toggleKey(toggles)}`

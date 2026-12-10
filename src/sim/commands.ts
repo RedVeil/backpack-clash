@@ -173,6 +173,7 @@ export function evaluateCommand(run: RunState, command: GameplayCommand): Comman
       return evaluateBeginBuild(run)
     case 'startRun':
       return evaluateStart(command)
+    case 'buyTile':
     case 'buyParcel':
     case 'repositionParcel':
     case 'clearTerrain':
@@ -250,6 +251,7 @@ function applyCommand(run: RunState, command: GameplayCommand): RunState {
       return beginBuildPhase(run)
     case 'startRun':
       return startRun(command)
+    case 'buyTile':
     case 'buyParcel':
     case 'repositionParcel':
     case 'clearTerrain':

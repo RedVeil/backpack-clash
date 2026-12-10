@@ -4,6 +4,7 @@ import { parcelTiles } from '../territory'
 import type { ParcelTile, Rotation } from '../territory'
 import { clearTerrain } from '../terrain/clearing'
 import { buildingCheck, buildingsStayLegal, marketRoot, parcelGenerator } from './land'
+import { buyTile, type BuyTileCommand } from './tileLand'
 import { territoryIndex } from './landCheck'
 import type { Cell, RunState } from './types'
 
@@ -33,11 +34,15 @@ export type ClearTerrainCommand = {
 
 export type RerollLandMarketCommand = { type: 'rerollLandMarket' }
 
-export type LandCommand = BuyParcelCommand | RepositionParcelCommand | ClearTerrainCommand | RerollLandMarketCommand
+export type LandCommand = BuyParcelCommand | RepositionParcelCommand | ClearTerrainCommand | RerollLandMarketCommand | BuyTileCommand
 
 /** Codes only the land commands produce. The full set is in docs/architecture/COMMANDS.md. */
 export type LandRejectionCode =
   | 'not-procedural'
+  | 'not-full-map'
+  | 'neutral-tile'
+  | 'already-owned'
+  | 'not-adjacent'
   | 'unknown-offer'
   | 'offer-unavailable'
   | 'stale-price'
@@ -66,7 +71,7 @@ export type LandOutcome =
   | { ok: false; code: LandCode; message: string; quote: LandQuote }
 
 export function isLandCommand(command: { type: string }): command is LandCommand {
-  return command.type === 'buyParcel' || command.type === 'repositionParcel' || command.type === 'clearTerrain' || command.type === 'rerollLandMarket'
+  return command.type === 'buyTile' || command.type === 'buyParcel' || command.type === 'repositionParcel' || command.type === 'clearTerrain' || command.type === 'rerollLandMarket'
 }
 
 function isInteger(value: unknown): value is number {
@@ -87,10 +92,10 @@ export function landParameterIssue(command: LandCommand): { code: LandCode; mess
     return { code: 'unknown-parcel', message: 'A parcel id is required.' }
   }
   if (!isInteger(command.x) || !isInteger(command.y)) return { code: 'invalid-coordinate', message: 'Coordinates must be integers.' }
-  if (command.type !== 'clearTerrain' && !isRotation(command.rot)) {
+  if ((command.type === 'buyParcel' || command.type === 'repositionParcel') && !isRotation(command.rot)) {
     return { code: 'invalid-rotation', message: 'Rotation must be 0, 1, 2, or 3.' }
   }
-  if (command.type === 'buyParcel' && (!isInteger(command.expectedPrice) || command.expectedPrice < 0)) {
+  if ((command.type === 'buyParcel' || command.type === 'buyTile') && (!isInteger(command.expectedPrice) || command.expectedPrice < 0)) {
     return { code: 'invalid-price', message: 'The expected price must be a non-negative integer.' }
   }
   return null
@@ -146,6 +151,10 @@ export function runLandCommand(run: RunState, command: LandCommand): LandOutcome
   const procedural = run.rules.territory.procedural
   if (!procedural) {
     return { ok: false, code: 'not-procedural', message: 'Land commands need procedural territory mode.', quote: { goldDelta: null, footprint: null } }
+  }
+  if (command.type === 'buyTile') return buyTile(run, command)
+  if (procedural.fullMap && command.type !== 'clearTerrain') {
+    return { ok: false, code: 'not-procedural', message: 'Parcel commands are unavailable on a complete map.', quote: { goldDelta: null, footprint: null } }
   }
   switch (command.type) {
     case 'buyParcel':
@@ -273,7 +282,7 @@ export type RewardResult =
  * building or settled. A rejection returns no run, so the caller keeps its own.
  */
 export function grantRewardParcel(run: RunState, reward: RewardParcel): RewardResult {
-  if (!run.rules.territory.procedural) {
+  if (!run.rules.territory.procedural || run.rules.territory.procedural.fullMap) {
     return { ok: false, code: 'not-procedural', message: 'Land rewards need procedural territory mode.' }
   }
   if (run.over) return { ok: false, code: 'run-complete', message: 'The run is over.' }
