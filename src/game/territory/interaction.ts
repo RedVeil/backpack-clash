@@ -104,6 +104,8 @@ type InteractionHostOptions = {
   modeChanged(mode: InteractionMode): void
   mountHud(owner: ModuleId, slot: HudSlot): HTMLElement
   unmountHud(owner: ModuleId): void
+  /** When false, build edit commands are rejected at the host boundary. */
+  canEdit?: () => boolean
 }
 
 type MountedModule = {
@@ -184,8 +186,20 @@ export function createTerritoryHost(options: InteractionHostOptions, modules: re
     }
   }
 
+  function rejectEdit(command: BuildEditCommand): BuildEditResult {
+    const preview = evaluateCommand(run, command)
+    return {
+      ok: false,
+      run,
+      preview,
+      code: 'wrong-phase',
+      message: 'City editing is locked while a battle is being prepared or recorded.',
+    }
+  }
+
   function execute(command: BuildEditCommand): BuildEditResult {
     if (closed || notifying) throw new Error('Execute commands from a live input or HUD handler.')
+    if (options.canEdit?.() === false) return rejectEdit(command)
     const result = executeCommand(run, command)
     if (result.ok) {
       run = result.run
@@ -228,6 +242,10 @@ export function createTerritoryHost(options: InteractionHostOptions, modules: re
       activate: (next) => {
         if (!(MODULE_MODES[id] as readonly InteractionMode[]).includes(next)) {
           throw new Error(`Territory module ${id} does not own mode ${next}.`)
+        }
+        if (options.canEdit?.() === false && next !== 'inspect') {
+          setMode('inspect', true)
+          return
         }
         setMode(next)
       },
@@ -284,13 +302,21 @@ export function createTerritoryHost(options: InteractionHostOptions, modules: re
     throw error
   }
 
+  function replaceRun(next: RunState) {
+    if (closed) return
+    run = next
+    notifyRun()
+  }
+
   return {
     camera: cameraControls,
     get mode() { return effectiveMode() },
     get inputVersion() { return inputVersion },
+    replaceRun,
     move,
     click(position: Coord, version: number) {
       if (closed || version !== inputVersion) return
+      if (options.canEdit?.() === false) return
       const hit = pointerAt(position)
       if (hit) active()?.hooks.onClick?.(hit)
     },
@@ -300,6 +326,7 @@ export function createTerritoryHost(options: InteractionHostOptions, modules: re
         setMode('inspect', true)
         return true
       }
+      if (options.canEdit?.() === false) return false
       return active()?.hooks.onKey?.(key) === true
     },
     resize(viewport: Rect) { camera.resize(viewport); updateCamera() },

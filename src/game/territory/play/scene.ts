@@ -17,7 +17,8 @@ import { bindTerritoryInput } from '../input'
 import { createTerritoryHost, type ModuleId, type TerritoryModule } from '../interaction'
 import type { TerritoryHost } from '../interaction'
 import { TerritoryRenderer } from '../renderer'
-import { createPlayHud } from './hud'
+import { createPlayHud, type PlayHudSnapshot } from './hud'
+import { canExecuteBuildEdits, derivePlayUiState } from './lifecycle'
 import { proceduralOpponentSelector } from './opponent'
 import { createProceduralPlayRun } from './run'
 
@@ -29,6 +30,9 @@ export class ProceduralPlayScene extends Phaser.Scene {
   private activeModule: ModuleId = 'buildings'
   private host: TerritoryHost | undefined
   private refreshHud: (() => void) | undefined
+  private runEpoch = 0
+  /** Build-phase snapshot taken immediately before the first commitCity on Ready. */
+  private editableBeforeReady: RunState | null = null
 
   constructor(private readonly cameraOptions?: CameraOptions) {
     super('procedural-play')
@@ -36,13 +40,16 @@ export class ProceduralPlayScene extends Phaser.Scene {
   }
 
   init(data: { run?: RunState; fresh?: boolean }) {
+    this.runEpoch++
     if (data.run && !data.fresh) {
       this.run = data.run
       this.failure = ''
       this.controller.reset()
-      const opened = executeCommand(this.run, { type: 'beginBuildPhase' })
-      if (!opened.ok) throw new Error(opened.message)
-      this.run = opened.run
+      if (this.run.phase !== 'build') {
+        const opened = executeCommand(this.run, { type: 'beginBuildPhase' })
+        if (!opened.ok && !this.run.over) throw new Error(opened.message)
+        if (opened.ok) this.run = opened.run
+      }
     } else {
       this.controller.reset()
       this.failure = ''
@@ -69,17 +76,17 @@ export class ProceduralPlayScene extends Phaser.Scene {
     let detachInput: (() => void) | undefined
     let observer: ResizeObserver | undefined
 
-    const editLocked = () => this.run.over || this.controller.busy || this.run.phase !== 'build'
-    const syncHud = () => {
-      hud.update({
-        run: this.run,
-        activeModule: this.activeModule,
-        readyLabel: this.readyLabel(),
-        readyDisabled: editLocked() || this.run.over,
-        recordingDetail: this.recordingDetail(),
-        editLocked: editLocked(),
-      })
-    }
+    const uiSnapshot = (): PlayHudSnapshot => ({
+      ...derivePlayUiState(this.run, this.controller),
+      run: this.run,
+      activeModule: this.activeModule,
+      recordingDetail: this.recordingDetail(),
+    })
+
+    const syncHud = () => hud.update(uiSnapshot())
+
+    const canEdit = () => canExecuteBuildEdits(this.run, this.controller.busy)
+
     this.refreshHud = syncHud
 
     const resize = () => this.host?.resize(viewport())
@@ -89,6 +96,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
       this.scale.off(Phaser.Scale.Events.RESIZE, resize)
       observer?.disconnect()
       lifetime.abort()
+      this.runEpoch++
       try {
         detachInput?.()
         this.host?.dispose()
@@ -107,6 +115,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
         run: this.run,
         camera: new TerritoryCamera(viewport(), this.cameraOptions),
         tileSize: TILE,
+        canEdit,
         renderRun: (run) => {
           this.run = run
           renderer.render(run)
@@ -136,7 +145,7 @@ export class ProceduralPlayScene extends Phaser.Scene {
       detachInput = bindTerritoryInput(this.game.canvas, hud.root, this.host, () => ({
         w: this.scale.gameSize.width,
         h: this.scale.gameSize.height,
-      }), { editsEnabled: () => !editLocked() })
+      }), { editsEnabled: canEdit })
       this.scale.on(Phaser.Scale.Events.RESIZE, resize)
       observer = new ResizeObserver(resize)
       observer.observe(hud.header)
@@ -147,32 +156,25 @@ export class ProceduralPlayScene extends Phaser.Scene {
     }
   }
 
-  private editsLocked(): boolean {
-    return this.run.over || this.controller.busy || this.run.phase !== 'build'
-  }
-
-  private cancelInteraction() {
-    this.host?.key({ key: 'Escape', repeat: false, shift: false, alt: false, ctrl: false, meta: false })
-  }
-
   private focusModule(id: ModuleId) {
-    if (!this.host || this.editsLocked()) return
+    const ui = derivePlayUiState(this.run, this.controller)
+    if (!this.host || !ui.moduleTabsEnabled) return
     this.activeModule = id
-    this.cancelInteraction()
-    if (id === 'buildings') {
-      clickModuleButton('buildings', (btn) => btn.textContent === 'Inspect')
-    } else if (id === 'market') {
-      clickModuleButton('market', (btn) => btn.textContent?.startsWith('Buy land') ?? false)
-    } else {
-      clickModuleButton('terrain', (btn) => btn.dataset.mode === 'terrain-inspection')
+    if (ui.editingAllowed) {
+      this.cancelInteraction()
+      if (id === 'buildings') {
+        clickModuleButton('buildings', (btn) => btn.textContent === 'Inspect')
+      } else if (id === 'market') {
+        clickModuleButton('market', (btn) => btn.textContent?.startsWith('Buy land') ?? false)
+      } else {
+        clickModuleButton('terrain', (btn) => btn.dataset.mode === 'terrain-inspection')
+      }
     }
     this.refreshHud?.()
   }
 
-  private readyLabel(): string {
-    if (this.controller.busy) return 'Saving…'
-    if (this.controller.pending) return 'Retry save'
-    return 'Ready'
+  private cancelInteraction() {
+    this.host?.key({ key: 'Escape', repeat: false, shift: false, alt: false, ctrl: false, meta: false })
   }
 
   private recordingDetail(): string {
@@ -181,12 +183,17 @@ export class ProceduralPlayScene extends Phaser.Scene {
       return this.run.endReason === 'win-cap' ? 'Run complete — victory cap reached.' : 'Run complete — loss cap reached.'
     }
     if (this.controller.busy) return 'Preparing opponent and recording battle…'
+    if (this.controller.pending && this.run.phase === 'committed') {
+      return 'Recording failed — use Retry save. City edits stay locked until the battle is stored or you start a new run.'
+    }
     return ''
   }
 
   private async ready() {
-    if (this.run.over || this.controller.busy) return
-    const prior = this.run
+    const ui = derivePlayUiState(this.run, this.controller)
+    if (!ui.readyEnabled) return
+    const epoch = this.runEpoch
+    const priorEditable = this.run
     if (!this.controller.pending) {
       const issue = firstOutputIssue(this.run.city, this.run.rules)
       if (issue) {
@@ -199,51 +206,67 @@ export class ProceduralPlayScene extends Phaser.Scene {
     }
     this.cancelInteraction()
     this.failure = ''
+    if (this.run.phase === 'build' && !this.controller.pending) {
+      this.editableBeforeReady = this.run
+      const committed = executeCommand(this.run, { type: 'commitCity' })
+      if (!committed.ok) {
+        hudSetStatus(committed.message)
+        this.refreshHud?.()
+        return
+      }
+      this.syncRun(committed.run)
+    }
     this.refreshHud?.()
     const rules = this.run.rules
     const pending = this.controller.commit(() => gameRecorder(rules.config), {
       run: this.run,
       runId: this.run.runKey,
       origin: { type: 'human' },
-      selectOpponent: proceduralOpponentSelector(rules),
+      selectOpponent: proceduralOpponentSelector(this.run.city, rules),
     })
     void pending.then((result) => {
-      if (result.status === 'invalid') this.run = prior
+      if (epoch !== this.runEpoch) return
+      if (result.status === 'invalid') this.syncRun(priorEditable)
       this.afterCommit(result)
     })
   }
 
   private afterCommit(result: CommitResult) {
-    this.refreshHud?.()
-    if (result.status === 'ignored' || result.status === 'duplicate') return
+    if (result.status === 'ignored' || result.status === 'duplicate') {
+      this.refreshHud?.()
+      return
+    }
     if (result.status === 'refused') {
       this.failure = result.code === 'run-complete' ? 'The run is over.' : 'That battle cannot be recorded now.'
-      this.refreshHud?.()
+      this.syncRun(result.run)
       return
     }
     if (result.status === 'rejected') {
       this.failure = ''
-      this.host?.key({ key: 'Escape', repeat: false, shift: false, alt: false, ctrl: false, meta: false })
+      this.cancelInteraction()
       hudSetStatus(result.message)
-      this.refreshHud?.()
+      this.syncRun(result.run)
       return
     }
     if (result.status === 'invalid') {
       this.failure = 'A military building has an invalid output.'
-      this.refreshHud?.()
+      this.syncRun(result.run)
       return
     }
-    this.run = result.run
+    this.syncRun(result.run)
     if (result.status === 'failed') {
-      const preparationFailed = result.run.phase === 'build'
+      const preparationFailed = !result.attempt
+      if (preparationFailed && this.editableBeforeReady) {
+        this.syncRun(this.editableBeforeReady)
+        this.editableBeforeReady = null
+      }
       this.failure = preparationFailed
         ? (result.error instanceof Error ? result.error.message : String(result.error))
         : recordingFailureMessage(result.error)
-      if (preparationFailed) this.run = result.run
-      this.refreshHud?.()
       return
     }
     this.failure = ''
+    this.editableBeforeReady = null
     const battle = executeCommand(result.run, { type: 'beginBattle', recordId: result.attempt.battleId })
     if (!battle.ok) {
       this.failure = battle.message
@@ -259,8 +282,16 @@ export class ProceduralPlayScene extends Phaser.Scene {
     this.scene.start('fight', data)
   }
 
+  private syncRun(next: RunState) {
+    this.run = next
+    this.host?.replaceRun(next)
+    this.refreshHud?.()
+  }
+
   private startNewRun() {
-    if (this.controller.busy) return
+    if (!derivePlayUiState(this.run, this.controller).newRunEnabled) return
+    this.runEpoch++
+    this.controller.reset()
     this.scene.start('procedural-play', { fresh: true })
   }
 }

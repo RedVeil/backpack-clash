@@ -1,14 +1,12 @@
 import { tileCount, territoryBounds } from '../../../territory'
 import type { RunState } from '../../../sim/types'
 import type { ModuleId } from '../interaction'
+import type { PlayUiState } from './lifecycle'
 
-export type PlayHudSnapshot = {
+export type PlayHudSnapshot = PlayUiState & {
   readonly run: RunState
   readonly activeModule: ModuleId
-  readonly readyLabel: string
-  readonly readyDisabled: boolean
   readonly recordingDetail: string
-  readonly editLocked: boolean
 }
 
 export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
@@ -98,6 +96,15 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
 
   const slots = new Map<ModuleId, Map<'tools' | 'panel', HTMLElement>>()
 
+  function setModuleControlsEnabled(editingAllowed: boolean) {
+    for (const el of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+      '.territory-play-module-panel button, .territory-play-module-panel input, '
+      + '.territory-play-module-tools button, .territory-play-module-tools input',
+    )) {
+      el.disabled = !editingAllowed
+    }
+  }
+
   return {
     root,
     header,
@@ -105,6 +112,8 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
     pan,
     panels,
     tools,
+    ready,
+    newRun,
     mount(owner: ModuleId, slot: 'tools' | 'panel'): HTMLElement {
       const owned = slots.get(owner) ?? new Map()
       const existing = owned.get(slot)
@@ -132,6 +141,7 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
         ? `${tileCount(run.city.territory)} tiles · origin (${bounds.x}, ${bounds.y})`
         : ''
       for (const [id, btn] of tabButtons) {
+        btn.disabled = !snapshot.moduleTabsEnabled
         btn.setAttribute('aria-pressed', String(id === snapshot.activeModule))
       }
       for (const id of ['buildings', 'market', 'terrain'] as const) {
@@ -141,10 +151,11 @@ export function createPlayHud(onModule: (id: ModuleId) => void, actions: {
         }
       }
       ready.textContent = snapshot.readyLabel
-      ready.disabled = snapshot.readyDisabled
-      newRun.disabled = snapshot.editLocked
+      ready.disabled = !snapshot.readyEnabled
+      newRun.disabled = !snapshot.newRunEnabled
       recording.textContent = snapshot.recordingDetail
-      root.dataset.locked = snapshot.editLocked ? 'true' : 'false'
+      root.dataset.locked = snapshot.editingAllowed ? 'false' : 'true'
+      setModuleControlsEnabled(snapshot.editingAllowed)
     },
     status(message: string | null) { status.textContent = message ?? '' },
     dispose() { root.remove() },

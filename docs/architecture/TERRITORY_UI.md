@@ -5,11 +5,15 @@
 Run `npm run dev` and open `/?procedural-play=1`. This starts a **new** run under `proceduralCombatDevelopmentConfig()`: seeded starting territory and headquarters, shop and land market, without the development fixture buildings. Round, gold, wins and losses stay in the shared `RunState` owned by `ProceduralPlayScene` across build, `FightScene` and settlement return.
 
 - **Modules:** `territoryDevModules(null)` mounts buildings, market and terrain together. Tab buttons show one module’s tools and panel at a time; the shared host still enforces exclusive map input per mode.
-- **Ready:** Uses `createCommitController`, `proceduralOpponentSelector` (bounded deterministic fallback across provisional fixture profiles), and the same recording path as procedural combat. Preparation failures keep the editable build phase; recording retries reuse the prepared opponent and field. Edits lock while a save is in flight.
-- **Combat return:** `FightScene` continues with `returnScene: 'procedural-play'` so settlement opens the next build phase on the same run.
+- **Ready / Retry save / New run:** UI gates live in `derivePlayUiState` (`src/game/territory/play/lifecycle.ts`). Ready is enabled in build (no pending attempt) and Retry save when a commitment exists but storage failed (`controller.pending` and `phase === 'committed'`). New run stays enabled after `run.over` whenever recording is not in flight. HUD buttons use real `disabled` state; module panel controls follow `editingAllowed`.
+- **Edit guard:** `ProceduralPlayScene` owns the authoritative `RunState`. `createTerritoryHost` receives `canEdit` and rejects every build edit at `execute`, map click and keyboard paths. `replaceRun` keeps the host in sync after commit, recovery, settlement return and preparation rollback. `runEpoch` drops stale commit callbacks after **New run** or scene dispose. Map input uses `editsEnabled`; camera pan, zoom and fit stay available while editing is locked.
+- **Ready pipeline:** Uses `createCommitController`, `proceduralOpponentSelector` (profiles, `prepareBattle` failures, minimal headquarters fallback), and the same recording path as procedural combat. Preparation failures roll back to the pre-Ready build snapshot; recording retries reuse the prepared opponent and field without re-picking. Edits stay locked while committed or while `controller.busy`.
+- **Combat return:** `FightScene` continues with `returnScene: 'procedural-play'`. `pressContinue` already calls `beginBuildPhase`; scene `init` opens build only when `phase !== 'build'` so the round is not advanced twice.
 - **Dev fixtures:** `/?procedural-territory=small|expanded` and `&territory-module=` remain for isolated module work. `/?procedural-combat=1` and Snapshot Explorer are unchanged. Shipped legacy play stays the default `/` entry.
 
-Headless coverage lives in `src/game/territory/play/integration.test.ts` (multi-round ready/settle, module switching, gold sync).
+Headless coverage lives in `src/game/territory/play/lifecycle.test.ts`, `opponent.test.ts`, and `integration.test.ts` (UI gates, edit guard, storage retry, land buy, terrain clear, multi-round library + Snapshot Explorer replay, module switching).
+
+**Interactive verification:** Cloud agent headless Chromium renders the procedural-play HUD and territory with `--enable-unsafe-swiftshader` (see artifacts on PR #47). Full Ready → fight → settlement → multi-round smoke is still owner-verified locally (`npm run dev`, `/?procedural-play=1`). E02 is not marked fully validated until that pass is recorded.
 
 ## Development fixtures (E02.6a)
 
