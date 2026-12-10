@@ -1,127 +1,23 @@
-import { parcelTiles, buildOccupancyIndex, type Parcel, type Rotation } from '../../../territory'
+import { buildOccupancyIndex, type Parcel } from '../../../territory'
 import { parcelAt } from '../coordinates'
 import type { InteractionContext, InteractionHooks, InteractionModule } from '../interaction'
-import type { TerritoryOverlay } from '../overlays'
-import { createTerrainMiniature } from './miniature'
-import { listOfferRows, quotePriceForOffer, rerollCost, type OfferRow } from './offers'
-import { rotateTiles, stepRotation } from './parcelFootprint'
+import { mountOfferPanel } from './offerPanel'
+import {
+  evaluateSession,
+  hintForSession,
+  overlaysForSession,
+  placementKey,
+  quotePrice,
+  type Session,
+} from './sessionPreview'
+import { stepRotation } from './parcelFootprint'
+import type { OfferRow } from './offers'
 import './market.css'
 
 type Tool = 'buy' | 'move'
 
-type OfferSession = {
-  kind: 'offer'
-  offerId: string
-  x: number
-  y: number
-  rot: Rotation
-}
-
-type RepositionSession = {
-  kind: 'reposition'
-  parcelId: string
-  x: number
-  y: number
-  rot: Rotation
-}
-
-type Session = OfferSession | RepositionSession
-
-function sessionPrice(context: InteractionContext<'market'>, session: OfferSession): number | null {
-  return quotePriceForOffer(context.run, session.offerId)
-}
-
-function offerById(run: InteractionContext<'market'>['run'], offerId: string) {
-  return run.market.state.offers.find(({ id }) => id === offerId) ?? null
-}
-
 function parcelById(run: InteractionContext<'market'>['run'], parcelId: string): Parcel | null {
   return run.city.territory.parcels.find(({ id }) => id === parcelId) ?? null
-}
-
-function previewForSession(context: InteractionContext<'market'>, session: Session): TerritoryOverlay[] {
-  const overlays: TerritoryOverlay[] = []
-  if (session.kind === 'offer') {
-    const offer = offerById(context.run, session.offerId)
-    if (!offer) return overlays
-    const price = sessionPrice(context, session)
-    if (price === null) return overlays
-    const preview = context.evaluate({
-      type: 'buyParcel',
-      offerId: session.offerId,
-      x: session.x,
-      y: session.y,
-      rot: session.rot,
-      expectedPrice: price,
-    })
-    const terrainTiles = parcelTiles({ tiles: offer.tiles, x: session.x, y: session.y, rot: session.rot })
-    overlays.push({ type: 'terrain', tiles: terrainTiles, alpha: 0.82 })
-    if (preview.footprint) {
-      overlays.push({
-        type: 'placement',
-        cells: preview.footprint,
-        valid: preview.legal,
-        shape: 'parcel',
-      })
-    }
-    if (!preview.legal && preview.footprint?.length) {
-      overlays.push({ type: 'rejection', tiles: preview.footprint })
-    }
-    return overlays
-  }
-  const parcel = parcelById(context.run, session.parcelId)
-  if (!parcel) return overlays
-  const preview = context.evaluate({
-    type: 'repositionParcel',
-    parcelId: session.parcelId,
-    x: session.x,
-    y: session.y,
-    rot: session.rot,
-  })
-  overlays.push({
-    type: 'parcel-outline',
-    cells: parcelTiles(parcel),
-  })
-  const terrainTiles = parcelTiles({ tiles: parcel.tiles, x: session.x, y: session.y, rot: session.rot })
-  overlays.push({ type: 'terrain', tiles: terrainTiles, alpha: 0.82 })
-  if (preview.footprint) {
-    overlays.push({
-      type: 'placement',
-      cells: preview.footprint,
-      valid: preview.legal,
-      shape: 'parcel',
-    })
-  }
-  if (!preview.legal && preview.footprint?.length) {
-    overlays.push({ type: 'rejection', tiles: preview.footprint })
-  }
-  return overlays
-}
-
-function placementHint(context: InteractionContext<'market'>, session: Session): string | null {
-  if (session.kind === 'offer') {
-    const price = sessionPrice(context, session)
-    if (price === null) return 'This offer is no longer available.'
-    const preview = context.evaluate({
-      type: 'buyParcel',
-      offerId: session.offerId,
-      x: session.x,
-      y: session.y,
-      rot: session.rot,
-      expectedPrice: price,
-    })
-    if (preview.legal) return `Place for ${price} gold · Click the map to buy · R to rotate · Esc to cancel`
-    return preview.message ?? 'Illegal placement.'
-  }
-  const preview = context.evaluate({
-    type: 'repositionParcel',
-    parcelId: session.parcelId,
-    x: session.x,
-    y: session.y,
-    rot: session.rot,
-  })
-  if (preview.legal) return 'Click the map to move · R to rotate · Esc to cancel'
-  return preview.message ?? 'Illegal placement.'
 }
 
 const marketModule: InteractionModule<'market'> = {
@@ -147,55 +43,95 @@ const marketModule: InteractionModule<'market'> = {
     styleTools.append(buyTool, moveTool, rotateBtn)
     toolsRoot.append(styleTools)
 
-    const hint = document.createElement('p')
-    hint.className = 'market-placement-hint'
-    const offerList = document.createElement('ul')
-    offerList.className = 'market-offers'
-    const rerollRow = document.createElement('div')
-    rerollRow.className = 'market-reroll'
-    shell.append(hint, offerList, rerollRow)
-
     let tool: Tool = 'buy'
     let session: Session | null = null
     let occupancy = buildOccupancyIndex(context.run.city.territory)
+    let previewCache: { key: string; evaluated: NonNullable<ReturnType<typeof evaluateSession>> } | null = null
+    let pointerVisible = false
+
+    const active = () => context.mode === 'parcel-placement'
+
+    const selectedOfferId = () => (session?.kind === 'offer' ? session.offerId : null)
+
+    const invalidatePreviewCache = () => {
+      previewCache = null
+    }
+
+    const syncToolbar = () => {
+      const engaged = active()
+      buyTool.setAttribute('aria-pressed', String(engaged && tool === 'buy'))
+      moveTool.setAttribute('aria-pressed', String(engaged && tool === 'move'))
+    }
+
+    const panel = mountOfferPanel(shell, context.signal, (row) => selectOffer(row))
+
+    const refreshMarketData = () => {
+      panel.refresh(context.run, selectedOfferId())
+    }
+
+    const syncPlacementPreview = () => {
+      if (!active() || !session || !pointerVisible) {
+        context.preview.clear()
+        return
+      }
+      const key = placementKey(session)
+      let evaluated = previewCache?.key === key ? previewCache.evaluated : null
+      if (!evaluated) {
+        const next = evaluateSession(context, session)
+        if (!next) {
+          context.preview.clear()
+          panel.setPlacementHint('This offer is no longer available.')
+          invalidatePreviewCache()
+          return
+        }
+        evaluated = next
+        previewCache = { key, evaluated }
+      }
+      context.preview.replace(overlaysForSession(context, session, evaluated))
+      panel.setPlacementHint(hintForSession(context, session, evaluated))
+    }
+
+    const applyIdleUi = () => {
+      context.preview.clear()
+      invalidatePreviewCache()
+      if (active()) {
+        panel.setIdleHint(tool)
+        context.status(null)
+      }
+      refreshMarketData()
+      syncToolbar()
+    }
 
     const setTool = (next: Tool) => {
       tool = next
-      buyTool.setAttribute('aria-pressed', String(next === 'buy'))
-      moveTool.setAttribute('aria-pressed', String(next === 'move'))
       if (next === 'buy') {
-        session = session?.kind === 'reposition' ? null : session
-      } else {
-        session = session?.kind === 'offer' ? null : session
+        if (session?.kind === 'reposition') session = null
+      } else if (session?.kind === 'offer') {
+        session = null
       }
-      publish()
+      invalidatePreviewCache()
+      if (!session) applyIdleUi()
+      else {
+        syncToolbar()
+        refreshMarketData()
+        syncPlacementPreview()
+      }
     }
 
     const clearSession = () => {
       session = null
-      context.preview.clear()
-      context.status(null)
-      hint.textContent = ''
-      renderOffers()
-    }
-
-    const publish = () => {
-      if (!session) {
-        context.preview.clear()
-        hint.textContent = tool === 'move'
-          ? 'Click a dashed gold parcel to reposition it.'
-          : 'Select an offer, then click the map to place it.'
+      invalidatePreviewCache()
+      if (active()) {
         context.status(null)
-        renderOffers()
-        return
+        applyIdleUi()
+      } else {
+        refreshMarketData()
       }
-      context.preview.replace(previewForSession(context, session))
-      hint.textContent = placementHint(context, session) ?? ''
-      renderOffers()
     }
 
     const selectOffer = (row: OfferRow) => {
       if (row.state !== 'placeable' || row.price === null) return
+      tool = 'buy'
       const pointer = context.pointer
       session = {
         kind: 'offer',
@@ -204,109 +140,81 @@ const marketModule: InteractionModule<'market'> = {
         y: pointer?.tile.y ?? 0,
         rot: 0,
       }
+      pointerVisible = pointer !== null
+      invalidatePreviewCache()
       if (context.mode !== 'parcel-placement') context.activate('parcel-placement')
-      publish()
+      syncToolbar()
+      refreshMarketData()
+      syncPlacementPreview()
     }
 
     const beginReposition = (parcel: Parcel) => {
       if (parcel.status !== 'new') {
-        context.status('Only new parcels can be moved this phase.')
+        if (active()) context.status('Only new parcels can be moved this phase.')
         return
       }
+      tool = 'move'
       session = { kind: 'reposition', parcelId: parcel.id, x: parcel.x, y: parcel.y, rot: parcel.rot }
-      publish()
+      pointerVisible = true
+      invalidatePreviewCache()
+      syncToolbar()
+      refreshMarketData()
+      syncPlacementPreview()
     }
 
     const rotateSession = () => {
+      if (!session || !active()) return
+      if (session.kind === 'offer') {
+        const current = session
+        const offer = context.run.market.state.offers.find(({ id }) => id === current.offerId)
+        if (!offer) return
+        session = { ...current, rot: stepRotation(offer.tiles, current.rot) }
+      } else {
+        const current = session
+        const parcel = parcelById(context.run, current.parcelId)
+        if (!parcel) return
+        session = { ...current, rot: stepRotation(parcel.tiles, current.rot) }
+      }
+      invalidatePreviewCache()
+      syncPlacementPreview()
+    }
+
+    const reconcileSession = (run: InteractionContext<'market'>['run']) => {
       if (!session) return
       if (session.kind === 'offer') {
-        const offer = offerById(context.run, session.offerId)
-        if (!offer) return
-        session = { ...session, rot: stepRotation(offer.tiles, session.rot) }
+        const current = session
+        const offer = run.market.state.offers.find(({ id }) => id === current.offerId)
+        if (!offer || offer.status !== 'available') {
+          session = null
+          invalidatePreviewCache()
+          return
+        }
       } else {
-        const parcel = parcelById(context.run, session.parcelId)
-        if (!parcel) return
-        session = { ...session, rot: stepRotation(parcel.tiles, session.rot) }
-      }
-      publish()
-    }
-
-    const renderOffers = () => {
-      const rows = listOfferRows(context.run)
-      offerList.replaceChildren()
-      if (rows.length === 0) {
-        const empty = document.createElement('p')
-        empty.className = 'market-empty'
-        empty.textContent = 'No land offers right now. The market refreshes when a new build phase opens.'
-        offerList.append(empty)
-        return
-      }
-      for (const row of rows) {
-        const item = document.createElement('li')
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.className = 'market-offer'
-        if (row.state !== 'placeable') button.classList.add('market-offer-unavailable')
-        if (session?.kind === 'offer' && session.offerId === row.offerId) {
-          button.classList.add('market-offer-selected')
+        const current = session
+        const parcel = run.city.territory.parcels.find(({ id }) => id === current.parcelId)
+        if (!parcel || parcel.status !== 'new') {
+          session = null
+          invalidatePreviewCache()
         }
-        button.disabled = row.state !== 'placeable'
-        const mini = createTerrainMiniature({
-          tiles: rotateTiles(row.offer.tiles, 0),
-          title: `${row.tileCount} tiles`,
-        })
-        const meta = document.createElement('div')
-        meta.className = 'market-offer-meta'
-        const title = document.createElement('strong')
-        title.textContent = `${row.tileCount} tiles`
-        const state = document.createElement('span')
-        state.className = 'market-offer-state'
-        state.textContent = row.state === 'purchased'
-          ? 'Purchased'
-          : row.state === 'unplaceable'
-            ? 'No legal placement'
-            : 'Available'
-        meta.append(title, state)
-        const price = document.createElement('span')
-        price.className = 'market-offer-price'
-        if (row.price === null) {
-          price.textContent = '—'
-        } else {
-          price.textContent = `${row.price}g`
-          if (!row.affordable) price.classList.add('unaffordable')
-        }
-        button.append(mini, meta, price)
-        button.addEventListener('click', () => selectOffer(row), { signal: context.signal })
-        item.append(button)
-        offerList.append(item)
       }
     }
 
-    const renderReroll = () => {
-      rerollRow.replaceChildren()
-      const cost = rerollCost(context.run)
-      if (cost === null) return
-      const label = document.createElement('span')
-      const affordable = context.run.city.gold >= cost
-      label.textContent = `Reroll offers: ${cost}g`
-      if (!affordable) label.classList.add('unaffordable')
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.textContent = 'Reroll'
-      button.disabled = !affordable
-      button.addEventListener('click', () => {
+    const onMarketRunChange = (run: InteractionContext<'market'>['run']) => {
+      occupancy = buildOccupancyIndex(run.city.territory)
+      reconcileSession(run)
+      refreshMarketData()
+      panel.refreshReroll(run, () => {
         const result = context.execute({ type: 'rerollLandMarket' })
         if (!result.ok) return
         clearSession()
-        occupancy = buildOccupancyIndex(context.run.city.territory)
-      }, { signal: context.signal })
-      rerollRow.append(label, button)
-    }
-
-    const syncHud = () => {
-      renderOffers()
-      renderReroll()
-      publish()
+      })
+      if (!active()) {
+        context.preview.clear()
+        invalidatePreviewCache()
+        return
+      }
+      if (session) syncPlacementPreview()
+      else applyIdleUi()
     }
 
     buyTool.addEventListener('click', () => {
@@ -316,108 +224,105 @@ const marketModule: InteractionModule<'market'> = {
     moveTool.addEventListener('click', () => {
       context.activate('parcel-placement')
       setTool('move')
-      clearSession()
+      if (session?.kind === 'offer') session = null
+      invalidatePreviewCache()
+      applyIdleUi()
     }, { signal: context.signal })
     rotateBtn.addEventListener('click', () => rotateSession(), { signal: context.signal })
 
+    panel.refreshReroll(context.run, () => {
+      const result = context.execute({ type: 'rerollLandMarket' })
+      if (!result.ok) return
+      clearSession()
+    })
+
     const hooks: InteractionHooks<'market'> = {
       onEnter(mode) {
-        if (mode === 'parcel-placement') syncHud()
+        if (mode !== 'parcel-placement') return
+        syncToolbar()
+        refreshMarketData()
+        if (session) syncPlacementPreview()
+        else applyIdleUi()
       },
       onExit() {
         clearSession()
+        pointerVisible = false
       },
       onRunChange(run) {
-        occupancy = buildOccupancyIndex(run.city.territory)
-        if (session?.kind === 'offer') {
-          const current = session
-          const offer = run.market.state.offers.find(({ id }) => id === current.offerId)
-          if (!offer || offer.status !== 'available') {
-            clearSession()
-            syncHud()
-            return
-          }
-        }
-        if (session?.kind === 'reposition') {
-          const current = session
-          const parcel = run.city.territory.parcels.find(({ id }) => id === current.parcelId)
-          if (!parcel || parcel.status !== 'new') {
-            clearSession()
-            syncHud()
-            return
-          }
-        }
-        syncHud()
+        onMarketRunChange(run)
       },
       onPointer(pointer) {
-        if (!session || !pointer) return
-        session = { ...session, x: pointer.tile.x, y: pointer.tile.y }
-        publish()
+        if (!active() || !session) return
+        if (!pointer) {
+          pointerVisible = false
+          context.preview.clear()
+          return
+        }
+        pointerVisible = true
+        const next = { ...session, x: pointer.tile.x, y: pointer.tile.y }
+        if (placementKey(next) === placementKey(session)) return
+        session = next
+        syncPlacementPreview()
       },
       onClick(pointer) {
+        if (!active()) return
+        const tile = pointer.tile
         if (tool === 'move' && !session) {
-          const hit = parcelAt(context.run.city.territory, pointer.tile, occupancy)
+          const hit = parcelAt(context.run.city.territory, tile, occupancy)
           if (hit) beginReposition(hit)
           return
         }
         if (!session) return
+        session = { ...session, x: tile.x, y: tile.y }
+        invalidatePreviewCache()
         if (session.kind === 'offer') {
-          const price = sessionPrice(context, session)
+          const price = quotePrice(session, context.run)
           if (price === null) {
             context.status('This offer is no longer available.')
             clearSession()
             return
           }
-          const preview = context.evaluate({
-            type: 'buyParcel',
-            offerId: session.offerId,
-            x: session.x,
-            y: session.y,
-            rot: session.rot,
-            expectedPrice: price,
-          })
-          if (!preview.legal) {
-            context.status(preview.message)
-            publish()
+          const evaluated = evaluateSession(context, session)
+          if (!evaluated?.legal) {
+            context.status(evaluated?.message ?? 'Illegal placement.')
+            syncPlacementPreview()
             return
           }
           const result = context.execute({
             type: 'buyParcel',
             offerId: session.offerId,
-            x: session.x,
-            y: session.y,
+            x: tile.x,
+            y: tile.y,
             rot: session.rot,
             expectedPrice: price,
           })
           if (result.ok) {
             session = null
             tool = 'move'
-            setTool('move')
+            invalidatePreviewCache()
+            syncToolbar()
+            refreshMarketData()
+            applyIdleUi()
           }
           return
         }
-        const preview = context.evaluate({
-          type: 'repositionParcel',
-          parcelId: session.parcelId,
-          x: session.x,
-          y: session.y,
-          rot: session.rot,
-        })
-        if (!preview.legal) {
-          context.status(preview.message)
-          publish()
+        const evaluated = evaluateSession(context, session)
+        if (!evaluated?.legal) {
+          context.status(evaluated?.message ?? 'Illegal placement.')
+          syncPlacementPreview()
           return
         }
         context.execute({
           type: 'repositionParcel',
           parcelId: session.parcelId,
-          x: session.x,
-          y: session.y,
+          x: tile.x,
+          y: tile.y,
           rot: session.rot,
         })
         clearSession()
       },
       onKey(key) {
+        if (!active()) return false
         if (key.key === 'r' || key.key === 'R') {
           rotateSession()
           return true
@@ -430,7 +335,8 @@ const marketModule: InteractionModule<'market'> = {
       },
     }
 
-    syncHud()
+    syncToolbar()
+    refreshMarketData()
     return hooks
   },
 }

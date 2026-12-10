@@ -4,14 +4,16 @@ import { proceduralDevelopmentConfig } from '../../../config'
 import { createRun } from '../../../sim/run'
 import { executeCommand } from '../../../sim/commands'
 import { formatSeed } from '../../../sim/rng'
-import { parcelTiles, rotateShape, type Rotation } from '../../../territory'
+import { parcelTiles, rotateShape, type Parcel, type Rotation } from '../../../territory'
 import { TerritoryCamera } from '../camera'
-import { worldToScreen, tileCenter } from '../coordinates'
+import { screenToWorld, worldToScreen, tileCenter } from '../coordinates'
+import type { InteractionHooks } from '../interaction'
 import { createTerritoryFixture } from '../fixtures'
-import { createTerritoryHost } from '../interaction'
+import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import { installFakeDom } from './fakeDom'
 import { miniatureLayout } from './miniatureLayout'
+import * as offers from './offers'
 import { listOfferRows, quotePriceForOffer } from './offers'
 import { rotateTiles, stepRotation } from './parcelFootprint'
 import marketModule from './module'
@@ -24,6 +26,16 @@ function marketHost(run = createTerritoryFixture('small')) {
   const status = vi.fn()
   let drawn: TerritoryOverlay[][] = []
   let toolsHud: HTMLElement | undefined
+  let panelHud: HTMLElement | undefined
+  let hooks: InteractionHooks<'market'> | undefined
+  const wrapped: TerritoryModule = {
+    id: 'market',
+    mount(context) {
+      const mounted = marketModule.mount(context)
+      hooks = mounted
+      return mounted
+    },
+  }
   const host = createTerritoryHost({
     run,
     camera,
@@ -39,19 +51,47 @@ function marketHost(run = createTerritoryFixture('small')) {
       const node = document.createElement('div')
       node.dataset.slot = slot
       if (slot === 'tools') toolsHud = node
+      if (slot === 'panel') panelHud = node
       return node
     },
     unmountHud: vi.fn(),
-  }, [marketModule])
+  }, [wrapped])
+  const pointerAt = (tile: { x: number; y: number }) => {
+    const screen = worldToScreen(tileCenter(tile, 16), camera.view)
+    return { screen, world: screenToWorld(screen, camera.view), tile }
+  }
   return {
     host,
+    hooks,
     status,
     toolsHud,
+    panelHud,
+    renderRun,
     get drawn() { return drawn },
     at(tile: { x: number; y: number }) {
       return worldToScreen(tileCenter(tile, 16), camera.view)
     },
+    pointerAt,
   }
+}
+
+function placementInView(
+  h: ReturnType<typeof marketHost>,
+  placements: ReadonlyArray<{ x: number; y: number; rot: 0 | 1 | 2 | 3 }>,
+) {
+  return placements.find((spot) => {
+    const screen = h.at(spot)
+    const view = h.host.camera.view
+    return screen.x >= view.viewport.x && screen.x < view.viewport.x + view.viewport.w
+      && screen.y >= view.viewport.y && screen.y < view.viewport.y + view.viewport.h
+  }) ?? placements[0]!
+}
+
+function offerButton(panel: HTMLElement, offerId: string): HTMLElement | null {
+  for (const node of panel.querySelectorAll('.market-offer')) {
+    if ((node as HTMLElement).dataset.offerId === offerId) return node as HTMLElement
+  }
+  return null
 }
 
 function firstPlaceable(run: ReturnType<typeof createTerritoryFixture>) {
@@ -59,7 +99,8 @@ function firstPlaceable(run: ReturnType<typeof createTerritoryFixture>) {
   const rows = evaluateOffers(run.market.state, run.city.territory, run.rules.territory.limits, pricing)
   const row = rows.find((entry) => entry.state === 'placeable' && entry.price !== null)
   if (!row || row.price === null || row.placements.length === 0) throw new Error('No placeable offer.')
-  return { ...row, placement: row.placements[0]! }
+  const placement = row.placements.find((spot) => spot.rot === 0) ?? row.placements[0]!
+  return { ...row, placement }
 }
 
 describe('land market module', () => {
@@ -230,5 +271,148 @@ describe('land market module', () => {
     buy.dispatchEvent(new Event('click'))
     expect(h.host.mode).toBe('parcel-placement')
     h.host.dispose()
+  })
+
+  it('hides preview on pointer leave without cancelling the selected offer', () => {
+    const run = createTerritoryFixture('small')
+    const h = marketHost(run)
+    const pick = firstPlaceable(run)
+    const spot = placementInView(h, pick.placements)
+    const alt = pick.placements.find((p) => (p.x !== spot.x || p.y !== spot.y) && p.rot === spot.rot) ?? spot
+    const buy = (h.toolsHud!.children[0] as HTMLElement).children[0] as HTMLElement
+    buy.dispatchEvent(new Event('click'))
+    const offerBtn = offerButton(h.panelHud!, pick.offerId)!
+    offerBtn.dispatchEvent(new Event('click', { bubbles: true }))
+    expect(offerBtn.classList.contains('market-offer-selected')).toBe(true)
+    h.host.move(h.at(spot))
+    h.host.move(null)
+    expect(offerBtn.classList.contains('market-offer-selected')).toBe(true)
+    h.hooks!.onClick!(h.pointerAt(alt))
+    const lastRun = h.renderRun.mock.calls.at(-1)?.[0]
+    const purchased = lastRun?.city.territory.parcels.find((parcel: Parcel) => parcel.id === pick.offerId)
+    expect(purchased).toMatchObject({ x: alt.x, y: alt.y })
+    h.host.dispose()
+  })
+
+  it('confirms purchase at click coordinates, not only the last hover tile', () => {
+    const run = createTerritoryFixture('small')
+    const h = marketHost(run)
+    const pick = firstPlaceable(run)
+    const alt = pick.placements.find((p) => p.x !== pick.placement.x || p.y !== pick.placement.y) ?? pick.placement
+    const buy = (h.toolsHud!.children[0] as HTMLElement).children[0] as HTMLElement
+    buy.dispatchEvent(new Event('click'))
+    const offerBtn = offerButton(h.panelHud!, pick.offerId)!
+    offerBtn.dispatchEvent(new Event('click', { bubbles: true }))
+    h.host.move(h.at(pick.placement))
+    h.hooks!.onPointer!(h.pointerAt(pick.placement))
+    h.hooks!.onClick!(h.pointerAt(alt))
+    const lastRun = h.renderRun.mock.calls.at(-1)?.[0]
+    const purchased = lastRun?.city.territory.parcels.find((parcel: Parcel) => parcel.id === pick.offerId)
+    expect(purchased).toMatchObject({ x: alt.x, y: alt.y })
+    h.host.dispose()
+  })
+
+  it('selecting an offer activates the buy tool indicator', () => {
+    const run = createTerritoryFixture('small')
+    const h = marketHost(run)
+    const tools = h.toolsHud!.children[0] as HTMLElement
+    const buy = tools.children[0] as HTMLElement
+    const move = tools.children[1] as HTMLElement
+    move.dispatchEvent(new Event('click'))
+    expect(move.getAttribute('aria-pressed')).toBe('true')
+    const pick = firstPlaceable(run)
+    const offerBtn = offerButton(h.panelHud!, pick.offerId)!
+    offerBtn.dispatchEvent(new Event('click', { bubbles: true }))
+    expect(buy.getAttribute('aria-pressed')).toBe('true')
+    expect(move.getAttribute('aria-pressed')).toBe('false')
+    h.host.dispose()
+  })
+
+  it('does not refresh the offer list on every pointer move', () => {
+    const run = createTerritoryFixture('small')
+    const spy = vi.spyOn(offers, 'listOfferRows')
+    const h = marketHost(run)
+    const pick = firstPlaceable(run)
+    const buy = (h.toolsHud!.children[0] as HTMLElement).children[0] as HTMLElement
+    buy.dispatchEvent(new Event('click'))
+    const offerBtn = offerButton(h.panelHud!, pick.offerId)!
+    offerBtn.dispatchEvent(new Event('click', { bubbles: true }))
+    const afterSelect = spy.mock.calls.length
+    for (let dx = 0; dx < 4; dx++) {
+      h.host.move(h.at({ x: pick.placement.x + dx, y: pick.placement.y }))
+    }
+    expect(spy.mock.calls.length).toBe(afterSelect)
+    spy.mockRestore()
+    h.host.dispose()
+  })
+
+  it('updates market data on run change without publishing previews when inactive', () => {
+    const run = createTerritoryFixture('small')
+    const pick = firstPlaceable(run)
+    const status = vi.fn()
+    let marketCtx!: InteractionContext<'market'>
+    let buildingsCtx!: InteractionContext<'buildings'>
+    let marketPanel: HTMLElement | undefined
+    let marketHooks!: InteractionHooks<'market'>
+    let drawn: TerritoryOverlay[][] = []
+    const modules: TerritoryModule[] = [
+      {
+        id: 'buildings',
+        mount(context) {
+          buildingsCtx = context
+          return {}
+        },
+      },
+      {
+        id: 'market',
+        mount(context) {
+          marketCtx = context
+          marketHooks = marketModule.mount(context)
+          return marketHooks
+        },
+      },
+    ]
+    const camera = new TerritoryCamera({ x: 0, y: 55, w: 800, h: 500 })
+    const host = createTerritoryHost({
+      run,
+      camera,
+      tileSize: 16,
+      renderRun: vi.fn(),
+      renderCamera: vi.fn(),
+      showStatus: status,
+      modeChanged: vi.fn(),
+      renderOverlays(layers) { drawn = [...layers].map((layer) => [...layer]) },
+      mountHud: (owner, slot) => {
+        const node = document.createElement('div')
+        if (owner === 'market' && slot === 'panel') marketPanel = node
+        return node
+      },
+      unmountHud: vi.fn(),
+    }, modules)
+    marketCtx.activate('parcel-placement')
+    const tools = marketCtx.mountHud('tools').children[0] as HTMLElement
+    tools?.children[0]?.dispatchEvent(new Event('click'))
+    const offerBtn = offerButton(marketPanel!, pick.offerId)!
+    offerBtn.dispatchEvent(new Event('click', { bubbles: true }))
+    host.move(worldToScreen(tileCenter(pick.placement, 16), camera.view))
+    marketHooks.onPointer!({
+      screen: worldToScreen(tileCenter(pick.placement, 16), camera.view),
+      world: screenToWorld(worldToScreen(tileCenter(pick.placement, 16), camera.view), camera.view),
+      tile: pick.placement,
+    })
+    expect(drawn.flat().length).toBeGreaterThan(0)
+    buildingsCtx.activate('building-placement')
+    status.mockClear()
+    const overlayBefore = drawn.flat().length
+    expect(overlayBefore).toBe(0)
+    marketCtx.execute({
+      type: 'buyParcel',
+      offerId: pick.offerId,
+      ...pick.placement,
+      expectedPrice: pick.price!,
+    })
+    expect(host.mode).toBe('building-placement')
+    expect(drawn.flat().length).toBe(overlayBefore)
+    host.dispose()
   })
 })

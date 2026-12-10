@@ -33,15 +33,30 @@ export function installFakeDom(): void {
         this.className = [...new Set(`${this.className} ${tokens.join(' ')}`.trim().split(/\s+/))].join(' ')
       },
       contains: (token: string) => this.className.split(/\s+/).includes(token),
+      toggle: (token: string, force?: boolean) => {
+        const has = this.className.split(/\s+/).filter(Boolean).includes(token)
+        const next = force === undefined ? !has : force
+        const tokens = new Set(this.className.split(/\s+/).filter(Boolean))
+        if (next) tokens.add(token)
+        else tokens.delete(token)
+        this.className = [...tokens].join(' ')
+        return next
+      },
     }
 
+    parent: FakeElement | null = null
     private kids: FakeElement[] = []
 
     get children(): ReadonlyArray<FakeElement> {
       return this.kids
     }
 
+    get parentElement(): FakeElement | null {
+      return this.parent
+    }
+
     append(...nodes: FakeElement[]) {
+      for (const node of nodes) node.parent = this
       this.kids.push(...nodes)
     }
 
@@ -64,14 +79,23 @@ export function installFakeDom(): void {
       return null
     }
 
+    closest(selector: string): FakeElement | null {
+      if (selector === '.market-offer' && this.className.split(/\s+/).includes('market-offer')) return this
+      return null
+    }
+
     querySelector(selector: string): FakeElement | null {
       if (selector === '.market-offers') return this.kids.find((kid) => kid.className.includes('market-offers')) ?? null
+      if (selector === '.market-offer') return this.collect((node) => node.classList.contains('market-offer'))[0] ?? null
       return null
     }
 
     querySelectorAll(selector: string): FakeElement[] {
       if (selector === '.market-miniature-tile') {
         return this.collect((node) => node.classList.contains('market-miniature-tile'))
+      }
+      if (selector === '.market-offer') {
+        return this.collect((node) => node.classList.contains('market-offer'))
       }
       return []
     }
@@ -89,6 +113,18 @@ export function installFakeDom(): void {
     addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions) {
       super.addEventListener(type, listener)
       options?.signal?.addEventListener('abort', () => super.removeEventListener(type, listener))
+    }
+
+    dispatchEvent(event: Event): boolean {
+      try {
+        Object.defineProperty(event, 'target', { value: this, configurable: true })
+      } catch {
+        // Some event implementations expose a read-only target.
+      }
+      const handled = super.dispatchEvent(event)
+      const bubble = (event as Event & { cancelBubble?: boolean }).cancelBubble !== true
+      if (bubble && this.parent) this.parent.dispatchEvent(event)
+      return handled
     }
   }
 
