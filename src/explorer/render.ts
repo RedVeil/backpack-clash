@@ -172,7 +172,7 @@ export function renderBattlePanel(view: BattleView): string {
   return `
     <article class="explorer-detail" data-panel="battle" data-battle="${escapeHtml(view.battle.battleId)}">
       <h2>Battle ${escapeHtml(view.battle.battleId)}</h2>
-      <p><a href="?battle-replay=${escapeHtml(encodeURIComponent(view.battle.battleId))}" target="_blank" rel="noopener">Reconstruct replay</a></p>
+      <p><a href="?battle-replay=${escapeHtml(encodeURIComponent(view.battle.battleId))}">Reconstruct replay</a></p>
       <div class="explorer-sides">
         ${renderSide('Player city', view.player, view.battle.playerOccurrenceId, view.battle.outcome)}
         ${renderSide('Enemy city', view.enemy, view.battle.enemyOccurrenceId, participantOutcome('enemy', view.battle.outcome))}
