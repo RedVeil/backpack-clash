@@ -21,7 +21,7 @@ The prepared harness applies the existing tower radius from the occupied-cell ce
 
 `src/sim/terrainCombat.test.ts` covers forest departure timing, weighted detours, spawn eligibility, permanent blockers, retained budget on contested claims, swaps, destruction, irregular attack slots, cache invalidation, instance independence and the gameplay guard. Seed states 0–189 produced 139 legal pairs (278 battles), 22 with left-side expansions, across all 16 ordered profile combinations and 14 envelope sizes. The fixtures include 101 pairs with military spawns and 92 with building destruction. Every frame in both side orders checks mirrored unit positions, HP, intent, target and path coordinates, building HP and pulse progress. Fight summaries check outcomes, spawns, gold and destruction. The movement module suite also checks the masked-goal contract, mask mutation and clean-field reuse.
 
-E02.5e.3 connects ranged shot eligibility to prepared tower pulses. The combat guard stays in place until the prepared battlefield reaches Ready, opponent selection, recording and retry provenance, and the replay, camera and overlay consumers. Existing historical records and references stay on their original versions. [Terrain LOS](TERRAIN_LOS.md) · [Battle preparation](BATTLE_PREPARATION.md)
+E02.5e.3 connects ranged shot eligibility to prepared tower pulses. The E02.5e.4 development opt-in passes the same battlefield from Ready through recording, playback and settlement. [Terrain LOS](TERRAIN_LOS.md) · [Activation](PROCEDURAL_COMBAT.md)
 
 ## Whole-battle benchmark
 

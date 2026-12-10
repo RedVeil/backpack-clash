@@ -16,6 +16,11 @@ const TERRAIN_OF: Readonly<Record<string, TerrainKind>> = Object.fromEntries(
 
 export const TERRAIN_LETTERS = Object.values(LETTER_OF).join('')
 
+/** Stable one-letter code used in snapshot terrain runs and battlefield digests. */
+export function terrainLetter(kind: TerrainKind): string {
+  return LETTER_OF[kind]
+}
+
 /** Terrain of one stored letter, or null for a letter this format does not define. */
 export function terrainOfLetter(letter: string): TerrainKind | null {
   return TERRAIN_OF[letter] ?? null
@@ -34,7 +39,7 @@ export function encodeRuns(tiles: readonly ParcelTile[]): TerritoryRunSnapshot[]
       throw new RangeError('Parcel tiles must be in row-major order without repeats to be stored.')
     }
     const open = runs[runs.length - 1]
-    const letter = LETTER_OF[tile.terrain]
+    const letter = terrainLetter(tile.terrain)
     if (open && last && last.y === tile.y && last.x + 1 === tile.x) open.terrain += letter
     else runs.push({ x: tile.x, y: tile.y, terrain: letter })
     last = tile

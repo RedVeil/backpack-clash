@@ -22,6 +22,11 @@ const MAX_COST_SCALE = 1024
 const NEW_SLOT_REVISION = -2
 const BLOCKED = -1
 
+export class MovementCostOverflowError extends RangeError {
+  readonly code = 'movement-cost-overflow'
+}
+
+
 function prepareTravel(battlefield: Battlefield, table: TerrainTable, breakCost: number) {
   const { width, height } = battlefield
   if (!Number.isInteger(width) || width < 2 || width > BATTLEFIELD_LIMITS.maxWidth ||
@@ -46,7 +51,7 @@ function prepareTravel(battlefield: Battlefield, table: TerrainTable, breakCost:
   const unscaledBound = Math.ceil(1 / slowest) + breakCost - OPEN_TILE_COST
   let scale = slowest === 1 ? 1 : Math.min(MAX_COST_SCALE, Math.floor(maxStep / unscaledBound))
   if (scale < 1 || unscaledBound > maxStep) {
-    throw new RangeError('Terrain and building costs exceed the flow distance limit for this battlefield.')
+    throw new MovementCostOverflowError('Terrain and building costs exceed the flow distance limit for this battlefield.')
   }
   // Check the actual encoded maximum as well, including floating-point rounding.
   while (Math.ceil(scale / slowest) + scale * (breakCost - OPEN_TILE_COST) > maxStep) scale--
@@ -54,6 +59,10 @@ function prepareTravel(battlefield: Battlefield, table: TerrainTable, breakCost:
   const encoded = speeds.map((speed) => speed > 0 ? Math.ceil(scale / speed) : BLOCKED)
   for (let index = 0; index < travel.length; index++) travel[index] = encoded[travel[index]]
   return { travel, scale }
+}
+
+export function validateBattlefieldMovement(battlefield: Battlefield, table: TerrainTable, costs: BuildingCosts): void {
+  prepareTravel(battlefield, table, Math.max(costs.smashBreakCost, costs.avoidBreakCost))
 }
 
 function isGoal(kind: FlowKind, side: BattlefieldSide, building: StepBuilding): boolean {

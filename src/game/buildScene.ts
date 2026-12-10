@@ -6,7 +6,7 @@ import { canAffordShopPrice, evaluateCommand, executeCommand, type CommandPrevie
 import { developmentConfig } from './devCatalogue'
 import { freshRunSeed } from './runSeed'
 import { buildingOutput, facingLabel, hasAuthoredOutput, nextFacing, originKeepingSpawn, outputCell } from '../sim/facing'
-import { resolveSiege } from '../sim/fight'
+import { proceduralCombatEnabled } from '../sim/battleMode'
 import { buildingAt, cellsFor, facingAt, nextRot, orthogonalNeighbors } from '../sim/placement'
 import { createRun } from '../sim/run'
 import type { Cell, RunState } from '../sim/types'
@@ -14,7 +14,6 @@ import {
   createCommitController,
   exportFailureMessage,
   recordingFailureMessage,
-  scriptedRivalForWins,
   type CommitController,
   type CommitResult,
 } from '../recording/index'
@@ -251,7 +250,8 @@ export class BuildScene extends Phaser.Scene {
     if (this.run.over || this.ghost) return
     hideTooltip()
     const prior = this.run
-    if (this.run.phase === 'build') {
+    const procedural = proceduralCombatEnabled(this.run.rules)
+    if (this.run.phase === 'build' && !procedural) {
       const committed = executeCommand(this.run, { type: 'commitCity' })
       if (!committed.ok) {
         this.showOutputRejection(committed.preview.buildingId, committed.code)
@@ -259,19 +259,12 @@ export class BuildScene extends Phaser.Scene {
       }
       this.run = committed.run
     }
-    if (this.run.phase !== 'committed') return
+    if (this.run.phase !== 'committed' && !(procedural && this.run.phase === 'build')) return
     const rules = this.run.rules
     const pending = this.controller.commit(() => gameRecorder(rules.config), {
       run: this.run,
       runId: this.runId,
       origin: { type: 'human' },
-      selectOpponent: (encounter) => scriptedRivalForWins(encounter, rules),
-      resolve: (player, enemy, battle) =>
-        resolveSiege(player, enemy, {
-          replay: true,
-          rules,
-          seed: battle.seed,
-        }),
     })
     this.refresh()
     void pending.then((result) => {
@@ -300,14 +293,20 @@ export class BuildScene extends Phaser.Scene {
       this.refresh()
       return
     }
+    if (result.status === 'rejected') {
+      this.alert = result.message
+      this.refresh()
+      return
+    }
     if (result.status === 'invalid') {
       this.showOutputRejection(result.issue.buildingId, result.issue.issue === 'occupied' ? 'output-blocked' : 'output-out-of-bounds')
       return
     }
     this.run = result.run
     if (result.status === 'failed') {
-      this.failure = recordingFailureMessage(result.error)
-      this.alert = ''
+      const preparationFailed = result.run.phase === 'build'
+      this.failure = preparationFailed ? '' : recordingFailureMessage(result.error)
+      this.alert = preparationFailed && result.error instanceof Error ? result.error.message : ''
       this.ghost = null
       this.refresh()
       return

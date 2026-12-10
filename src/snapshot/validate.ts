@@ -1,3 +1,4 @@
+import { BATTLEFIELD_LIMITS } from '../battlefield/assembly'
 import type { City, FightEnd, FightOutcome, FightResult } from '../sim/types'
 import { MAX_COORDINATE, MAX_TERRITORY_DIMENSION } from '../territory/types'
 import type { Territory } from '../territory/types'
@@ -131,7 +132,8 @@ export function parseBattleRecord(value: unknown): BattleRecord {
   if ('frames' in record) {
     throw new SnapshotValidationError('battle.frames is not stored. Battle records keep the summary only.')
   }
-  assertExactKeys(record, BATTLE_KEYS, 'battle')
+  const hasBattlefield = Object.hasOwn(record, 'battlefield')
+  assertExactKeys(record, hasBattlefield ? [...BATTLE_KEYS, 'battlefield'] : BATTLE_KEYS, 'battle')
   const playerOccurrenceId = requireRecordId(record.playerOccurrenceId, 'battle.playerOccurrenceId')
   const enemyOccurrenceId = requireRecordId(record.enemyOccurrenceId, 'battle.enemyOccurrenceId')
   if (playerOccurrenceId === enemyOccurrenceId) {
@@ -144,6 +146,7 @@ export function parseBattleRecord(value: unknown): BattleRecord {
     rulesVersion: requireRulesVersion(record.rulesVersion, 'battle.rulesVersion'),
     balanceFingerprint: requireSha256(record.balanceFingerprint, 'battle.balanceFingerprint'),
     seed: parseSeed(record.seed),
+    ...(hasBattlefield ? { battlefield: parseBattlefield(record.battlefield) } : {}),
     outcome: requireOutcome(record.outcome),
     endReason: requireEndReason(record.endReason),
     duration: requireFiniteAtLeast(record.duration, 'battle.duration', 0),
@@ -156,7 +159,30 @@ export function parseBattleRecord(value: unknown): BattleRecord {
     loot: requireFiniteAtLeast(record.loot, 'battle.loot', 0),
     playerEndGold: requireFinite(record.playerEndGold, 'battle.playerEndGold'),
   }
+  if (battle.battlefield && battle.seed === null) {
+    throw new SnapshotValidationError('A recorded battlefield needs a battle seed.')
+  }
   return freezeDeep(battle)
+}
+
+function parseBattlefield(value: unknown): NonNullable<BattleRecord['battlefield']> {
+  const path = 'battle.battlefield'
+  const field = plain(value, path)
+  assertExactKeys(field, ['width', 'height', 'separation', 'generator', 'neutralGenerator', 'neutralSeed', 'digest'], path)
+  const width = requireInteger(field.width, `${path}.width`, 2)
+  const height = requireInteger(field.height, `${path}.height`, 1)
+  const separation = requireInteger(field.separation, `${path}.separation`, 0)
+  if (width > BATTLEFIELD_LIMITS.maxWidth || height > BATTLEFIELD_LIMITS.maxHeight || separation > width - 2) {
+    throw new SnapshotValidationError('Recorded battlefield dimensions exceed the supported envelope.')
+  }
+  const neutralSeed = parseSeed(field.neutralSeed)
+  if (neutralSeed === null) throw new SnapshotValidationError('A recorded battlefield needs a neutral seed.')
+  return {
+    width, height, separation, neutralSeed,
+    generator: requireRulesVersion(field.generator, `${path}.generator`),
+    neutralGenerator: requireRulesVersion(field.neutralGenerator, `${path}.neutralGenerator`),
+    digest: requireSha256(field.digest, `${path}.digest`),
+  }
 }
 
 /** Capture a city as schema 2. Schema 1 is historical and is never written. */
@@ -213,6 +239,7 @@ export function battleRecordFromFight(input: {
   rulesVersion: string
   balanceFingerprint: string
   seed: string | null
+  battlefield?: BattleRecord['battlefield']
   fight: FightResult
 }): BattleRecord {
   const fight = input.fight
@@ -223,6 +250,7 @@ export function battleRecordFromFight(input: {
     rulesVersion: input.rulesVersion,
     balanceFingerprint: input.balanceFingerprint,
     seed: input.seed,
+    ...(input.battlefield ? { battlefield: input.battlefield } : {}),
     outcome: fight.outcome,
     endReason: fight.endReason,
     duration: fight.duration,

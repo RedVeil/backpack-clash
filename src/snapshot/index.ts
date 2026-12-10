@@ -20,6 +20,7 @@ export type {
   ArchiveReason,
   BalanceDocument,
   BattleRecord,
+  BattlefieldRecord,
   BuildingSnapshot,
   CitySnapshotContent,
   CitySnapshotContentV1,

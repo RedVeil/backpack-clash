@@ -88,7 +88,7 @@ Check order, first match wins:
 - Begin build: `wrong-phase` during `committed` or `battle`. Legal during `build` (locks again) and `settled`. Also legal when `over`, which is how the ended run reaches the build screen.
 - Start run: always legal.
 - Land commands: parameter shape first (`invalid-coordinate`, `invalid-rotation`, `invalid-price`, an offer or parcel id that is not a string), then `run-complete`, then `wrong-phase` unless `build`, then `not-procedural`, then the command's own checks. Buy: offer exists, offer available, placement legal (rotation, overlap, connectivity, size limit), price equals `expectedPrice`, gold, then every building still legal. Reposition: parcel exists, parcel is `new`, placement legal, every building still legal. Clear: tile owned, tile is clearable forest, gold, no building needs the tile as forest. Reroll: reroll configured, gold, at least one legal offer.
-- In procedural mode `beginBattle` (after `run-complete` and the `committed` phase check) and `applyBattleResult` (after `already-settled` and `run-complete`) return `unsupported-mode` before the commitment checks. See [Combat guard](#combat-guard).
+- For procedural documents without the combat opt-in, `beginBattle` (after `run-complete` and the `committed` phase check) and `applyBattleResult` (after `already-settled` and `run-complete`) return `unsupported-mode` before the commitment checks. See [Combat guard](#combat-guard).
 
 ### Rejection codes
 
@@ -142,7 +142,7 @@ Messages are for humans and agents. Branch on `code`.
 
 `commitCity` stores `commitment`. Its id is `JSON.stringify([runKey, seed, round])`. Two runs that share a seed stay distinct when their run keys differ. The scene passes its run id as `runKey`.
 
-The commit controller is the persistence boundary. It is not a command. It records only a run in phase `committed` with a commitment and no `recordId`. A build, battle, settled, or finished run is refused. A second success for the same commitment id is `duplicate` and does not write another battle. A failed save keeps the attempt. A retry must pass the same city, rules, seed, and round; a different run is `stale-battle` and the attempt stays. On success the controller returns the same city with `commitment.recordId` set to the snapshot battle id. `beginBattle` then requires that id. Headless play that never records leaves `recordId` null and passes no id.
+The commit controller handles persistence. Legacy Ready supplies a committed run. Procedural Ready can also supply an editable run so the controller validates and prepares the matchup before locking it. A failed save keeps the attempt for the same city, rules, seed, and round. On `recorded` or `recovered` the controller returns a commitment with the verified recording ID for `beginBattle`. A repeat after the controller already delivered that result returns `duplicate`. Headless legacy play can start with a null recording ID. [Procedural recovery](PROCEDURAL_COMBAT.md#completed-recording-recovery)
 
 Continue calls `pressContinue`, which writes the settled run and then the next build run onto the session before the fight scene starts the build scene. A second Continue sees that stored run.
 
@@ -157,7 +157,7 @@ Ready in the scene:
 1. A ghost or `over` returns without a command. Cancelling the ghost is input, not a rule.
 2. In `build`, `commitCity` locks the city. An illegal door does not lock and does not call the recorder.
 3. The scene then calls the existing `createCommitController`. The controller checks the door again and locks again. A retry passes the same attempt and does not take a new lock from the command: `commitCity` during `committed` is `wrong-phase`.
-4. On a recorded battle the scene calls `beginBattle` and starts playback. Resolve stays inside the controller, which still writes the player snapshot before it selects the opponent and the opponent snapshot before `resolveSiege`.
+4. On a recorded or recovered battle the scene calls `beginBattle` and starts playback. Resolve stays inside the controller, which still writes the player snapshot before it selects the opponent and the opponent snapshot before `resolveSiege`.
 5. If the controller returns `invalid` after the command locked the city, the scene restores the pre-commit run. That is the disagreement path. The two checks use `firstOutputIssue`.
 6. Continue calls `applyBattleResult` once, then `beginBuildPhase`. A second apply is rejected.
 
@@ -207,4 +207,8 @@ Procedural runs add three things to the build rules. First, construction (place,
 
 ### Combat guard
 
-Combat is not enabled for procedural territory until E02.5. `src/sim/battleMode.ts` is the single guard. `runSiege`, `computeKeepFlowFields`, `mirroredSightMismatch` and `rivalForWins` call `assertBattleSupported`, which throws `UnsupportedBattleModeError` (code `unsupported-battle-mode`) unless the rules are legacy and every city stands on the legacy square. The commit controller and the commands refuse earlier with `unsupported-mode`, so no battle record, no opponent snapshot and no misleading result is written. E02.5 removes the restriction by replacing `battleModeSupported` with a check that the assembled battlefield is valid. Nothing else in combat needs to change for the guard.
+The shared combat check in `src/sim/battleMode.ts` accepts legacy square cities and procedural documents that explicitly set the supported combat rules. Activated procedural matchups also pass `prepareBattle`. The authored rival roster and legacy-only field and ray diagnostics retain their square interfaces. Use the prepared field inspection API for procedural battles.
+
+### Prepared procedural battles
+
+Use the Ready controller with the editable run. It calls `commitCity` on a tentative copy, prepares the field, and records the matchup before publishing a usable commitment. An active procedural `beginBattle` requires the current recording ID, its matching prepared context, and the current run commitment and seed. `applyBattleResult` accepts the stored fight for that commitment and releases the prepared state on success. See [Procedural combat](PROCEDURAL_COMBAT.md#ready-and-settlement).

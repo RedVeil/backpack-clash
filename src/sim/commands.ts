@@ -1,3 +1,4 @@
+import { battleModeSupported, proceduralCombatEnabled } from './battleMode'
 import type { Facing } from '../balance'
 import { validateConfig } from '../config/validate'
 import type { GameConfig } from '../config/types'
@@ -19,7 +20,7 @@ import {
   placeBuilding,
   setFacing,
 } from './placement'
-import { parseSeedState } from './rng'
+import { battleSeed, parseSeedState } from './rng'
 import { applyFightResult, beginBuildPhase, createRun, type CreateRunOptions } from './run'
 import { isShopKind } from './shop'
 import type { Cell, FightResult, PlacedBuilding, RunState } from './types'
@@ -241,7 +242,10 @@ function applyCommand(run: RunState, command: GameplayCommand): RunState {
     case 'beginBattle':
       return { ...run, phase: 'battle' }
     case 'applyBattleResult':
-      return { ...applyFightResult(run, command.fight), phase: 'settled' }
+      return {
+        ...applyFightResult(run, command.fight), phase: 'settled',
+        ...(run.commitment?.procedural ? { commitment: { ...run.commitment, procedural: undefined } } : {}),
+      }
     case 'beginBuildPhase':
       return beginBuildPhase(run)
     case 'startRun':
@@ -448,7 +452,15 @@ function outputProblem(issue: FacingIssue): { code: 'output-blocked' | 'output-o
 function evaluateBeginBattle(run: RunState, recordId: string | null): CommandPreview {
   if (run.over) return rejection('run-complete', 'The run is over.', {})
   if (run.phase !== 'committed' || !run.commitment) return wrongPhase(run)
-  if (run.rules.territory.mode !== 'legacy') return unsupportedBattle()
+  if (!battleModeSupported(run.rules, run.city)) return unsupportedBattle()
+  if (proceduralCombatEnabled(run.rules)) {
+    const battle = run.commitment.procedural
+    if (!battle || battle.prepared.rules !== run.rules || battle.recordId !== recordId ||
+        run.commitment.id !== battleCommitmentId(run.runKey, run.seed, run.round) ||
+        battle.prepared.seed !== battleSeed(run.seed, run.round)) {
+      return rejection('stale-battle', 'A recording for the current prepared battlefield is required.', {})
+    }
+  }
   if (recordId !== run.commitment.recordId) {
     return rejection('stale-battle', 'That recording is not the committed battle.', {})
   }
@@ -458,10 +470,13 @@ function evaluateBeginBattle(run: RunState, recordId: string | null): CommandPre
 function evaluateApply(run: RunState, command: { fight: FightResult; battleId: string }): CommandPreview {
   if (run.phase === 'settled') return rejection('already-settled', 'The battle result was already applied.', {})
   if (run.over) return rejection('run-complete', 'The run is over.', {})
-  if (run.rules.territory.mode !== 'legacy') return unsupportedBattle()
+  if (!battleModeSupported(run.rules, run.city)) return unsupportedBattle()
   if (run.phase !== 'battle') return wrongPhase(run)
   if (!run.commitment || command.battleId !== run.commitment.id || run.commitment.round !== run.round || run.commitment.seed !== run.seed) {
     return rejection('stale-battle', 'That battle result is not the current battle.', {})
+  }
+  if (proceduralCombatEnabled(run.rules) && run.commitment.procedural?.fight !== command.fight) {
+    return rejection('stale-battle', 'That fight did not resolve the current prepared battlefield.', {})
   }
   if (!isFightResult(command.fight)) {
     return rejection('invalid-battle', 'The battle result is not a fight.', {})

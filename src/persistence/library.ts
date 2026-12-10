@@ -65,7 +65,7 @@ export function createLibrary(driver: SnapshotDriver): SnapshotLibrary {
       return enqueue(async () => {
         gate()
         const prepared = prepareBattle(battle)
-        await driver.modify(battleWave(prepared))
+        return driver.modify(battleWave(prepared))
       })
     },
     getContent(contentId) {

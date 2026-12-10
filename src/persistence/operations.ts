@@ -1,13 +1,13 @@
 import { canonicalJson } from '../snapshot/canonical'
 import { contentFingerprint } from '../snapshot/fingerprint'
 import { sha256Hex } from '../snapshot/hash'
-import { ImportRejectedError, SnapshotStorageError, SnapshotValidationError } from '../snapshot/errors'
+import { ImportRejectedError, SnapshotReferenceError, SnapshotStorageError, SnapshotValidationError } from '../snapshot/errors'
 import type { ArchivedRecord, BalanceDocument, BattleRecord, CitySnapshotContent, SnapshotOccurrence } from '../snapshot/types'
 import { LIBRARY_FORMAT_VERSION } from '../snapshot/version'
 import { parseBattleRecord, parseCityContent, parseOccurrence, requireTimestamp } from '../snapshot/validate'
 import type { KeySet, RecordView, Wave } from './batch'
 import { emptyBatch } from './batch'
-import { assertBattleRules, resolveBalanceWrite, resolveContentWrite, resolveRecordWrite } from './dedupe'
+import { assertBattleRules, resolveBalanceWrite, resolveContentWrite, resolveRecordWrite, type WriteDecision } from './dedupe'
 import type { LibraryState } from './state'
 import type {
   BattleQuery,
@@ -99,7 +99,7 @@ export function prepareBattle(battleInput: unknown): BattleRecord {
  * Reads the two occurrences, then their cities, then their balance documents.
  * The only write is the battle row, and only when that id is new.
  */
-export function battleWave(battle: BattleRecord): Wave<void> {
+export function battleWave(battle: BattleRecord): Wave<WriteDecision> {
   return {
     keys: {
       battles: [battle.battleId],
@@ -124,7 +124,7 @@ export function battleWave(battle: BattleRecord): Wave<void> {
               const decision = resolveRecordWrite(balances.battle(battle.battleId), battle, `Battle ${battle.battleId}`)
               const batch = emptyBatch()
               if (decision === 'insert') batch.battles.set(battle.battleId, battle)
-              return { value: undefined, batch }
+              return { value: decision, batch }
             },
           }
         },
@@ -148,7 +148,7 @@ export function publishOccurrence(
   content: CitySnapshotContent | null,
   balance: BalanceDocument | null,
 ): SnapshotOccurrence {
-  if (!content) throw new SnapshotStorageError(`Snapshot ${occurrence.contentId} is missing.`)
+  if (!content) throw new SnapshotReferenceError('snapshot', `Snapshot ${occurrence.contentId} is missing.`)
   publishContent(occurrence.contentId, content, balance)
   return freeze(occurrence)
 }
@@ -162,10 +162,10 @@ export function publishBattle(
   playerBalance: BalanceDocument | null,
   enemyBalance: BalanceDocument | null,
 ): BattleRecord {
-  if (!player) throw new SnapshotStorageError(`Battle points at missing occurrence ${battle.playerOccurrenceId}.`)
-  if (!enemy) throw new SnapshotStorageError(`Battle points at missing occurrence ${battle.enemyOccurrenceId}.`)
-  if (!playerCity) throw new SnapshotStorageError(`Snapshot ${player.contentId} is missing.`)
-  if (!enemyCity) throw new SnapshotStorageError(`Snapshot ${enemy.contentId} is missing.`)
+  if (!player) throw new SnapshotReferenceError('snapshot', `Battle points at missing occurrence ${battle.playerOccurrenceId}.`)
+  if (!enemy) throw new SnapshotReferenceError('snapshot', `Battle points at missing occurrence ${battle.enemyOccurrenceId}.`)
+  if (!playerCity) throw new SnapshotReferenceError('snapshot', `Snapshot ${player.contentId} is missing.`)
+  if (!enemyCity) throw new SnapshotReferenceError('snapshot', `Snapshot ${enemy.contentId} is missing.`)
   publishContent(player.contentId, playerCity, playerBalance)
   publishContent(enemy.contentId, enemyCity, enemyBalance)
   return freeze(battle)
@@ -276,7 +276,7 @@ function linkedCity(state: LibraryState, occurrenceId: string): CitySnapshotCont
   const occurrence = state.occurrences.get(occurrenceId)
   if (!occurrence) throw new SnapshotStorageError(`Battle points at missing occurrence ${occurrenceId}.`)
   const content = state.contents.get(occurrence.contentId)
-  if (!content) throw new SnapshotStorageError(`Snapshot ${occurrence.contentId} is missing.`)
+  if (!content) throw new SnapshotReferenceError('snapshot', `Snapshot ${occurrence.contentId} is missing.`)
   assertStoredHash(occurrence.contentId, content)
   return content
 }
@@ -289,7 +289,7 @@ function assertStoredHash(contentId: string, content: CitySnapshotContent): void
 
 function assertBalanceLink(content: CitySnapshotContent, balance: BalanceDocument | null): void {
   if (!balance || balance.fingerprint !== content.balanceFingerprint) {
-    throw new SnapshotStorageError(`Snapshot is missing balance ${content.balanceFingerprint}.`)
+    throw new SnapshotReferenceError('config', `Snapshot is missing balance ${content.balanceFingerprint}.`)
   }
   if (sha256Hex(canonicalJson(balance.config)) !== balance.fingerprint) {
     throw new SnapshotStorageError(

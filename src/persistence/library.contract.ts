@@ -104,8 +104,17 @@ export function bindSnapshotLibraryContract(title: string, createHarness: () => 
         })
         expect(JSON.stringify(draw)).not.toContain('frames')
         expect(JSON.stringify(draw)).not.toContain('123456')
+        const concurrent = { ...draw!, battleId: 'battle-concurrent' }
+        const other = await harness.open()
+        try {
+          const decisions = await Promise.all([library.commitBattle(concurrent), other.commitBattle(concurrent)])
+          expect(decisions.sort()).toEqual(['insert', 'reuse'])
+        } finally {
+          await other.close()
+        }
         expect((await library.queryBattles({ outcome: 'loss' })).map((battle) => battle.battleId)).toEqual(['battle-loss'])
-        expect((await library.queryBattles({ occurrenceId: 'occ-human' })).map((battle) => battle.battleId)).toEqual(['battle-draw'])
+        expect((await library.queryBattles({ occurrenceId: 'occ-human' })).map((battle) => battle.battleId))
+          .toEqual(['battle-concurrent', 'battle-draw'])
         await expect(
           library.commitBattle(
             battle('missing-side', 'occ-human', 'occ-missing', RULES_VERSION, BALANCE_A, null, fight()),

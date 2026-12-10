@@ -1,13 +1,14 @@
+import type { ProceduralBattle } from '../sim/battlePreparation'
 import Phaser from 'phaser'
 import type { UnitKind } from '../balance'
 import { engageRangeFor, requireBuilding, requireUnit, scarCutPercent } from '../sim/catalog'
-import { pressContinue } from './fightContinue'
+import { pressContinue, type FightSession } from './fightContinue'
 import { exportFailureMessage } from '../recording/messages'
 import { downloadSnapshotLibrary } from './snapshotLibrary'
 import type { City, FightFrame, FightResult, RunState, UnitMark } from '../sim/types'
 import { worldBuilding } from '../sim/world'
 import { buildingTooltip, unitTooltip } from './buildingInfo'
-import { computeKeepFlowFields, type KeepFlowView } from '../sim/fight'
+import { computeKeepFlowFields, computePreparedKeepFlowFields, type KeepFlowView } from '../sim/fight'
 import {
   BuildingLabels,
   TILE,
@@ -15,14 +16,26 @@ import {
   drawFlowFieldOverlay,
   drawIntentOverlay,
   drawLane,
+  drawPreparedTerrain,
   focusLaneCamera,
 } from './draw'
 import { ensureHud, hideTooltip, placeFightLabels, renderHud, showTooltip } from './hud'
 
 const SPEED = 1.25
+type FightCityView = Pick<RunState, 'city' | 'rules' | 'shop' | 'round' | 'wins' | 'losses'>
+export type FightSceneData = {
+  enemy: City
+  fight: FightResult
+} & (
+  | { run: RunState; fixture?: boolean }
+  | { replay: FightCityView; prepared: ProceduralBattle | null }
+)
 
 export class FightScene extends Phaser.Scene {
-  private run!: RunState
+  private run!: FightCityView
+  private session: FightSession | null = null
+  private fixture?: boolean
+  private prepared: ProceduralBattle | null = null
   private enemy!: City
   private fight!: FightResult
   private graphics!: Phaser.GameObjects.Graphics
@@ -38,14 +51,23 @@ export class FightScene extends Phaser.Scene {
   private panX = 0
   private panY = 0
   private exportNote = ''
-  private settling = false
 
   constructor() {
     super('fight')
   }
 
-  init(data: { run: RunState; enemy: City; fight: FightResult }) {
-    this.run = data.run
+  init(data: FightSceneData) {
+    if ('run' in data) {
+      this.run = data.run
+      this.session = { run: data.run, settling: false }
+      this.prepared = data.run.commitment?.procedural?.prepared ?? null
+      this.fixture = data.fixture
+    } else {
+      this.run = data.replay
+      this.session = null
+      this.prepared = data.prepared
+      this.fixture = undefined
+    }
     this.enemy = data.enemy
     this.fight = data.fight
     this.elapsed = 0
@@ -55,10 +77,11 @@ export class FightScene extends Phaser.Scene {
     this.flowCache = null
     this.pointer = null
     this.hover = null
-    this.settling = false
+    this.exportNote = ''
   }
 
   create() {
+    if (this.prepared) drawPreparedTerrain(this.add.graphics(), this.prepared.battlefield)
     this.graphics = this.add.graphics()
     this.labels = new BuildingLabels(this)
     const width = this.scale.width
@@ -71,7 +94,9 @@ export class FightScene extends Phaser.Scene {
       onRestart: () => {
         hideTooltip()
         this.labels.clear()
-        this.scene.start('build', { fresh: true })
+        if (this.fixture) window.location.reload()
+        else if (!this.session) window.location.assign(location.pathname)
+        else this.scene.start('build', { fresh: true })
       },
       onContinue: () => this.continue(),
       onSkip: () => this.finish(),
@@ -98,7 +123,8 @@ export class FightScene extends Phaser.Scene {
       onRetrySnapshot: () => undefined,
     })
     this.layout(width, height)
-    this.scale.on('resize', (size: Phaser.Structs.Size) => this.layout(size.width, size.height))
+    const resize = (size: Phaser.Structs.Size) => this.layout(size.width, size.height)
+    this.scale.on('resize', resize)
     this.input.mouse?.disableContextMenu()
     this.input.keyboard?.on('keydown-SPACE', () => this.finish())
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -124,6 +150,7 @@ export class FightScene extends Phaser.Scene {
       camera.setZoom(Phaser.Math.Clamp(camera.zoom * (dy > 0 ? 0.9 : 1.1), 0.12, 2.5))
     })
     this.events.once('shutdown', () => {
+      this.scale.off('resize', resize)
       this.labels.clear()
       hideTooltip()
     })
@@ -143,7 +170,9 @@ export class FightScene extends Phaser.Scene {
     const top = 80
     const label = 24
     this.cameras.main.setViewport(0, top + label, width, Math.max(1, height - top - label - 8))
-    const geometry = this.run.rules.geometry
+    const geometry = this.prepared
+      ? { laneW: this.prepared.width, grid: this.prepared.height }
+      : this.run.rules.geometry
     this.cameras.main.setBounds(-TILE, -TILE, (geometry.laneW + 2) * TILE, (geometry.grid + 2) * TILE)
     focusLaneCamera(this.cameras.main, geometry)
     placeFightLabels(top, top)
@@ -158,14 +187,19 @@ export class FightScene extends Phaser.Scene {
 
   private continue() {
     if (!this.done) return
-    const session = { run: this.run, settling: this.settling }
-    const next = pressContinue(session, this.fight)
-    this.run = session.run
-    this.settling = session.settling
+    if (!this.session) {
+      window.location.assign(`${location.pathname}#explorer`)
+      return
+    }
+    const next = pressContinue(this.session, this.fight)
+    this.run = this.session.run
     if (!next.ok) return
     hideTooltip()
     this.labels.clear()
-    this.scene.start('build', { run: next.run })
+    if (this.fixture) {
+      this.exportNote = `Battle settled. Round ${next.run.round} · ${next.run.city.gold} gold.`
+      this.refresh()
+    } else this.scene.start('build', { run: next.run })
   }
 
   private frameIndex(): number {
@@ -192,10 +226,14 @@ export class FightScene extends Phaser.Scene {
       frame.player.units,
       frame.enemy.units,
       this.run.rules,
+      this.prepared,
     )
     if (this.showFields) {
       const view = this.flowForFrame(this.frameIndex(), frame)
-      drawFlowFieldOverlay(this.graphics, view.nextX, view.nextY, this.run.rules.geometry)
+      const geometry = this.prepared
+        ? { laneW: this.prepared.width, laneH: this.prepared.height }
+        : this.run.rules.geometry
+      drawFlowFieldOverlay(this.graphics, view.nextX, view.nextY, geometry)
     }
     if (this.showPaths) labels.push(...drawIntentOverlay(this.graphics, frame.player, frame.enemy))
     this.syncHover(frame)
@@ -271,7 +309,7 @@ export class FightScene extends Phaser.Scene {
     for (let i = 0; i < this.run.city.buildings.length; i++) {
       const building = this.run.city.buildings[i]!
       if (playerHp && playerHp[i]! <= 0) continue
-      const world = worldBuilding(0, building, this.run.rules.geometry)
+      const world = this.prepared?.buildings[0][i] ?? worldBuilding(0, building, this.run.rules.geometry)
       if (world.cells.some((cell) => cell.x === tileX && cell.y === tileY)) {
         return {
           kind: building.kind,
@@ -282,7 +320,7 @@ export class FightScene extends Phaser.Scene {
     for (let i = 0; i < this.enemy.buildings.length; i++) {
       const building = this.enemy.buildings[i]!
       if (enemyHp && enemyHp[i]! <= 0) continue
-      const world = worldBuilding(1, building, this.run.rules.geometry)
+      const world = this.prepared?.buildings[1][i] ?? worldBuilding(1, building, this.run.rules.geometry)
       if (world.cells.some((cell) => cell.x === tileX && cell.y === tileY)) {
         return {
           kind: building.kind,
@@ -295,13 +333,9 @@ export class FightScene extends Phaser.Scene {
 
   private flowForFrame(frameIndex: number, frame: FightFrame): KeepFlowView {
     if (this.flowCache?.frame === frameIndex) return this.flowCache.view
-    const view = computeKeepFlowFields(
-      this.run.city,
-      this.enemy,
-      frame.player.hp,
-      frame.enemy.hp,
-      this.run.rules,
-    )
+    const view = this.prepared
+      ? computePreparedKeepFlowFields(this.prepared, frame.player.hp, frame.enemy.hp)
+      : computeKeepFlowFields(this.run.city, this.enemy, frame.player.hp, frame.enemy.hp, this.run.rules)
     this.flowCache = { frame: frameIndex, view }
     return view
   }
@@ -331,7 +365,10 @@ export class FightScene extends Phaser.Scene {
       upgrades: [],
       selectedBuildingLabel: null,
       canReady: false,
-      hint: this.exportNote || 'Hover a unit for stats and aggro. Paths = routes, Fields = keep flow. Scroll zooms. Space skips.',
+      hint: this.exportNote || [
+        this.prepared ? `Battlefield ${this.prepared.width} × ${this.prepared.height} · Grass, forest, rock and water` : '',
+        'Paths show routes. Fields show keep flow. Scroll to zoom. Space skips.',
+      ].filter(Boolean).join(' · '),
       over: false,
       endReason: null,
       fighting: !this.done,
@@ -346,5 +383,14 @@ export class FightScene extends Phaser.Scene {
           : null,
       snapshot: { state: 'saved', detail: 'Snapshot saved' },
     }, rules)
+    const button = document.getElementById('continue')
+    if (button instanceof HTMLButtonElement) {
+      button.textContent = this.session ? 'Continue' : 'Back to snapshots'
+      button.disabled = this.session?.settling ?? false
+    }
+    if (this.fixture && this.session?.settling) {
+      const restart = document.getElementById('restart')
+      if (restart) restart.hidden = false
+    }
   }
 }

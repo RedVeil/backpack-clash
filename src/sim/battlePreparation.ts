@@ -6,10 +6,12 @@ import {
   checkNeutralRoutes, generateNeutralTerrain, NEUTRAL_TERRAIN_VERSION,
   type NeutralTerrainGenerationResult, type NeutralTerrainParams, type RouteDiagnostics,
 } from '../battlefield/neutral'
+import { MovementCostOverflowError, validateBattlefieldMovement } from '../battlefield/movement'
 import { isTraversable } from '../terrain'
 import { coordKey, isLegacySquare, type Rect } from '../territory'
 import { randomInt } from '../territory/generate/random'
 import { checkDeploymentRoutes, planPermanentEndpoints, type TacticalDeployment } from './battlePreparationRoutes'
+import { proceduralCombatEnabled } from './battleMode'
 import { isHeadquartersKind, isMilitaryKind } from './catalog'
 import { resolvedOutput, type FacingIssue } from './facing'
 import { constructionBlock, outputLandIssue } from './landCheck'
@@ -17,6 +19,8 @@ import { cellsFor } from './placement'
 import { createRng, type Rng } from './rng'
 import type { SimRules } from './rules'
 import type { Cell, City } from './types'
+
+export const BATTLEFIELD_STREAM_VERSION = 'battlefield:v1' as const
 
 export type { TacticalDeployment } from './battlePreparationRoutes'
 
@@ -71,8 +75,10 @@ export type PreparedBattle = PreparedBattleBase & (
   | Readonly<{ mode: 'procedural'; neutral: PreparedNeutralTerrain; deployment: TacticalDeployment }>
 )
 
+export type ProceduralBattle = Extract<PreparedBattle, { mode: 'procedural' }>
+
 export type BattlePreparationFailure = Readonly<{ ok: false; message: string }> & (
-  | { readonly code: 'invalid-seed' }
+  | { readonly code: 'invalid-seed' | 'movement-cost-overflow' }
   | { readonly code: 'legacy-territory'; readonly side: BattlefieldSide }
   | { readonly code: 'assembly-failed'; readonly cause: BattlefieldRejection }
   | { readonly code: 'invalid-footprint'; readonly side: BattlefieldSide; readonly buildingId: string; readonly cell?: Readonly<Cell> }
@@ -113,7 +119,7 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
     }
   }
 
-  const stream = rng.derive('battlefield:v1')
+  const stream = rng.derive(BATTLEFIELD_STREAM_VERSION)
   const { geometry } = rules
   const params = procedural ? {
     neutralTiles: procedural.separation.min + randomInt(
@@ -126,7 +132,9 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
     neutralTiles: geometry.neutral, minHeight: geometry.laneH,
     maxWidth: geometry.laneW, maxHeight: geometry.laneH,
   }
-  const assembled = assembleBattlefield(player.territory, opponent.territory, params)
+  const assembled = assembleBattlefield(
+    player.territory, opponent.territory, params, proceduralCombatEnabled(rules) ? rules.territory.limits : undefined,
+  )
   if (!assembled.ok) return { ok: false, code: 'assembly-failed', cause: assembled, message: assembled.message }
   const { battlefield } = assembled
   const left = projectCity(player, 0, battlefield, rules)
@@ -172,6 +180,13 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
       return { ok: false, code: 'permanent-terrain-obstruction', message, connectivity }
     }
     return { ok: false, code: 'neutral-generation-failed', message: generated.message, cause: generated }
+  }
+
+  try {
+    validateBattlefieldMovement(generated.battlefield, rules.territory.terrain, rules)
+  } catch (error) {
+    if (!(error instanceof MovementCostOverflowError)) throw error
+    return { ok: false, code: error.code, message: error.message }
   }
 
   const deployment = checkDeploymentRoutes(

@@ -1,3 +1,4 @@
+import { PROCEDURAL_COMBAT_RULES, PROVISIONAL_PROCEDURAL_BATTLEFIELD } from './battlefieldRules'
 import { balance } from '../balance'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 import { compactBuildings, COMPACT_KEEP } from './compactCatalogue'
@@ -19,7 +20,7 @@ export type ProceduralDevOptions = {
  * decision: the GDD leaves the starting area, limits, parcel sizes, terrain
  * mix, prices, offer count and refresh timing open. The `each-build-phase`
  * refresh is a test policy, not an approved market rule. The shipped game never
- * uses this document; procedural combat is not available until E02.5.
+ * uses this territory-only document.
  */
 export function proceduralDevelopmentConfig(options: ProceduralDevOptions = {}): GameConfig {
   return withTerritory(options, {
@@ -144,4 +145,18 @@ function withTerritory(options: ProceduralDevOptions, sections: GenerationSectio
   }
   const body = structuredClone(balance) as unknown as GameConfig
   return { ...body, startGold: options.startGold ?? body.startGold, buildings: buildings ?? body.buildings, territory }
+}
+
+/** Explicit compact development setup for the prepared combat lifecycle. */
+export function proceduralCombatDevelopmentConfig(): GameConfig {
+  const config = smallStartDevelopmentConfig()
+  const territory = config.territory
+  if (territory?.mode !== 'procedural') throw new Error('The combat development setup needs procedural territory.')
+  return {
+    ...config,
+    territory: {
+      ...territory,
+      battlefield: { ...PROVISIONAL_PROCEDURAL_BATTLEFIELD, combatRules: PROCEDURAL_COMBAT_RULES },
+    },
+  }
 }

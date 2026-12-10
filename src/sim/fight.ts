@@ -32,8 +32,8 @@ import {
   type RangedEndpoint,
   type RangedTerrainRules,
 } from '../battlefield/ranged'
-import type { BattleCity, PreparedBattle, PreparedBuilding } from './battlePreparation'
-import { assertBattleSupported } from './battleMode'
+import { prepareBattle, type BattleCity, type BattlePreparationFailure, type PreparedBattle, type PreparedBuilding, type ProceduralBattle } from './battlePreparation'
+import { assertBattleSupported, UnsupportedBattleModeError } from './battleMode'
 import { shippedRules, type SimRules } from './rules'
 import { authoredOutput, outputCell } from './facing'
 import type {
@@ -207,7 +207,6 @@ type TerrainGrid = BattleGrid & {
   towerLimits: readonly [number, number]
 }
 type Grid = LegacyGrid | TerrainGrid
-type ProceduralBattle = Extract<PreparedBattle, { mode: 'procedural' }>
 
 function makeFlowSet(cells: number): FlowSet {
   return {
@@ -348,7 +347,7 @@ export type ResolveOptions = {
    * the call starts. The battle does not draw `seed`; combat stays deterministic.
    */
   rules?: SimRules
-  /** Accepted so a caller can pass the recorded seed. The fight does not read it. */
+  /** Required when resolving an unprepared procedural matchup. */
   seed?: string
 }
 
@@ -808,8 +807,36 @@ function runSiege(
   }
 }
 
+export class BattlePreparationError extends Error {
+  constructor(readonly failure: BattlePreparationFailure) {
+    super(failure.message)
+  }
+
+  get code() { return this.failure.code }
+}
+
+function prepareForResolution(player: City, enemy: City, rules: SimRules, seed: string | undefined): ProceduralBattle | undefined {
+  if (rules.territory.mode === 'legacy') return undefined
+  assertBattleSupported(rules, player, enemy)
+  const prepared = prepareBattle(player, enemy, rules, seed ?? '')
+  if (!prepared.ok) throw new BattlePreparationError(prepared)
+  if (prepared.context.mode !== 'procedural') throw new Error('Expected a procedural battlefield.')
+  return prepared.context
+}
+
 export function resolveSiege(player: City, enemy: City, options: ResolveOptions = {}): FightResult {
-  return runSiege(player, enemy, options, options.rules ?? shippedRules())
+  const rules = options.rules ?? shippedRules()
+  const prepared = prepareForResolution(player, enemy, rules, options.seed)
+  return prepared ? resolvePreparedSiege(prepared, options) : runSiege(player, enemy, options, rules)
+}
+
+/** Resolve exactly the field prepared by the activation path. */
+export function resolvePreparedSiege(
+  battle: ProceduralBattle,
+  options: Pick<ResolveOptions, 'duration' | 'replay' | 'audit'> = {},
+): FightResult {
+  assertBattleSupported(battle.rules)
+  return runSiege(battle.cities[0], battle.cities[1], options, battle.rules, battle)
 }
 
 /** Same battle as resolveSiege, plus timings and compact samples. */
@@ -819,11 +846,13 @@ export function observeSiege(
   options: ResolveOptions = {},
 ): { result: FightResult; observation: FightObservation } {
   const probe = createProbe()
-  const result = runSiege(player, enemy, { ...options, probe }, options.rules ?? shippedRules())
+  const rules = options.rules ?? shippedRules()
+  const prepared = prepareForResolution(player, enemy, rules, options.seed)
+  const result = runSiege(prepared?.cities[0] ?? player, prepared?.cities[1] ?? enemy, { ...options, probe }, rules, prepared)
   return { result, observation: probe.observation }
 }
 
-/** Headless development harness. Gameplay and recording use the guarded legacy entry points. */
+/** Observe an already prepared matchup, including unactivated development scenarios. */
 export function observePreparedSiege(
   battle: PreparedBattle,
   options: Pick<ResolveOptions, 'duration' | 'replay' | 'audit'> = {},
@@ -849,25 +878,33 @@ export function computeKeepFlowFields(
   enemyHp: readonly number[],
   rules: SimRules = shippedRules(),
 ): KeepFlowView {
+  if (rules.territory.mode !== 'legacy') throw new UnsupportedBattleModeError('Field inspection requires the prepared battlefield.')
   assertBattleSupported(rules, player, enemy)
-  const buildings = [...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)]
-  for (let i = 0; i < player.buildings.length; i++) {
-    const building = buildings[i]!
-    const hp = playerHp[i] ?? building.hp
-    building.hp = hp
-    building.alive = hp > 0
-  }
-  const enemyAt = player.buildings.length
-  for (let i = 0; i < enemy.buildings.length; i++) {
-    const building = buildings[enemyAt + i]!
-    const hp = enemyHp[i] ?? building.hp
-    building.hp = hp
-    building.alive = hp > 0
-  }
-  const grid = makeGrid(buildings, rules)
+  return keepFlowView(
+    makeGrid([...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)], rules),
+    player.buildings.length, playerHp, enemyHp,
+  )
+}
+
+export function computePreparedKeepFlowFields(
+  battle: ProceduralBattle, playerHp: readonly number[], enemyHp: readonly number[],
+): KeepFlowView {
+  assertBattleSupported(battle.rules)
+  return keepFlowView(makeTerrainGrid(battle, null), battle.cities[0].buildings.length, playerHp, enemyHp)
+}
+
+function keepFlowView(grid: Grid, enemyAt: number, playerHp: readonly number[], enemyHp: readonly number[]): KeepFlowView {
+  grid.buildings.forEach((building, index) => {
+    const hp = index < enemyAt ? playerHp[index] : enemyHp[index - enemyAt]
+    building.hp = hp ?? building.hp
+    building.alive = building.hp > 0
+  })
   paint(grid)
-  computeFlow(grid, 0, 'smash')
-  computeFlow(grid, 1, 'smash')
+  if (grid.mode === 'procedural') rebuildFields(grid)
+  else {
+    computeFlow(grid, 0, 'smash')
+    computeFlow(grid, 1, 'smash')
+  }
   return { nextX: grid.smash.nextX, nextY: grid.smash.nextY }
 }
 
@@ -1434,6 +1471,7 @@ function expendShot(unit: Unit, tick: number): boolean {
  * Used by the symmetry diagnostics. Returns the first disagreeing ray.
  */
 export function mirroredSightMismatch(player: City, enemy: City, rules: SimRules = shippedRules()): string | null {
+  if (rules.territory.mode !== 'legacy') throw new UnsupportedBattleModeError('This diagnostic compares legacy rays.')
   assertBattleSupported(rules, player, enemy)
   const grid = makeGrid([...makeSimBuildings(rules, player, 0), ...makeSimBuildings(rules, enemy, 1)], rules)
   paint(grid)

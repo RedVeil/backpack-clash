@@ -1,6 +1,6 @@
 # Terrain-aware ranged line of sight · E02.5d
 
-The headless module lives in `src/battlefield/ranged/` and uses the assembled battlefield and validated terrain table. E02.5e.3 integrates it into ordinary tower fire in the guarded procedural development resolver. [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
+The headless module lives in `src/battlefield/ranged/` and uses the assembled battlefield and validated terrain table. E02.5e.3 integrates it into ordinary tower fire in the prepared procedural resolver. [Development activation](PROCEDURAL_COMBAT.md) [Parent issue #4](https://github.com/RedVeil/backpack-clash/issues/4)
 
 ## Legacy combat audit
 

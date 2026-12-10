@@ -122,6 +122,16 @@ export type SnapshotOccurrence = {
  * `duration` and the keep-destruction times are FightResult seconds, not tick indexes.
  * Tick indexes, enemy end gold, and per-building death times are not on FightResult.
  */
+export type BattlefieldRecord = {
+  width: number
+  height: number
+  separation: number
+  generator: string
+  neutralGenerator: string
+  neutralSeed: string
+  digest: string
+}
+
 export type BattleRecord = {
   battleId: string
   playerOccurrenceId: string
@@ -130,6 +140,7 @@ export type BattleRecord = {
   balanceFingerprint: string
   /** Null until a seed contract exists. An empty string is not a seed. */
   seed: string | null
+  battlefield?: BattlefieldRecord
   outcome: FightOutcome
   endReason: FightEnd
   duration: number
