@@ -31,7 +31,9 @@ Status labels used here: **Approved** (owner decision, E02.1), **Proposed** (pro
 - A newly acquired parcel stays repositionable (move and rotate) during the current build phase, subject to the building rules below. Committing the city makes it permanent. Previously committed territory is never repositioned.
 - Buildings may only occupy owned, buildable land. Units can traverse passable unoccupied land.
 - Owned territory must stay orthogonally connected (diagonal contact does not connect).
-- Every occupied row and every occupied column contains one uninterrupted sequence of owned tiles. Enclosed gaps and indentations that break this rule are forbidden. The rule applies to the whole resulting territory, not only to the new parcel.
+- When attaching a new parcel, at least three distinct parcel tiles must touch existing owned land orthogonally (configurable; procedural development default 3). Each parcel tile counts once; diagonal contact does not count; the touching tiles need not be contiguous on the parcel.
+- The resulting territory must not fully enclose unowned space inside its bounding rectangle. Concave shapes and indentations open to the outside are allowed.
+- Starting territories remain compact or moderately irregular per generation; the row-and-column convexity rule applies to starting generation only, not to player expansion.
 - Maximum territory width and height are configurable.
 - Ownership gaps are never silently filled. A parcel that would create one is rejected.
 

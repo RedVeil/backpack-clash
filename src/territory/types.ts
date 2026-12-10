@@ -49,7 +49,12 @@ export type Territory = {
 }
 
 /** Configurable maximum territory dimensions, in tiles. */
-export type TerritoryLimits = { maxWidth: number; maxHeight: number }
+export type TerritoryLimits = {
+  maxWidth: number
+  maxHeight: number
+  /** Minimum distinct parcel tiles orthogonally touching existing owned land when expanding. Procedural default: 3. */
+  minAttachmentTiles?: number
+}
 
 export type TerritoryRejectionCode =
   | 'invalid-coordinate'
@@ -68,6 +73,7 @@ export type TerritoryRejectionCode =
   | 'overlap'
   | 'disconnected'
   | 'enclosed-hole'
+  | 'insufficient-attachment'
   | 'row-gap'
   | 'column-gap'
   | 'max-width'

@@ -96,7 +96,7 @@ import { ownedTiles, TERRAIN_KINDS } from '../../../territory'
 import { PROVISIONAL_TERRAIN_TABLE } from '../../../terrain/table'
 import { TerritoryCamera } from '../camera'
 import { worldToScreen, tileCenter, footprintAt } from '../coordinates'
-import { createTerritoryFixture } from '../fixtures'
+import { createTerritoryFixture, placementForOffer } from '../fixtures'
 import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import terrainModule from './module'
@@ -251,8 +251,9 @@ describe('terrain interaction module', () => {
     const offer = h.run.market.state.offers[0]!
     const price = priceForTerritory(offer.tiles, h.run.city.territory, h.run.rules.territory.procedural!.pricing)
     if (!price.ok) throw new Error(price.message)
+    const place = placementForOffer(h.run, offer.id)
     const result = h.marketCtx.execute({
-      type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, x: -4, y: 1, rot: 0,
+      type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, ...place,
     })
     expect(result.ok).toBe(true)
     expect(h.terrainPreview).not.toHaveBeenCalled()
@@ -373,13 +374,14 @@ describe('terrain interaction module', () => {
     const offer = h.run.market.state.offers[0]!
     const price = priceForTerritory(offer.tiles, h.run.city.territory, h.run.rules.territory.procedural!.pricing)
     if (!price.ok) throw new Error(price.message)
-    const purchase = { type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, x: -4, y: 1, rot: 0 } as const
+    const place = placementForOffer(h.run, offer.id)
+    const purchase = { type: 'buyParcel', offerId: offer.id, expectedPrice: price.price, ...place } as const
     h.marketCtx.activate('parcel-placement')
     const result = h.marketCtx.execute(purchase)
     expect(result.ok).toBe(true)
-    const added = ownedTiles(h.run.city.territory).find((t) => t.x === -4 && t.y === 1)
+    const added = ownedTiles(h.run.city.territory).find((t) => t.x === place.x && t.y === place.y)
     expect(added).toBeTruthy()
-    const issue = terrainIssueForTile(buildOccupancyIndex(h.run.city.territory), { x: -4, y: 1 }, h.run.rules.territory.terrain)
+    const issue = terrainIssueForTile(buildOccupancyIndex(h.run.city.territory), { x: place.x, y: place.y }, h.run.rules.territory.terrain)
     expect(issue).toBeNull()
     expect(h.terrainPreview).not.toHaveBeenCalled()
     h.terrainCtx.activate('terrain-inspection')

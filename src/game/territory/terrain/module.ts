@@ -110,6 +110,7 @@ function mountTools(
   context: TerrainContext,
   toggles: { -readonly [K in keyof OverlayToggles]: boolean },
   onToggle: () => void,
+  procedural: boolean,
 ) {
   tools.replaceChildren()
   const inspectBtn = document.createElement('button')
@@ -124,13 +125,18 @@ function mountTools(
   cancel.type = 'button'
   cancel.textContent = 'Cancel'
   cancel.className = 'secondary'
-  for (const btn of [inspectBtn, clearBtn]) {
+  cancel.hidden = procedural
+  for (const btn of procedural ? [clearBtn] : [inspectBtn, clearBtn]) {
     btn.addEventListener('click', () => {
       context.activate(btn.dataset.mode as TerrainMode)
     }, { signal: context.signal })
   }
   cancel.addEventListener('click', () => context.cancel(), { signal: context.signal })
-  tools.append(inspectBtn, clearBtn, cancel)
+  if (procedural) {
+    tools.append(clearBtn, cancel)
+    cancel.hidden = true
+    cancel.dataset.proceduralCancel = 'true'
+  } else tools.append(inspectBtn, clearBtn, cancel)
 
   const overlays = document.createElement('div')
   overlays.className = 'terrain-overlay-toggles'
@@ -160,6 +166,7 @@ function mountTools(
 }
 
 function syncModeButtons(tools: HTMLElement, mode: InteractionMode) {
+  if (typeof tools.querySelector !== 'function') return
   for (const btn of tools.querySelectorAll<HTMLButtonElement>('button[data-mode]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode))
   }
@@ -168,6 +175,14 @@ function syncModeButtons(tools: HTMLElement, mode: InteractionMode) {
 const terrainModule: InteractionModule<'terrain'> = {
   id: 'terrain',
   mount(context) {
+    const proceduralPlay = context.playUi?.proceduralPlay ?? false
+    const sidebarBody = proceduralPlay
+      ? context.playUi!.sidebarHost.querySelector('.territory-play-terrain-sidebar-body')
+      : null
+    if (proceduralPlay && !(sidebarBody instanceof HTMLElement)) {
+      throw new Error('Procedural play terrain sidebar body is missing.')
+    }
+
     let index = buildOccupancyIndex(context.run.city.territory)
     let selected: Coord | null = null
     let legendTable: TerrainTable | null = null
@@ -176,15 +191,16 @@ const terrainModule: InteractionModule<'terrain'> = {
     let cachedClearTile = ''
     let cachedClearPreview: ReturnType<TerrainContext['evaluate']> | null = null
     let activeTerrainMode: TerrainMode | null = null
-    const toggles = {
-      suitability: true,
-      movement: false,
-      ranged: false,
-      economic: false,
-    } satisfies OverlayToggles
+    const toggles = (proceduralPlay
+      ? { suitability: false, movement: false, ranged: false, economic: false }
+      : { suitability: true, movement: false, ranged: false, economic: false }) satisfies OverlayToggles
 
-    const panel = context.mountHud('panel')
+    const panel = proceduralPlay
+      ? Object.assign(document.createElement('div'), { className: 'terrain-panel' })
+      : context.mountHud('panel')
     panel.classList.add('terrain-panel')
+    if (proceduralPlay) sidebarBody!.append(panel)
+
     const legendRoot = document.createElement('section')
     legendRoot.className = 'terrain-legend-wrap'
     const inspectBody = document.createElement('div')
@@ -197,8 +213,9 @@ const terrainModule: InteractionModule<'terrain'> = {
     )
     panel.append(legendRoot, inspectSection)
 
-    const tools = context.mountHud('tools')
+    const tools = proceduralPlay ? document.createElement('div') : context.mountHud('tools')
     tools.classList.add('terrain-tools-root')
+    if (proceduralPlay) panel.append(tools)
 
     const syncRunCaches = (run: TerrainContext['run']) => {
       const table = run.rules.territory.terrain
@@ -251,10 +268,16 @@ const terrainModule: InteractionModule<'terrain'> = {
     const terrainOwnsInput = () => activeTerrainMode !== null
 
     const publishOverlays = (pointerTile: Coord | null) => {
-      if (!terrainOwnsInput()) return
       syncRunCaches(context.run)
+      if (proceduralPlay && !terrainOwnsInput()) {
+        context.preview.replace([...cachedBaseOverlays])
+        return
+      }
+      if (!terrainOwnsInput()) return
       context.preview.replace([...cachedBaseOverlays, ...transientOverlays(pointerTile)])
     }
+
+    const syncPassiveOverlays = () => publishOverlays(context.pointer?.tile ?? null)
 
     const invalidateBaseOverlays = () => {
       baseOverlayKey = ''
@@ -264,7 +287,7 @@ const terrainModule: InteractionModule<'terrain'> = {
 
     const onToggleChanged = () => {
       invalidateBaseOverlays()
-      if (terrainOwnsInput()) publishOverlays(context.pointer?.tile ?? null)
+      syncPassiveOverlays()
     }
 
     const resetTransientState = () => {
@@ -281,18 +304,41 @@ const terrainModule: InteractionModule<'terrain'> = {
       invalidateBaseOverlays()
       syncRunCaches(run)
       updateInspection(context.pointer?.tile ?? null)
-      if (terrainOwnsInput()) publishOverlays(context.pointer?.tile ?? null)
+      syncPassiveOverlays()
     }
 
-    mountTools(tools, context, toggles, onToggleChanged)
+    mountTools(tools, context, toggles, onToggleChanged, proceduralPlay)
     syncRunCaches(context.run)
     updateInspection(null)
     syncModeButtons(tools, context.mode)
+    if (proceduralPlay) syncPassiveOverlays()
+
+    if (proceduralPlay && context.playUi) {
+      context.playUi.terrain = {
+        inspectTile(tile) {
+          selected = tile ? { ...tile } : null
+          updateInspection(tile)
+        },
+        activateClearing: () => context.activate('terrain-clearing'),
+        cancelClearing: () => {
+          if (context.mode === 'terrain-clearing') context.cancel()
+        },
+        isClearingActive: () => context.mode === 'terrain-clearing',
+        setOverlaysCollapsed: () => undefined,
+      }
+      context.signal.addEventListener('abort', () => {
+        if (context.playUi) context.playUi.terrain = null
+      }, { once: true })
+    }
 
     const hooks: InteractionHooks<'terrain'> = {
       onEnter(mode) {
         activeTerrainMode = mode
         syncModeButtons(tools, mode)
+        const proceduralCancel = typeof tools.querySelector === 'function'
+          ? tools.querySelector<HTMLButtonElement>('button[data-procedural-cancel]')
+          : null
+        if (proceduralCancel) proceduralCancel.hidden = mode !== 'terrain-clearing'
         if (mode === 'terrain-clearing') {
           context.status('Click a forest tile to clear it. Camera gestures will not clear terrain.')
         }
@@ -301,19 +347,25 @@ const terrainModule: InteractionModule<'terrain'> = {
       },
       onExit() {
         activeTerrainMode = null
+        const proceduralCancel = typeof tools.querySelector === 'function'
+          ? tools.querySelector<HTMLButtonElement>('button[data-procedural-cancel]')
+          : null
+        if (proceduralCancel) proceduralCancel.hidden = true
+        if (proceduralPlay) {
+          syncModeButtons(tools, context.mode)
+          syncPassiveOverlays()
+          return
+        }
         resetTransientState()
         context.preview.clear()
         updateInspection(null)
       },
       onPointer(pointer) {
         if (!pointer) {
-          updateInspection(null)
+          if (!proceduralPlay) updateInspection(null)
           cachedClearTile = ''
           cachedClearPreview = null
-          if (terrainOwnsInput()) {
-            syncRunCaches(context.run)
-            context.preview.replace([...cachedBaseOverlays])
-          }
+          syncPassiveOverlays()
           return
         }
         if (context.mode === 'terrain-clearing') {
@@ -322,8 +374,8 @@ const terrainModule: InteractionModule<'terrain'> = {
             ? `Clear for ${Math.abs(preview.goldDelta ?? 0)} gold — click to confirm`
             : preview.message ?? 'Cannot clear this tile')
         }
-        updateInspection(pointer.tile)
-        if (terrainOwnsInput()) publishOverlays(pointer.tile)
+        if (terrainOwnsInput()) updateInspection(pointer.tile)
+        syncPassiveOverlays()
       },
       onClick(pointer) {
         if (context.mode === 'terrain-inspection') {

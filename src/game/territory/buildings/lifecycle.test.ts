@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { priceForTerritory } from '../../../market'
 import { TerritoryCamera } from '../camera'
 import { tileCenter, worldToScreen } from '../coordinates'
-import { createTerritoryFixture } from '../fixtures'
+import { createTerritoryFixture, placementForOffer } from '../fixtures'
 import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import buildingsModule from './module'
@@ -185,12 +185,11 @@ describe('buildings mode lifecycle', () => {
     const quote = priceForTerritory(offer.tiles, h.market.run.city.territory, h.market.run.rules.territory.procedural!.pricing)
     expect(quote.ok).toBe(true)
     if (!quote.ok) return
+    const place = placementForOffer(h.market.run, offer.id)
     const bought = h.market.execute({
       type: 'buyParcel',
       offerId: offer.id,
-      x: -4,
-      y: 1,
-      rot: 0,
+      ...place,
       expectedPrice: quote.price,
     })
     expect(bought.ok).toBe(true)

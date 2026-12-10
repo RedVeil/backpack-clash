@@ -5,9 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ShopKind } from '../../../balance'
 import { priceForTerritory } from '../../../market'
 import { buildingOutput } from '../../../sim/facing'
+import { ownedTiles } from '../../../territory'
 import { TerritoryCamera } from '../camera'
 import { footprintAt, tileCenter, worldToScreen } from '../coordinates'
-import { createTerritoryFixture } from '../fixtures'
+import { createTerritoryFixture, placementForOffer } from '../fixtures'
 import { createTerritoryHost, type InteractionContext, type TerritoryModule } from '../interaction'
 import type { TerritoryOverlay } from '../overlays'
 import buildingsModule from './module'
@@ -212,12 +213,11 @@ describe('buildings territory module', () => {
     const price = priceForTerritory(offer.tiles, h.buildings.run.city.territory, h.buildings.run.rules.territory.procedural!.pricing)
     expect(price.ok).toBe(true)
     if (!price.ok) return
+    const place = placementForOffer(h.buildings.run, offer.id)
     const bought = h.buildings.execute({
       type: 'buyParcel',
       offerId: offer.id,
-      x: -4,
-      y: 1,
-      rot: 0,
+      ...place,
       expectedPrice: price.price,
     })
     expect(bought.ok).toBe(true)
@@ -230,9 +230,12 @@ describe('buildings territory module', () => {
 
   it('shows military output from evaluate on negative territory coordinates', () => {
     const h = fullHarness('expanded')
-    const quote = h.buildings.evaluate({ type: 'placeBuilding', kind: 'wall', x: -5, y: 3, rot: 0, facing: 0 })
+    const west = ownedTiles(h.run.city.territory).find((tile) => tile.x < 0)
+    expect(west).toBeDefined()
+    const anchor = { x: west!.x, y: west!.y }
+    const quote = h.buildings.evaluate({ type: 'placeBuilding', kind: 'wall', ...anchor, rot: 0, facing: 0 })
     expect(quote.footprint?.some((cell) => cell.x < 0)).toBe(true)
-    const placed = h.buildings.execute({ type: 'placeBuilding', kind: 'wall', x: -5, y: 3, rot: 0, facing: 0 })
+    const placed = h.buildings.execute({ type: 'placeBuilding', kind: 'wall', ...anchor, rot: 0, facing: 0 })
     expect(placed.ok).toBe(true)
     const barracks = h.run.city.buildings.find((b) => b.kind === 'barracks')!
     const preview = h.buildings.evaluate({

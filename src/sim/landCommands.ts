@@ -45,6 +45,7 @@ export type LandRejectionCode =
   | 'building-conflict'
   | 'parcel-overlap'
   | 'territory-disconnected'
+  | 'insufficient-attachment'
   | 'territory-limit'
   | 'invalid-parcel'
   | 'unknown-parcel'
@@ -117,6 +118,8 @@ function mapRejection(rejection: MarketRejection): LandCode {
       return rejection.code
     case 'overlap':
       return 'parcel-overlap'
+    case 'insufficient-attachment':
+      return 'insufficient-attachment'
     case 'disconnected':
     case 'enclosed-hole':
     case 'row-gap':

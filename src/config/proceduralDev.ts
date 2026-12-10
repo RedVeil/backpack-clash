@@ -24,7 +24,7 @@ export type ProceduralDevOptions = {
  */
 export function proceduralDevelopmentConfig(options: ProceduralDevOptions = {}): GameConfig {
   return withTerritory(options, {
-    limits: { maxWidth: 24, maxHeight: 24 },
+    limits: { maxWidth: 24, maxHeight: 24, minAttachmentTiles: 3 },
     starting: {
       tileCount: 320,
       shape: { minFillRatio: 0.75, maxFillRatio: 0.95, maxAspectRatio: 1.5, minThickness: 8 },
@@ -73,7 +73,7 @@ export const SMALL_START_KEEP = COMPACT_KEEP
  */
 export function smallStartDevelopmentConfig(options: ProceduralDevOptions = {}): GameConfig {
   const config = withTerritory(options, {
-    limits: { maxWidth: 24, maxHeight: 24 },
+    limits: { maxWidth: 24, maxHeight: 24, minAttachmentTiles: 3 },
     starting: {
       tileRange: { min: 48, max: 64 },
       shape: { minFillRatio: 0.7, maxFillRatio: 1, maxAspectRatio: 1.5, minThickness: 2 },

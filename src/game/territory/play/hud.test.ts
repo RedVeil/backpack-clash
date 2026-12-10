@@ -2,7 +2,6 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, afterEach } from 'vitest'
-import type { ModuleId } from '../interaction'
 import { derivePlayUiState } from './lifecycle'
 import { createPlayHud, type PlayHudSnapshot } from './hud'
 import { createProceduralPlayRun } from './run'
@@ -32,7 +31,7 @@ describe('procedural play HUD', () => {
     expensive.textContent = 'Unaffordable'
     panel.append(expensive)
 
-    const base = playHudSnapshot('buildings')
+    const base = playHudSnapshot()
     hud.update({ ...base, editingAllowed: true })
     expect(expensive.disabled).toBe(true)
 
@@ -49,19 +48,18 @@ describe('procedural play HUD', () => {
 })
 
 function mountHud() {
-  return createPlayHud(() => undefined, {
+  return createPlayHud({
     onReady() { /* noop */ },
     onNewRun() { /* noop */ },
     onExplorer() { /* noop */ },
   })
 }
 
-function playHudSnapshot(activeModule: ModuleId): PlayHudSnapshot {
+function playHudSnapshot(): PlayHudSnapshot {
   const run = createProceduralPlayRun({ seed: 'mulberry32-1:2', runKey: 'hud-test' })
   return {
     ...derivePlayUiState(run, { busy: false, pending: false }),
     run,
-    activeModule,
     recordingDetail: '',
   }
 }

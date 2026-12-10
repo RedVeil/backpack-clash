@@ -5,6 +5,7 @@ import type { Coord, Rect } from '../../territory'
 import type { TerritoryCamera } from './camera'
 import { containsPoint, screenToWorld, territoryWorldBounds, worldToTile, type CameraView } from './coordinates'
 import { PreviewLayers, type PreviewLayer, type TerritoryOverlay } from './overlays'
+import type { PlayUiBridge } from './play/playUi'
 
 export const MODULE_MODES = {
   buildings: ['inspect', 'building-placement'],
@@ -73,6 +74,7 @@ export type InteractionContext<Id extends ModuleId> = {
   select(selection: Selection | null): void
   status(message: string | null): void
   mountHud(slot: HudSlot): HTMLElement
+  readonly playUi: PlayUiBridge | null
 }
 
 export type InteractionHooks<Id extends ModuleId = ModuleId> = {
@@ -106,6 +108,7 @@ type InteractionHostOptions = {
   unmountHud(owner: ModuleId): void
   /** When false, build edit commands are rejected at the host boundary. */
   canEdit?: () => boolean
+  playUi?: PlayUiBridge | null
 }
 
 type MountedModule = {
@@ -256,6 +259,7 @@ export function createTerritoryHost(options: InteractionHostOptions, modules: re
         if (closed) throw new Error('The territory host is closed.')
         return options.mountHud(id, slot)
       },
+      playUi: options.playUi ?? null,
     }) as InteractionHooks
   }
 

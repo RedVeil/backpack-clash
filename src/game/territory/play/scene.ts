@@ -13,11 +13,14 @@ import { gameRecorder, openGameLibrary } from '../../snapshotLibrary'
 import { TerritoryCamera, type CameraOptions } from '../camera'
 import { territoryDevModules } from '../devModules'
 import { bindTerritoryInput } from '../input'
-import { createTerritoryHost, type ModuleId, type TerritoryModule } from '../interaction'
+import { createTerritoryHost, type TerritoryModule } from '../interaction'
 import type { TerritoryHost } from '../interaction'
 import { TerritoryRenderer } from '../renderer'
 import { createPlayHud, type PlayHudSnapshot } from './hud'
 import { canExecuteBuildEdits, derivePlayUiState, resolveFailedCommitOutcome } from './lifecycle'
+import type { PlayUiBridge } from './playUi'
+import { mountTerrainSidebarShell } from './terrainSidebar'
+import { mountUnifiedShop } from './unifiedShop'
 import { proceduralOpponentSelector } from './opponent'
 import { createProceduralPlayRun } from './run'
 
@@ -26,7 +29,6 @@ export class ProceduralPlayScene extends Phaser.Scene {
   private readonly controller: CommitController = createCommitController()
   private readonly modules: readonly TerritoryModule[]
   private failure = ''
-  private activeModule: ModuleId = 'buildings'
   private host: TerritoryHost | undefined
   private refreshHud: (() => void) | undefined
   private playHudHeader: HTMLElement | null = null
@@ -55,29 +57,46 @@ export class ProceduralPlayScene extends Phaser.Scene {
       this.failure = ''
       this.run = createProceduralPlayRun()
     }
-    this.activeModule = 'buildings'
   }
 
   private mapViewport(header: HTMLElement) {
     const { width, height } = this.scale.gameSize
     const y = Math.max(0, Math.min(height - 1, Math.ceil(header.getBoundingClientRect().height)))
     let bottom = 0
-    if (this.activeModule === 'buildings') {
-      const dock = document.querySelector<HTMLElement>('[data-shop-dock]:not([hidden])')
-      if (dock) bottom = Math.ceil(dock.getBoundingClientRect().height)
-    }
-    return { x: 0, y, w: Math.max(1, width), h: Math.max(1, height - y - bottom) }
+    const dock = document.querySelector<HTMLElement>('[data-shop-dock]:not([hidden])')
+    if (dock) bottom = Math.ceil(dock.getBoundingClientRect().height)
+    let right = 0
+    const sidebar = document.querySelector<HTMLElement>('[data-terrain-sidebar]:not([data-collapsed="true"])')
+    if (sidebar) right = Math.ceil(sidebar.getBoundingClientRect().width)
+    return { x: 0, y, w: Math.max(1, width - right), h: Math.max(1, height - y - bottom) }
   }
 
   create() {
-    const hud = createPlayHud((id) => this.focusModule(id), {
+    const lifetime = new AbortController()
+    const { signal } = lifetime
+    const resizeViewport = () => {
+      if (this.playHudHeader) this.host?.resize(this.mapViewport(this.playHudHeader))
+    }
+    const playBridge: PlayUiBridge = {
+      proceduralPlay: true,
+      sidebarHost: document.createElement('div'),
+      shopDockHost: document.createElement('div'),
+      unifiedShop: null,
+      market: null,
+      buildings: null,
+      terrain: null,
+      requestViewportResize: resizeViewport,
+    }
+    const hud = createPlayHud({
       onReady: () => void this.ready(),
       onNewRun: () => this.startNewRun(),
       onExplorer: () => undefined,
-    })
+    }, signal)
+    playBridge.sidebarHost = hud.sidebarHost
+    playBridge.shopDockHost = hud.root
     this.playHudHeader = hud.header
-    const lifetime = new AbortController()
-    const { signal } = lifetime
+    const terrainSidebar = mountTerrainSidebarShell(signal, resizeViewport)
+    hud.sidebarHost.append(terrainSidebar.root)
     const camera = this.cameras.main
     const viewport = () => this.mapViewport(hud.header)
     const renderer = new TerritoryRenderer(this)
@@ -87,11 +106,14 @@ export class ProceduralPlayScene extends Phaser.Scene {
     const uiSnapshot = (): PlayHudSnapshot => ({
       ...derivePlayUiState(this.run, this.controller),
       run: this.run,
-      activeModule: this.activeModule,
       recordingDetail: this.recordingDetail(),
     })
 
-    const syncHud = () => hud.update(uiSnapshot())
+    const syncHud = () => {
+      hud.update(uiSnapshot())
+      const ui = derivePlayUiState(this.run, this.controller)
+      playBridge.unifiedShop?.sync(this.run, ui.editingAllowed)
+    }
 
     const canEdit = () => canExecuteBuildEdits(this.run, this.controller.busy)
 
@@ -119,11 +141,16 @@ export class ProceduralPlayScene extends Phaser.Scene {
 
     try {
       syncHud()
+      const unifiedShop = mountUnifiedShop(playBridge, signal)
+      playBridge.unifiedShop = unifiedShop
+      playBridge.shopDockHost.append(unifiedShop.dock)
+
       this.host = createTerritoryHost({
         run: this.run,
         camera: new TerritoryCamera(viewport(), this.cameraOptions),
         tileSize: TILE,
         canEdit,
+        playUi: playBridge,
         renderRun: (run) => {
           this.run = run
           renderer.render(run)
@@ -148,7 +175,6 @@ export class ProceduralPlayScene extends Phaser.Scene {
         mountHud: hud.mount,
         unmountHud: hud.unmount,
       }, this.modules)
-      this.focusModule('buildings')
       resize()
       this.host.camera.fit()
       hud.fit.addEventListener('click', () => this.host?.camera.fit(), { signal })
@@ -161,29 +187,13 @@ export class ProceduralPlayScene extends Phaser.Scene {
       observer = new ResizeObserver(resize)
       observer.observe(hud.header)
       observer.observe(hud.root)
+      observer.observe(unifiedShop.dock)
+      observer.observe(terrainSidebar.root)
       void openGameLibrary().catch(() => undefined)
     } catch (error) {
       hud.status(error instanceof Error ? error.message : String(error))
       hud.fit.disabled = hud.pan.disabled = true
     }
-  }
-
-  private focusModule(id: ModuleId) {
-    const ui = derivePlayUiState(this.run, this.controller)
-    if (!this.host || !ui.moduleTabsEnabled) return
-    this.activeModule = id
-    if (ui.editingAllowed) {
-      this.cancelInteraction()
-      if (id === 'buildings') {
-        clickModuleButton('buildings', (btn) => btn.textContent === 'Inspect')
-      } else if (id === 'market') {
-        clickModuleButton('market', (btn) => btn.textContent?.startsWith('Buy land') ?? false)
-      } else {
-        clickModuleButton('terrain', (btn) => btn.dataset.mode === 'terrain-inspection')
-      }
-    }
-    this.refreshHud?.()
-    if (this.playHudHeader) this.host.resize(this.mapViewport(this.playHudHeader))
   }
 
   private cancelInteraction() {
@@ -314,11 +324,4 @@ export class ProceduralPlayScene extends Phaser.Scene {
 function hudSetStatus(message: string) {
   const el = document.querySelector('.territory-play .territory-status')
   if (el) el.textContent = message
-}
-
-function clickModuleButton(module: ModuleId, match: (btn: HTMLButtonElement) => boolean) {
-  const root = document.querySelector(`[data-territory-module="${module}"]`)
-  if (!root) return
-  const btn = [...root.querySelectorAll<HTMLButtonElement>('button')].find(match)
-  btn?.click()
 }

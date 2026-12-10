@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createTerritoryFixture } from '../fixtures'
+import { createTerritoryFixture, placementForOffer } from '../fixtures'
 import { evaluateCommand } from '../../../sim/commands'
 import { evaluateSession, placementKey, type OfferSession } from './sessionPreview'
 
@@ -13,7 +13,8 @@ describe('sessionPreview', () => {
   it('evaluates buy placement through the shared command path', () => {
     const run = createTerritoryFixture('small')
     const offer = run.market.state.offers[0]!
-    const session: OfferSession = { kind: 'offer', offerId: offer.id, x: -4, y: 1, rot: 0 }
+    const place = placementForOffer(run, offer.id)
+    const session: OfferSession = { kind: 'offer', offerId: offer.id, ...place }
     const context = {
       run,
       evaluate: (command: Parameters<typeof evaluateCommand>[1]) => evaluateCommand(run, command),

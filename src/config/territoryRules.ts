@@ -86,16 +86,21 @@ export function prepareTerritoryRules(config: GameConfig): TerritoryRules {
     maxGenerationAttempts: section.market.maxGenerationAttempts,
     ...(section.market.reroll ? { reroll: { cost: section.market.reroll.cost } } : {}),
   }
+  const limits = {
+    maxWidth: section.limits.maxWidth,
+    maxHeight: section.limits.maxHeight,
+    minAttachmentTiles: section.limits.minAttachmentTiles ?? 3,
+  }
   return deepFreeze({
     mode: 'procedural',
-    limits: { maxWidth: section.limits.maxWidth, maxHeight: section.limits.maxHeight },
+    limits,
     terrain: structuredClone(section.terrain),
     buildableTerrains: terrains,
     construction,
     procedural: {
       starting: {
         ...structuredClone(section.starting),
-        limits: { maxWidth: section.limits.maxWidth, maxHeight: section.limits.maxHeight },
+        limits,
         parcelId: STARTING_PARCEL_ID,
         buildable: { ...section.starting.buildable, terrains },
         headquartersGrass: headquartersGrassReserve(config),

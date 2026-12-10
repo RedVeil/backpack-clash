@@ -245,11 +245,17 @@ it('mirrors every frame in at least 100 seeded procedural pairs, including expan
     let a = left.city
     if (index % 8 === 0) {
       const generated = generateParcel(createRng(deriveSeed(root, 'parcel')), rules.territory.procedural!.parcel)
-      const placement = enumeratePlacements(a.territory, generated.tiles, rules.territory.limits)[0]!
-      const attached = attachParcel(a.territory, { ...generated, ...placement, status: 'new' }, rules.territory.limits)
-      if (!attached.ok) throw new Error(attached.code)
-      a = { ...a, territory: commitParcels(attached.territory) }
-      expanded++
+      const placement = enumeratePlacements(a.territory, generated.tiles, rules.territory.limits)[0]
+      if (placement) {
+        const attached = attachParcel(
+          a.territory,
+          { id: `expansion-${index}`, tiles: generated.tiles, status: 'new', ...placement },
+          rules.territory.limits,
+        )
+        if (!attached.ok) throw new Error(attached.code)
+        a = { ...a, territory: commitParcels(attached.territory) }
+        expanded++
+      }
     }
     const seed = deriveSeed(root, 'battle')
     const battle = prepared(a, right.city, rules, seed)

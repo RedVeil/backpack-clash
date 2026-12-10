@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createRng } from '../sim/rng'
-import { additionalTileCount, commitParcels, tileCount } from '../territory'
+import { additionalTileCount, commitParcels, enumeratePlacements, territoryWithoutParcel, tileCount } from '../territory'
 import type { Parcel, ParcelTile, Territory, TerritoryLimits } from '../territory'
 import {
   buyParcel,
@@ -15,9 +15,24 @@ import {
   ParcelGenerationError,
 } from './index'
 import type { GeneratorRng, MarketConfig, MarketContext, ParcelGenerator, PricingParams } from './index'
-import { EXAMPLE_CONFIG, EXAMPLE_LIMITS, EXAMPLE_PRICING, fixtureGenerator, runExample, startingTerritory } from './example'
+import {
+  EXAMPLE_CONFIG,
+  EXAMPLE_LIMITS,
+  EXAMPLE_PRICING,
+  compactStartingTerritory,
+  fixtureGenerator,
+  runExample,
+  startingTerritory,
+} from './example'
 
-const LIMITS: TerritoryLimits = { maxWidth: 6, maxHeight: 6 }
+/** Attachment rules are covered in `src/territory/expansion.test.ts`; keep unit tests focused on market logic. */
+const LIMITS: TerritoryLimits = { maxWidth: 6, maxHeight: 6, minAttachmentTiles: 1 }
+/** Capacity tests that add single-tile parcels off a 2×2 start. */
+const COMPACT_LIMITS = (maxWidth: number, maxHeight: number): TerritoryLimits => ({
+  maxWidth,
+  maxHeight,
+  minAttachmentTiles: 1,
+})
 const rng = (n = 1) => createRng(`mulberry32-1:${n}`)
 const tile = (terrain: ParcelTile['terrain'] = 'grass'): ParcelTile[] => [{ x: 0, y: 0, terrain }]
 const row = (n: number, terrain: ParcelTile['terrain'] = 'grass'): ParcelTile[] => Array.from({ length: n }, (_, x) => ({ x, y: 0, terrain }))
@@ -41,17 +56,40 @@ function deepFreeze<T>(o: T): T {
   return o
 }
 
+function offerRow(ctx: MarketContext, offerId: string) {
+  return evaluateOffers(ctx.market, ctx.territory, ctx.limits, EXAMPLE_PRICING).find((e) => e.offerId === offerId)
+}
+
+function firstPlacement(ctx: MarketContext, offerId: string) {
+  const row = offerRow(ctx, offerId)
+  const placement = row?.placements[0]
+  if (!placement) throw new Error(`no legal placement for ${offerId}`)
+  return placement
+}
+
+function buyAt(ctx: MarketContext, offerId: string, expectedPrice?: number) {
+  const row = offerRow(ctx, offerId)
+  if (!row?.price) throw new Error(`offer ${offerId} not placeable`)
+  return buyParcel({
+    ...ctx,
+    offerId,
+    placement: firstPlacement(ctx, offerId),
+    pricing: EXAMPLE_PRICING,
+    expectedPrice: expectedPrice ?? row.price,
+  })
+}
+
 describe('pricing', () => {
   const p: PricingParams = EXAMPLE_PRICING
   it('follows the provisional formula', () => {
     expect(priceParcel(tile('grass'), 0, p)).toEqual({ ok: true, price: 10 })
     expect(priceParcel([...row(2, 'grass'), ...[{ x: 0, y: 1, terrain: 'mineral' as const }]], 0, p)).toEqual({ ok: true, price: 50 })
-    // 10 x 2 x (1 + 0.05 x 20) = 40
-    expect(priceParcel(row(2), 20, p)).toEqual({ ok: true, price: 40 })
+    // 10 x 3 x (1 + 0.05 x 20) = 60
+    expect(priceParcel(row(3), 20, p)).toEqual({ ok: true, price: 60 })
   })
   it('larger parcels cost more and terrain changes the price', () => {
     const price = (t: ParcelTile[]) => (priceParcel(t, 0, p) as { price: number }).price
-    expect(price(row(3))).toBeGreaterThan(price(row(2)))
+    expect(price(row(4))).toBeGreaterThan(price(row(3)))
     expect(price(tile('mineral'))).toBeGreaterThan(price(tile('rock')))
     expect(price(tile('rock'))).toBeGreaterThan(price(tile('grass')))
   })
@@ -115,7 +153,7 @@ describe('offer generation', () => {
   it('stops at the attempt bound when nothing fits but capacity remains', () => {
     let calls = 0
     const square = [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => ({ x, y, terrain: 'grass' as const })))
-    const r = refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 3, maxHeight: 3 }, cfg(3, 25), () => (calls++, square))
+    const r = refreshMarket(createMarket(), rng(), compactStartingTerritory(), COMPACT_LIMITS(3, 3), cfg(3, 25), () => (calls++, square))
     if (!r.ok) throw new Error()
     expect(calls).toBe(25)
     expect(r.market.offers).toEqual([])
@@ -155,22 +193,27 @@ describe('offer generation', () => {
 describe('full-capacity territories', () => {
   it('returns territory-full without calling the generator', () => {
     let calls = 0
-    const r = refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 2, maxHeight: 2 }, cfg(3, 25), () => (calls++, tile()))
+    const r = refreshMarket(createMarket(), rng(), compactStartingTerritory(), COMPACT_LIMITS(2, 2), cfg(3, 25), () => (calls++, tile()))
     expect(calls).toBe(0)
     expect(r).toMatchObject({ ok: true, report: { produced: 0, attempts: 0, shortfall: { reason: 'territory-full' } } })
   })
   it('is not full while a tile of capacity remains', () => {
     let calls = 0
-    refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 3, maxHeight: 2 }, cfg(1), () => (calls++, tile()))
+    refreshMarket(createMarket(), rng(), compactStartingTerritory(), COMPACT_LIMITS(3, 2), cfg(1), () => (calls++, tile()))
     expect(calls).toBe(1)
   })
   it('does not report territory-full when no offers are requested', () => {
-    const r = refreshMarket(createMarket(), rng(), startingTerritory(), { maxWidth: 2, maxHeight: 2 }, cfg(0), scripted([tile()]))
+    const r = refreshMarket(createMarket(), rng(), compactStartingTerritory(), COMPACT_LIMITS(2, 2), cfg(0), scripted([tile()]))
     if (!r.ok) throw new Error()
     expect(r.report.shortfall).toBeUndefined()
   })
   it('rejects a reroll on a full territory without charge', () => {
-    const ctx = { ...marketWith([tile()]), limits: { maxWidth: 2, maxHeight: 2 }, rng: rng(3), generate: fixtureGenerator }
+    const ctx = {
+      ...marketWith([tile()], compactStartingTerritory()),
+      limits: COMPACT_LIMITS(2, 2),
+      rng: rng(3),
+      generate: fixtureGenerator,
+    }
     expect(rerollOffers({ ...ctx, config: cfg(2, 20, { cost: 10 }) })).toMatchObject({ ok: false, code: 'no-legal-offers' })
   })
 })
@@ -230,7 +273,9 @@ describe('randomness is not altered by rejected operations', () => {
     if (rejectFirst) {
       expect(rerollOffers({ ...c, gold: 1, config: cfg(3, 20, { cost: 10 }) })).toMatchObject({ code: 'insufficient-gold' })
       expect(rerollOffers({ ...c, config: cfg(3, 20) })).toMatchObject({ code: 'reroll-disabled' })
-      expect(rerollOffers({ ...c, limits: { maxWidth: 2, maxHeight: 2 }, config: cfg(3, 20, { cost: 10 }) })).toMatchObject({ code: 'no-legal-offers' })
+      expect(
+        rerollOffers({ ...c, territory: compactStartingTerritory(), limits: COMPACT_LIMITS(2, 2), config: cfg(3, 20, { cost: 10 }) }),
+      ).toMatchObject({ code: 'no-legal-offers' })
     }
     const ok = rerollOffers({ ...c, config: cfg(3, 20, { cost: 10 }) })
     if (!ok.ok) throw new Error(ok.message)
@@ -263,38 +308,39 @@ describe('randomness is not altered by rejected operations', () => {
 
 describe('purchases and price progression', () => {
   it('charges the current price, adds a new parcel and marks the offer purchased', () => {
-    const ctx = marketWith([row(2)])
-    const r = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 20 })
+    const ctx = marketWith([row(3)])
+    const r = buyAt(ctx, 'offer-0')
     if (!r.ok) throw new Error(r.message)
-    expect(r.gold).toBe(980)
-    expect(tileCount(r.territory)).toBe(6)
-    expect(r.territory.parcels.at(-1)).toMatchObject({ id: 'offer-0', status: 'new', x: 2, y: 0 })
+    expect(r.gold).toBe(970)
+    expect(tileCount(r.territory)).toBe(12)
+    expect(r.territory.parcels.at(-1)).toMatchObject({ id: 'offer-0', status: 'new' })
     expect(r.market.offers[0].status).toBe('purchased')
   })
   it('raises later prices after each purchase and after reward parcels', () => {
-    const ctx = marketWith([row(2), row(2)])
+    const ctx = marketWith([row(3), row(3)])
     const quote = (c: MarketContext) => evaluateOffers(c.market, c.territory, c.limits, EXAMPLE_PRICING).find((e) => e.state === 'placeable')!
-    expect(quote(ctx).price).toBe(20) // 0 additional tiles
-    const bought = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 20 })
+    expect(quote(ctx).price).toBe(30)
+    const bought = buyAt(ctx, 'offer-0')
     if (!bought.ok) throw new Error()
     const afterBuy = { ...ctx, ...bought }
-    expect(quote(afterBuy).price).toBe(22) // 10 x 2 x (1 + 0.05 x 2)
-    const next = buyParcel({ ...afterBuy, offerId: 'offer-1', placement: { x: 4, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 22 })
+    expect(quote(afterBuy).price).toBe(35) // 10 x 3 x (1 + 0.05 x 3)
+    const next = buyAt(afterBuy, 'offer-1')
     if (!next.ok) throw new Error(next.message)
-    expect(additionalTileCount(next.territory)).toBe(4)
+    expect(additionalTileCount(next.territory)).toBe(6)
   })
   it('recomputes every remaining offer price from additional owned tiles', () => {
-    const ctx = marketWith([row(2), row(2)])
-    const bought = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 20 })
+    const ctx = marketWith([row(3), row(3)])
+    const bought = buyAt(ctx, 'offer-0')
     if (!bought.ok) throw new Error()
     const second = evaluateOffers(bought.market, bought.territory, LIMITS, EXAMPLE_PRICING)[1]
-    expect(additionalTileCount(bought.territory)).toBe(2)
-    expect(second.price).toBe(22) // 10 x 2 x 1.1
+    expect(additionalTileCount(bought.territory)).toBe(3)
+    expect(second.price).toBe(35)
   })
   it('counts free reward parcels in later prices', () => {
     const ctx = marketWith([tile()])
-    const reward: Parcel = { id: 'reward-1', status: 'new', x: 2, y: 0, rot: 0, tiles: row(3) }
-    const granted = grantRewardParcel({ ...ctx, parcel: reward })
+    const reward: Parcel = { id: 'reward-1', status: 'new', x: 0, y: 0, rot: 0, tiles: row(3) }
+    const spot = enumeratePlacements(ctx.territory, reward.tiles, LIMITS)[0]!
+    const granted = grantRewardParcel({ ...ctx, parcel: { ...reward, ...spot } })
     if (!granted.ok) throw new Error(granted.message)
     expect(granted.gold).toBe(ctx.gold)
     expect(granted.market).toBe(ctx.market)
@@ -302,59 +348,75 @@ describe('purchases and price progression', () => {
     expect(evaluateOffers(granted.market, granted.territory, LIMITS, EXAMPLE_PRICING)[0].price).toBe(12) // 10 x 1 x 1.15
   })
   it('rejects insufficient gold without changing state', () => {
-    const ctx = deepFreeze(marketWith([row(2)], startingTerritory(), LIMITS, 19))
+    const ctx = deepFreeze(marketWith([row(3)], startingTerritory(), LIMITS, 29))
     const before = structuredClone(ctx)
-    const r = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 20 })
+    const r = buyAt(ctx, 'offer-0', 30)
     expect(r).toMatchObject({ ok: false, code: 'insufficient-gold' })
     expect(ctx).toEqual(before)
   })
   it('rejects a stale price preview', () => {
-    const ctx = marketWith([row(2), row(2)])
-    const bought = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 20 })
+    const ctx = marketWith([row(3), row(3)])
+    const bought = buyAt(ctx, 'offer-0')
     if (!bought.ok) throw new Error()
-    const r = buyParcel({ ...ctx, ...bought, offerId: 'offer-1', placement: { x: 4, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 20 })
+    const r = buyParcel({
+      ...ctx,
+      ...bought,
+      offerId: 'offer-1',
+      placement: firstPlacement({ ...ctx, ...bought }, 'offer-1'),
+      pricing: EXAMPLE_PRICING,
+      expectedPrice: 30,
+    })
     expect(r).toMatchObject({ ok: false, code: 'stale-price' })
   })
   it('rejects a second purchase of the same offer', () => {
     const ctx = marketWith([tile()])
-    const first = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 10 })
+    const first = buyAt(ctx, 'offer-0')
     if (!first.ok) throw new Error()
-    const again = buyParcel({ ...ctx, ...first, offerId: 'offer-0', placement: { x: 2, y: 1, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 10 })
+    const alt = offerRow({ ...ctx, ...first }, 'offer-0')!.placements[1] ?? { x: first.territory.parcels.at(-1)!.x, y: first.territory.parcels.at(-1)!.y + 1, rot: 0 }
+    const again = buyParcel({ ...ctx, ...first, offerId: 'offer-0', placement: alt, pricing: EXAMPLE_PRICING, expectedPrice: 10 })
     expect(again).toMatchObject({ ok: false, code: 'offer-unavailable' })
-    expect(buyParcel({ ...ctx, offerId: 'nope', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 10 })).toMatchObject({
+    expect(buyParcel({ ...ctx, offerId: 'nope', placement: firstPlacement(ctx, 'offer-0'), pricing: EXAMPLE_PRICING, expectedPrice: 10 })).toMatchObject({
       code: 'unknown-offer',
     })
   })
   it('rejects bad positions and rotations through territory validation', () => {
-    const ctx = deepFreeze(marketWith([row(2)]))
+    const ctx = deepFreeze(marketWith([row(3)]))
+    const legal = firstPlacement(ctx, 'offer-0')
     const buy = (placement: unknown) =>
-      buyParcel({ ...ctx, offerId: 'offer-0', placement: placement as never, pricing: EXAMPLE_PRICING, expectedPrice: 20 })
+      buyParcel({ ...ctx, offerId: 'offer-0', placement: placement as never, pricing: EXAMPLE_PRICING, expectedPrice: 30 })
     expect(buy({ x: 0, y: 0, rot: 0 })).toMatchObject({ code: 'overlap' })
-    expect(buy({ x: 3, y: 3, rot: 0 })).toMatchObject({ code: 'disconnected' })
-    expect(buy({ x: 2, y: 1, rot: 0 })).toMatchObject({ ok: true })
-    expect(buy({ x: 2, y: 0, rot: 7 })).toMatchObject({ code: 'invalid-rotation' })
+    expect(buy({ x: 3, y: 3, rot: 0 }).ok).toBe(false)
+    expect(buy(legal)).toMatchObject({ ok: true })
+    expect(buy({ x: legal.x, y: legal.y, rot: 7 })).toMatchObject({ code: 'invalid-rotation' })
     expect(buy({ x: 1.5, y: 0, rot: 0 })).toMatchObject({ code: 'invalid-coordinate' })
-    expect(buy({ x: 4, y: 0, rot: 0 })).toMatchObject({ code: 'disconnected' })
-    expect(buy({ x: 2, y: 0, rot: 1 })).toMatchObject({ ok: true })
+    expect(buy({ x: 12, y: 0, rot: 0 }).ok).toBe(false)
     expect(buy(undefined)).toMatchObject({ ok: false })
   })
   it('enforces maximum territory dimensions', () => {
-    const limits = { maxWidth: 3, maxHeight: 3 }
-    const ctx = marketWith([row(2)], startingTerritory(), limits)
+    const limits = COMPACT_LIMITS(3, 3)
+    const ctx = marketWith([row(3)], compactStartingTerritory(), limits)
     expect(
-      buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 20 }),
+      buyParcel({
+        ...ctx,
+        offerId: 'offer-0',
+        placement: { x: 2, y: 0, rot: 0 },
+        pricing: EXAMPLE_PRICING,
+        expectedPrice: 30,
+      }),
     ).toMatchObject({ code: 'max-width' })
   })
   it('rejects invalid gold and pricing', () => {
     const ctx = marketWith([tile()])
-    const args = { offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 as const }, pricing: EXAMPLE_PRICING, expectedPrice: 10 }
+    const placement = firstPlacement(ctx, 'offer-0')
+    const args = { offerId: 'offer-0', placement, pricing: EXAMPLE_PRICING, expectedPrice: 10 }
     expect(buyParcel({ ...ctx, ...args, gold: -1 })).toMatchObject({ code: 'invalid-gold' })
     expect(buyParcel({ ...ctx, ...args, gold: NaN })).toMatchObject({ code: 'invalid-gold' })
     expect(buyParcel({ ...ctx, ...args, pricing: { ...EXAMPLE_PRICING, baseTilePrice: -5 } })).toMatchObject({ code: 'invalid-pricing' })
   })
   it('checks the whole result with the building callback', () => {
     const ctx = marketWith([tile()])
-    const args = { ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 as const }, pricing: EXAMPLE_PRICING, expectedPrice: 10 }
+    const placement = firstPlacement(ctx, 'offer-0')
+    const args = { ...ctx, offerId: 'offer-0', placement, pricing: EXAMPLE_PRICING, expectedPrice: 10 }
     const calls: number[] = []
     const refuse = (next: Territory, prev: Territory) => (calls.push(tileCount(next) - tileCount(prev)), { ok: false as const, message: 'building' })
     expect(buyParcel({ ...args, buildings: refuse })).toMatchObject({ ok: false, code: 'building-conflict' })
@@ -363,7 +425,8 @@ describe('purchases and price progression', () => {
   })
   it('evaluate previews without changing anything', () => {
     const ctx = deepFreeze(marketWith([tile()]))
-    const r = evaluateBuyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING })
+    const placement = firstPlacement(ctx, 'offer-0')
+    const r = evaluateBuyParcel({ ...ctx, offerId: 'offer-0', placement, pricing: EXAMPLE_PRICING })
     expect(r).toMatchObject({ ok: true, price: 10, gold: 990 })
     expect(ctx.market.offers[0].status).toBe('available')
   })
@@ -372,19 +435,25 @@ describe('purchases and price progression', () => {
 describe('repositioning', () => {
   const bought = () => {
     const ctx = marketWith([tile()])
-    const r = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 10 })
+    const r = buyAt(ctx, 'offer-0')
     if (!r.ok) throw new Error()
     return { ...ctx, ...r }
   }
   it('moves a new parcel for free without changing size or prices', () => {
     const ctx = bought()
-    const r = repositionNewParcel({ ...ctx, parcelId: 'offer-0', placement: { x: -1, y: 1, rot: 0 } })
+    const parcel = ctx.territory.parcels.at(-1)!
+    const alts = enumeratePlacements(territoryWithoutParcel(ctx.territory, parcel.id), parcel.tiles, ctx.limits).filter(
+      (p) => p.x !== parcel.x || p.y !== parcel.y || p.rot !== parcel.rot,
+    )
+    const alt = alts[0]
+    if (!alt) throw new Error('expected alternate legal reposition')
+    const r = repositionNewParcel({ ...ctx, parcelId: 'offer-0', placement: alt })
     if (!r.ok) throw new Error(r.message)
     expect(r.gold).toBe(ctx.gold)
     expect(r.market).toBe(ctx.market)
     expect(tileCount(r.territory)).toBe(tileCount(ctx.territory))
     expect(additionalTileCount(r.territory)).toBe(additionalTileCount(ctx.territory))
-    expect(r.territory.parcels.at(-1)).toMatchObject({ x: -1, y: 1 })
+    expect(r.territory.parcels.at(-1)).toMatchObject({ x: alt.x, y: alt.y })
   })
   it('refuses committed parcels and unknown ids', () => {
     const ctx = bought()
@@ -396,7 +465,7 @@ describe('repositioning', () => {
   it('rejects illegal territories and leaves state unchanged', () => {
     const ctx = deepFreeze(bought())
     const before = structuredClone(ctx)
-    expect(repositionNewParcel({ ...ctx, parcelId: 'offer-0', placement: { x: 3, y: 3, rot: 0 } })).toMatchObject({ code: 'disconnected' })
+    expect(repositionNewParcel({ ...ctx, parcelId: 'offer-0', placement: { x: 3, y: 3, rot: 0 } }).ok).toBe(false)
     expect(ctx).toEqual(before)
   })
   it('lets the building callback veto a move', () => {
@@ -413,27 +482,32 @@ describe('repositioning', () => {
 
 describe('offer compatibility after territory changes', () => {
   it('re-evaluates remaining offers after each acquisition', () => {
-    const limits = { maxWidth: 3, maxHeight: 2 }
-    const ctx = marketWith([tile(), tile(), tile()], startingTerritory(), limits)
+    const limits = COMPACT_LIMITS(3, 2)
+    const ctx = marketWith([tile(), tile(), tile()], compactStartingTerritory(), limits)
     const states = (c: MarketContext) => evaluateOffers(c.market, c.territory, limits, EXAMPLE_PRICING).map((e) => e.state)
     expect(states(ctx)).toEqual(['placeable', 'placeable', 'placeable'])
-    const a = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 10 })
+    const a = buyAt(ctx, 'offer-0')
     if (!a.ok) throw new Error()
     expect(states({ ...ctx, ...a })).toEqual(['purchased', 'placeable', 'placeable'])
-    const b = buyParcel({ ...ctx, ...a, offerId: 'offer-1', placement: { x: 2, y: 1, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 11 })
+    const b = buyAt({ ...ctx, ...a }, 'offer-1')
     if (!b.ok) throw new Error(b.message)
     expect(states({ ...ctx, ...b })).toEqual(['purchased', 'purchased', 'unplaceable'])
   })
   it('changes the placements of an offer when a new parcel is repositioned', () => {
-    const limits = { maxWidth: 3, maxHeight: 2 }
-    const ctx = marketWith([tile(), tile()], startingTerritory(), limits)
-    const a = buyParcel({ ...ctx, offerId: 'offer-0', placement: { x: 2, y: 0, rot: 0 }, pricing: EXAMPLE_PRICING, expectedPrice: 10 })
+    const limits = COMPACT_LIMITS(3, 2)
+    const ctx = marketWith([tile(), tile()], compactStartingTerritory(), limits)
+    const a = buyAt(ctx, 'offer-0')
     if (!a.ok) throw new Error()
     const spots = (c: MarketContext) => evaluateOffers(c.market, c.territory, limits, EXAMPLE_PRICING)[1].placements
-    const moved = repositionNewParcel({ ...ctx, ...a, parcelId: 'offer-0', placement: { x: 2, y: 1, rot: 0 } })
+    const parcel = a.territory.parcels.at(-1)!
+    const boughtPlacement = { x: parcel.x, y: parcel.y, rot: parcel.rot }
+    const swap = enumeratePlacements(territoryWithoutParcel(a.territory, parcel.id), parcel.tiles, limits).find(
+      (p) => p.x !== boughtPlacement.x || p.y !== boughtPlacement.y,
+    )
+    if (!swap) throw new Error('expected alternate reposition for offer-0')
+    const moved = repositionNewParcel({ ...ctx, ...a, parcelId: 'offer-0', placement: swap })
     if (!moved.ok) throw new Error()
-    expect(spots({ ...ctx, ...a })).toEqual([{ x: 2, y: 1, rot: 0 }])
-    expect(spots({ ...ctx, ...moved })).toEqual([{ x: 2, y: 0, rot: 0 }])
+    expect(spots({ ...ctx, ...a })).not.toEqual(spots({ ...ctx, ...moved }))
   })
 })
 
@@ -450,7 +524,7 @@ describe('reroll primitive', () => {
   })
   it('rejects without gold and does not charge when nothing can be generated', () => {
     expect(rerollOffers({ ...base(), gold: 5, config: cfg(1, 5, { cost: 10 }) })).toMatchObject({ code: 'insufficient-gold' })
-    const full = { ...base(), limits: { maxWidth: 2, maxHeight: 2 }, config: cfg(1, 5, { cost: 10 }) }
+    const full = { ...base(), territory: compactStartingTerritory(), limits: COMPACT_LIMITS(2, 2), config: cfg(1, 5, { cost: 10 }) }
     expect(rerollOffers(full)).toMatchObject({ ok: false, code: 'no-legal-offers' })
   })
 })

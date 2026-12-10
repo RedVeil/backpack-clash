@@ -57,6 +57,7 @@ const module: InteractionModule<'buildings'> = {
     let pointerOnMap = false
     let lastPreviewKey = ''
     let lastInspectorHint: string | null = null
+    const proceduralPlay = context.playUi?.proceduralPlay ?? false
 
     const rotateBtn = document.createElement('button')
     rotateBtn.type = 'button'
@@ -78,31 +79,47 @@ const module: InteractionModule<'buildings'> = {
       resetTool()
       context.activate('inspect')
     }, { signal: context.signal })
-    toolsRoot.append(placeBtn, inspectBtn, rotateBtn, facingBtn)
+    if (!proceduralPlay) toolsRoot.append(placeBtn, inspectBtn, rotateBtn, facingBtn)
+    else toolsRoot.append(rotateBtn, facingBtn)
 
-    const playRoot = typeof document !== 'undefined' ? document.querySelector('.territory-play') : null
-    const shop = mountBuildingShop({
-      onSelect(kind) {
-        if (armed === kind && tool?.mode === 'place') {
-          disarm()
-          return
-        }
-        if (context.mode === 'building-placement' && ownsBuildMode(context.mode)) {
-          armed = kind
-          tool = placeTool(kind)
-          previewAnchor = null
-          lastPreviewKey = ''
-          syncHud()
-          syncPreview(true)
-          return
-        }
-        pending = { type: 'place', kind }
-        context.activate('building-placement')
-      },
-    }, context.signal)
-    const shopParent = playRoot ?? (typeof document !== 'undefined' ? document.body : panelRoot)
-    shopParent.append(shop.dock)
-    context.signal.addEventListener('abort', () => shop.dock.remove(), { once: true })
+    function armKind(kind: ShopKind) {
+      if (armed === kind && tool?.mode === 'place') {
+        disarm()
+        return
+      }
+      if (context.mode === 'building-placement' && ownsBuildMode(context.mode)) {
+        armed = kind
+        tool = placeTool(kind)
+        previewAnchor = null
+        lastPreviewKey = ''
+        syncHud()
+        syncPreview(true)
+        return
+      }
+      pending = { type: 'place', kind }
+      context.activate('building-placement')
+    }
+
+    const shop = proceduralPlay
+      ? null
+      : mountBuildingShop({ onSelect: armKind }, context.signal)
+
+    if (!proceduralPlay && shop) {
+      const playRoot = typeof document !== 'undefined' ? document.querySelector('.territory-play') : null
+      const shopParent = playRoot ?? (typeof document !== 'undefined' ? document.body : panelRoot)
+      shopParent.append(shop.dock)
+      context.signal.addEventListener('abort', () => shop.dock.remove(), { once: true })
+    }
+
+    if (proceduralPlay && context.playUi) {
+      context.playUi.buildings = {
+        arm: armKind,
+        armedKind: () => armed,
+      }
+      context.signal.addEventListener('abort', () => {
+        if (context.playUi) context.playUi.buildings = null
+      }, { once: true })
+    }
 
     const inspectorHost = document.createElement('div')
     panelRoot.append(inspectorHost)
@@ -171,7 +188,11 @@ const module: InteractionModule<'buildings'> = {
     }
 
     function syncHud() {
-      shop.sync(context.run, armed, !panelSlot.hidden)
+      if (shop) shop.sync(context.run, armed, !panelSlot.hidden)
+      else if (context.playUi?.unifiedShop) {
+        const editing = context.playUi.proceduralPlay && !panelSlot.hidden
+        context.playUi.unifiedShop.sync(context.run, editing)
+      }
       const selected = buildingForTool(context, tool)
       const hint = lastInspectorHint ?? localHint
       inspector.sync(context.run, selected, inspectorTool(), hint)
@@ -311,6 +332,9 @@ const module: InteractionModule<'buildings'> = {
         const restoring = !pointerOnMap
         pointerOnMap = true
         previewAnchor = { ...pointer.tile }
+        if (proceduralPlay && context.mode === 'inspect') {
+          context.playUi?.terrain?.inspectTile(pointer?.tile ?? null)
+        }
         if (!ownsBuildMode(context.mode)) return
         syncPreview(restoring)
       },
@@ -370,14 +394,15 @@ const module: InteractionModule<'buildings'> = {
         }
         if (context.mode === 'inspect') {
           const hit = footprintAt(context.run.city.buildings, pointer.tile)
-          if (!hit || isHeadquartersKind(hit.kind)) {
+          if (hit) {
+            context.select({ type: 'building', id: hit.id })
+            localHint = null
+            context.playUi?.terrain?.inspectTile(pointer.tile)
+          } else {
             context.select(null)
             localHint = null
-            syncPreview(true)
-            return
+            context.playUi?.terrain?.inspectTile(pointer.tile)
           }
-          context.select({ type: 'building', id: hit.id })
-          localHint = null
           syncPreview(true)
         }
       },

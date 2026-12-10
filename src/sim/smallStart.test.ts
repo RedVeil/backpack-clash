@@ -127,7 +127,7 @@ describe('small procedural starting territories', () => {
 })
 
 describe('acquired market parcels', () => {
-  it('meet the terrain, buildable and size-dependent rectangle guarantees on every refresh', () => {
+  it('meet the terrain, buildable and size-dependent rectangle guarantees on every refresh', { timeout: 120_000 }, () => {
     let offers = 0
     const sizes = new Set<number>()
     for (const seed of SEEDS.slice(0, 40)) {

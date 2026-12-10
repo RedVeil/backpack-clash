@@ -1,6 +1,7 @@
 import { buildOccupancyIndex, type Parcel } from '../../../territory'
 import { parcelAt } from '../coordinates'
 import type { InteractionContext, InteractionHooks, InteractionModule } from '../interaction'
+import { renderLandOfferStrip } from './landShopStrip'
 import { mountOfferPanel } from './offerPanel'
 import {
   evaluateSession,
@@ -23,8 +24,13 @@ function parcelById(run: InteractionContext<'market'>['run'], parcelId: string):
 const marketModule: InteractionModule<'market'> = {
   id: 'market',
   mount(context) {
+    const proceduralPlay = context.playUi?.proceduralPlay ?? false
     const toolsRoot = context.mountHud('tools')
     const panelRoot = context.mountHud('panel')
+    if (proceduralPlay) {
+      toolsRoot.hidden = true
+      panelRoot.hidden = true
+    }
     const shell = document.createElement('div')
     shell.className = 'market-module'
     panelRoot.append(shell)
@@ -49,6 +55,8 @@ const marketModule: InteractionModule<'market'> = {
     let previewCache: { key: string; evaluated: NonNullable<ReturnType<typeof evaluateSession>> } | null = null
     let pointerVisible = false
     let pointerLeftMap = false
+    let idleHint: string | null = null
+    let placementHintText: string | null = null
 
     const active = () => context.mode === 'parcel-placement'
 
@@ -89,7 +97,9 @@ const marketModule: InteractionModule<'market'> = {
         previewCache = { key, evaluated }
       }
       context.preview.replace(overlaysForSession(context, session, evaluated))
-      panel.setPlacementHint(hintForSession(context, session, evaluated))
+      const hint = hintForSession(context, session, evaluated)
+      panel.setPlacementHint(hint)
+      placementHintText = hint
     }
 
     const applyIdleUi = () => {
@@ -97,6 +107,8 @@ const marketModule: InteractionModule<'market'> = {
       invalidatePreviewCache()
       if (active()) {
         panel.setIdleHint(tool)
+        idleHint = tool === 'move' ? 'Click a new parcel to reposition it.' : 'Select a land offer to place.'
+        placementHintText = idleHint
         context.status(null)
       }
       refreshMarketData()
@@ -337,6 +349,30 @@ const marketModule: InteractionModule<'market'> = {
         shell.remove()
         styleTools.remove()
       },
+    }
+
+    if (proceduralPlay && context.playUi) {
+      context.playUi.market = {
+        selectOffer,
+        setMoveTool: () => {
+          context.activate('parcel-placement')
+          setTool('move')
+        },
+        rotateSession,
+        reroll: () => {
+          const result = context.execute({ type: 'rerollLandMarket' })
+          if (!result.ok) return
+          clearSession()
+        },
+        selectedOfferId,
+        renderLandCategory(root, run) {
+          renderLandOfferStrip(root, run, selectedOfferId(), selectOffer, context.signal)
+        },
+        placementHint: () => placementHintText ?? idleHint,
+      }
+      context.signal.addEventListener('abort', () => {
+        if (context.playUi) context.playUi.market = null
+      }, { once: true })
     }
 
     syncToolbar()

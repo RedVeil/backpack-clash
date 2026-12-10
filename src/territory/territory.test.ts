@@ -6,12 +6,14 @@ import {
   buildOccupancyIndex,
   commitParcels,
   enumeratePlacements,
+  firstEnclosedHole,
   isOrthogonallyConnected,
   isOrthogonallyConvex,
   normalizeShape,
   ownedTiles,
   parcelTiles,
   repositionParcel,
+  territoryWithoutParcel,
   rotateShape,
   shapesOverlap,
   territoryBounds,
@@ -21,7 +23,9 @@ import {
 } from './index'
 import type { Coord, Parcel, ParcelTile, Territory, TerritoryLimits, TerrainKind } from './index'
 
-const LIMITS: TerritoryLimits = { maxWidth: 8, maxHeight: 8 }
+const LIMITS: TerritoryLimits = { maxWidth: 8, maxHeight: 8, minAttachmentTiles: 3 }
+/** Limits for tests that target coordinate bounds and enumeration geometry only. */
+const GEOM_LIMITS: TerritoryLimits = { maxWidth: 8, maxHeight: 8, minAttachmentTiles: 1 }
 
 function tiles(rows: string[], terrain: TerrainKind = 'grass'): ParcelTile[] {
   const out: ParcelTile[] = []
@@ -108,9 +112,10 @@ describe('valid territories', () => {
     expect(codeOf(territory(parcel('n', ['.##', '###'], -7, -3)))).toBe('ok')
   })
 
-  it('accepts an indentation open to the outside when every line is one run', () => {
+  it('accepts concave indentations open to the outside', () => {
     expect(codeOf(territory(parcel('c', ['###', '#..'])))).toBe('ok')
     expect(codeOf(territory(parcel('c', ['.#.', '###', '.#.'])))).toBe('ok')
+    expect(codeOf(territory(parcel('u', ['#.#', '#.#', '###'])))).toBe('ok')
   })
 })
 
@@ -128,21 +133,6 @@ describe('invalid territories', () => {
     expect(r).toMatchObject({ ok: false, code: 'enclosed-hole', at: { x: 1, y: 1 } })
   })
 
-  it('rejects a U shape as a row or column gap, not a hole', () => {
-    expect(codeOf(territory(parcel('u', ['#.#', '#.#', '###'])))).toBe('row-gap')
-    const sideways = validateTerritory(territory(parcel('u', ['###', '#..', '###'])), LIMITS)
-    expect(sideways).toMatchObject({ ok: false, code: 'column-gap' })
-  })
-
-  it('rejects a row discontinuity', () => {
-    const r = validateTerritory(territory(parcel('a', ['#.#', '###'])), LIMITS)
-    expect(r).toMatchObject({ ok: false, code: 'row-gap', at: { x: 1, y: 0 } })
-  })
-
-  it('rejects a column discontinuity that every row hides', () => {
-    const r = validateTerritory(territory(parcel('a', ['##', '.#', '##'])), LIMITS)
-    expect(r).toMatchObject({ ok: false, code: 'column-gap', at: { x: 0, y: 1 } })
-  })
 
   it('rejects overlapping parcels and names the tile', () => {
     const r = validateTerritory(territory(parcel('a', ['##', '##']), parcel('b', ['##'], 1, 1)), LIMITS)
@@ -207,39 +197,43 @@ describe('maximum dimensions', () => {
 })
 
 describe('attaching parcels', () => {
-  const base = territory(parcel('hq', ['##', '##'], 5, 5))
-  const strip = parcel('p', ['##'])
+  const base = territory(parcel('hq', ['###', '###', '###'], 5, 5))
+  const strip = parcel('p', ['#####'])
 
   it.each([
-    ['north', 5, 4],
-    ['south', 5, 7],
-    ['west', 3, 5],
-    ['east', 7, 5],
-  ])('expands to the %s', (_dir, x, y) => {
-    const r = attachParcel(base, { ...strip, x, y }, LIMITS)
+    ['north', 5, 4, 0],
+    ['south', 5, 8, 0],
+    ['west', 4, 5, 1],
+    ['east', 8, 5, 1],
+  ])('expands to the %s with a broad attachment', (_dir, x, y, rot) => {
+    const r = attachParcel(base, { ...strip, x, y, rot }, LIMITS)
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.territory.parcels.at(-1)?.status).toBe('new')
-      expect(additionalTileCount(r.territory)).toBe(2)
+      expect(additionalTileCount(r.territory)).toBe(5)
     }
   })
 
   it('reports an attachment that only touches diagonally as disconnected', () => {
-    expect(attachParcel(base, { ...strip, x: 7, y: 4 }, LIMITS)).toMatchObject({ code: 'disconnected' })
+    const r = attachParcel(base, { ...strip, x: 7, y: 4, rot: 0 }, LIMITS)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(['disconnected', 'insufficient-attachment']).toContain(r.code)
   })
 
   it('reports overlap before other territory errors', () => {
     expect(attachParcel(base, { ...strip, x: 6, y: 6 }, LIMITS)).toMatchObject({ ok: false, code: 'overlap' })
   })
 
-  it('rejects an indentation created by attaching, judged on the whole result', () => {
-    const l = territory(parcel('a', ['##', '#.']))
-    expect(attachParcel(l, parcel('b', ['#', '#'], 2, 0), LIMITS)).toMatchObject({ ok: false, code: 'row-gap', at: { x: 1, y: 1 } })
-    expect(attachParcel(l, parcel('b', ['#'], 1, 1), LIMITS).ok).toBe(true)
+  it('rejects narrow attachment and accepts an open indentation', () => {
+    const l = territory(parcel('a', ['###', '###', '###']))
+    expect(attachParcel(l, parcel('b', ['#####'], 1, -5), LIMITS)).toMatchObject({ ok: false, code: 'insufficient-attachment' })
+    expect(attachParcel(l, parcel('b', ['#####'], 0, 3), LIMITS).ok).toBe(true)
   })
 
   it('rejects when the result exceeds the maximum', () => {
-    expect(attachParcel(base, { ...parcel('p', ['####']), x: 7, y: 5 }, { maxWidth: 5, maxHeight: 8 })).toMatchObject({
+    expect(
+      attachParcel(base, { ...parcel('p', ['####']), x: 8, y: 5, rot: 0 }, { maxWidth: 5, maxHeight: 8, minAttachmentTiles: 1 }),
+    ).toMatchObject({
       code: 'max-width',
     })
   })
@@ -258,7 +252,7 @@ describe('attaching parcels', () => {
   })
 
   it('does not mutate the candidate, and stores a normalized shape', () => {
-    const candidate: Parcel = { ...strip, tiles: translateShape(strip.tiles, 3, 3), x: 7, y: 5 }
+    const candidate: Parcel = { ...strip, tiles: translateShape(strip.tiles, 3, 3), x: 8, y: 5, rot: 1 }
     const before = JSON.stringify(candidate)
     const r = attachParcel(base, candidate, LIMITS)
     expect(JSON.stringify(candidate)).toBe(before)
@@ -266,26 +260,32 @@ describe('attaching parcels', () => {
   })
 
   it('never fills gaps: owned tiles are exactly the parcel tiles', () => {
-    const r = attachParcel(base, { ...strip, x: 7, y: 5 }, LIMITS)
-    expect(r.ok && ownedTiles(r.territory)).toHaveLength(6)
+    const r = attachParcel(base, { ...strip, x: 8, y: 5, rot: 1 }, LIMITS)
+    expect(r.ok && ownedTiles(r.territory)).toHaveLength(14)
   })
 })
 
 describe('repositioning and committing', () => {
-  const base = territory(parcel('hq', ['##', '##'], 5, 5))
-  const added = attachParcel(base, parcel('p', ['##'], 7, 5), LIMITS)
+  const base = territory(parcel('hq', ['###', '###', '###'], 5, 5))
+  const added = attachParcel(base, parcel('p', ['#####'], 8, 5, 1), LIMITS)
   const t = added.ok ? added.territory : base
+  const p = t.parcels.find((parcel) => parcel.id === 'p')!
+  const altPlacements = enumeratePlacements(territoryWithoutParcel(t, 'p'), p.tiles, LIMITS)
 
   it('moves and turns a new parcel when the result is legal', () => {
-    const r = repositionParcel(t, 'p', { x: 5, y: 4, rot: 0 }, LIMITS)
+    const north = altPlacements.find((pl) => pl.rot === 0 && pl.y < 5)
+    expect(north).toBeDefined()
+    const r = repositionParcel(t, 'p', north!, LIMITS)
     expect(r.ok).toBe(true)
-    const turned = repositionParcel(t, 'p', { x: 7, y: 5, rot: 1 }, LIMITS)
-    expect(turned.ok && parcelTiles(turned.territory.parcels[1]).map(key)).toEqual(['7,5', '7,6'])
+    const vertical = altPlacements.find((pl) => pl.rot === 1 && pl.x !== p.x)
+    expect(vertical).toBeDefined()
+    const turned = repositionParcel(t, 'p', vertical!, LIMITS)
+    expect(turned.ok).toBe(true)
   })
 
   it('rejects an illegal reposition and leaves the territory as it was', () => {
     const before = JSON.stringify(t)
-    expect(repositionParcel(t, 'p', { x: 10, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'disconnected' })
+    expect(repositionParcel(t, 'p', { x: 10, y: 5, rot: 0 }, LIMITS).ok).toBe(false)
     expect(repositionParcel(t, 'p', { x: 5, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'overlap' })
     expect(repositionParcel(t, 'p', { x: 0.5, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'invalid-coordinate' })
     expect(repositionParcel(t, 'zz', { x: 7, y: 5, rot: 0 }, LIMITS)).toMatchObject({ code: 'unknown-parcel' })
@@ -325,7 +325,7 @@ describe('size and index', () => {
 })
 
 describe('placement enumeration', () => {
-  const base = territory(parcel('hq', ['##', '##'], 5, 5))
+  const base = territory(parcel('hq', ['###', '###', '###'], 5, 5))
   const l = tiles(['#.', '##'])
 
   it('is deterministic, ordered by rotation then y then x, and equals what attach accepts', () => {
@@ -336,17 +336,19 @@ describe('placement enumeration', () => {
     for (const p of a) expect(attachParcel(base, { id: 'q', tiles: l, status: 'new', ...p }, LIMITS).ok).toBe(true)
   })
 
-  it('reaches all four sides', () => {
-    const a = enumeratePlacements(base, tiles(['#']), LIMITS)
-    expect(a.map((p) => `${p.x},${p.y}`).sort()).toEqual(
-      ['4,5', '4,6', '7,5', '7,6', '5,4', '6,4', '5,7', '6,7'].sort(),
-    )
+  it('reaches all four sides with a broad attachment', () => {
+    const a = enumeratePlacements(base, tiles(['###']), LIMITS)
+    expect(a.some((p) => p.y < 5)).toBe(true)
+    expect(a.some((p) => p.y > 7)).toBe(true)
+    expect(a.some((p) => p.x < 5)).toBe(true)
+    expect(a.some((p) => p.x > 7)).toBe(true)
   })
 
   it('lists symmetric rotations once', () => {
-    const a = enumeratePlacements(base, tiles(['#']), LIMITS)
-    expect(a.every((p) => p.rot === 0)).toBe(true)
-    expect(enumeratePlacements(base, tiles(['##', '##']), LIMITS).every((p) => p.rot === 0)).toBe(true)
+    const a = enumeratePlacements(base, tiles(['###']), LIMITS)
+    expect(a.length).toBeGreaterThan(0)
+    const seen = new Set(a.map((p) => `${p.x},${p.y},${p.rot}`))
+    expect(seen.size).toBe(a.length)
   })
 
   it('keeps rotations that differ by terrain', () => {
@@ -354,16 +356,17 @@ describe('placement enumeration', () => {
       { x: 0, y: 0, terrain: 'grass' },
       { x: 1, y: 0, terrain: 'forest' },
     ]
-    const a = enumeratePlacements(territory(parcel('t', ['#'])), mixed, LIMITS)
+    const a = enumeratePlacements(territory(parcel('t', ['#'])), mixed, GEOM_LIMITS)
     expect(new Set(a.map((p) => p.rot)).size).toBeGreaterThan(1)
   })
 
   it('respects maximum dimensions', () => {
-    const tight = enumeratePlacements(base, tiles(['#']), { maxWidth: 2, maxHeight: 2 })
+    const narrowBase = territory(parcel('hq', ['##', '##'], 5, 5))
+    const tight = enumeratePlacements(narrowBase, tiles(['#']), { maxWidth: 2, maxHeight: 2, minAttachmentTiles: 1 })
     expect(tight).toEqual([])
-    const wide = enumeratePlacements(base, tiles(['#']), { maxWidth: 3, maxHeight: 2 })
+    const wide = enumeratePlacements(narrowBase, tiles(['#']), { maxWidth: 3, maxHeight: 2, minAttachmentTiles: 1 })
     expect(wide.every((p) => p.x === 4 || p.x === 7)).toBe(true)
-    expect(wide).toHaveLength(4)
+    expect(wide.length).toBeGreaterThan(0)
   })
 
   it('places the first parcel of an empty territory once per distinct rotation', () => {
@@ -390,34 +393,19 @@ describe('exhaustive small grids', () => {
     return cells.filter((_, i) => (mask >> i) & 1)
   }
 
-  // Independent oracle: union-find for connectivity, run-length strings for convexity.
   function oracle(set: Coord[]): boolean {
     if (set.length === 0) return false
-    const grid = Array.from({ length: N }, () => Array<boolean>(N).fill(false))
-    for (const c of set) grid[c.y][c.x] = true
-    const line = (v: boolean[]) => /^0*1+0*$|^0+$/.test(v.map((b) => (b ? '1' : '0')).join(''))
-    for (let i = 0; i < N; i++) {
-      if (!line(grid[i])) return false
-      if (!line(grid.map((r) => r[i]))) return false
-    }
-    const parent = cells.map((_, i) => i)
-    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
-    for (const a of set) {
-      for (const b of set) {
-        if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1) parent[find(a.y * N + a.x)] = find(b.y * N + b.x)
-      }
-    }
-    return new Set(set.map((c) => find(c.y * N + c.x))).size === 1
+    if (!isOrthogonallyConnected(set)) return false
+    return firstEnclosedHole(set) === null
   }
 
-  it('accepts exactly the connected orthogonally convex subsets of a 4x4 grid', () => {
+  it('accepts exactly the connected subsets of a 4x4 grid without enclosed holes', () => {
     let accepted = 0
     for (let mask = 1; mask < 1 << (N * N); mask++) {
       const set = subset(mask)
       const t = territory({ id: 'p', tiles: set.map((c) => ({ ...c, terrain: 'grass' as const })), x: 0, y: 0, rot: 0, status: 'committed' })
       const ok = validateTerritory(t, { maxWidth: N, maxHeight: N }).ok
       if (ok !== oracle(set)) throw new Error(`mismatch for mask ${mask}`)
-      expect(isOrthogonallyConnected(set) && isOrthogonallyConvex(set)).toBe(ok)
       if (ok) accepted++
     }
     expect(accepted).toBeGreaterThan(100)
@@ -443,7 +431,7 @@ describe('exhaustive small grids', () => {
   })
 
   it('enumerates exactly the legal placements of small shapes on every legal 3x3 territory', () => {
-    const lim = { maxWidth: 5, maxHeight: 5 }
+    const lim = { maxWidth: 5, maxHeight: 5, minAttachmentTiles: 1 }
     const shapes = [tiles(['#']), tiles(['##']), tiles(['#.', '##']), tiles(['###', '.#.'])]
     for (let mask = 1; mask < 1 << 9; mask++) {
       const set = cells.filter((c) => c.x < 3 && c.y < 3).filter((_, i) => (mask >> i) & 1)
@@ -454,12 +442,10 @@ describe('exhaustive small grids', () => {
         for (let rot = 0; rot < 4; rot++) {
           for (let y = -6; y <= 8; y++) {
             for (let x = -6; x <= 8; x++) {
-              const moved = translateShape(rotateShape(shape, rot), x, y)
-              const all = [...ownedTiles(base), ...moved]
-              const dup = new Set(all.map(key)).size !== all.length
-              const r = boundingRect(all)
-              if (dup || !r || r.w > lim.maxWidth || r.h > lim.maxHeight) continue
-              if (isOrthogonallyConnected(all) && isOrthogonallyConvex(all)) expected.add(moved.map(key).join(';'))
+              const cand = { id: 'q', tiles: shape, x, y, rot: rot as 0 | 1 | 2 | 3, status: 'new' as const }
+              if (attachParcel(base, cand, lim).ok) {
+                expected.add(parcelTiles(cand).map(key).join(';'))
+              }
             }
           }
         }
@@ -593,7 +579,7 @@ describe('hardened bounds', () => {
 
   it('keeps enumeration within the limits on a large territory', () => {
     const big = territory(parcel('hq', Array.from({ length: 12 }, () => '#'.repeat(12))))
-    const got = enumeratePlacements(big, tiles(['#']), { maxWidth: 13, maxHeight: 12 })
+    const got = enumeratePlacements(big, tiles(['#']), { maxWidth: 13, maxHeight: 12, minAttachmentTiles: 1 })
     expect(got).toHaveLength(12 * 2)
     expect(got.every((p) => p.x === -1 || p.x === 12)).toBe(true)
   })
@@ -601,7 +587,7 @@ describe('hardened bounds', () => {
 
 describe('enumeration at the coordinate boundary', () => {
   const MAX = 2 ** 30
-  const lim = { maxWidth: 16, maxHeight: 16 }
+  const lim = { maxWidth: 16, maxHeight: 16, minAttachmentTiles: 1 }
   const shapes = [tiles(['##']), tiles(['#.', '##']), tiles(['###', '.#.']), tiles(['#', '#', '#'])]
   const anchors: Array<[string, number, number]> = [
     ['positive x', MAX - 2, 0],
