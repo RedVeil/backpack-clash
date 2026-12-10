@@ -1,15 +1,16 @@
 import type { ShopKind } from '../../../balance'
 import { isHeadquartersKind, isMilitaryKind } from '../../../sim/catalog'
+import type { CommandPreview } from '../../../sim/commands'
 import { facingLabel, hasAuthoredOutput, nextFacing, resolvedOutput } from '../../../sim/facing'
 import { footprintAt } from '../coordinates'
-import type { InteractionContext, InteractionHooks, InteractionModule } from '../interaction'
+import type { InteractionContext, InteractionHooks, InteractionModule, ModuleMode } from '../interaction'
 import { mountBuildingInspector, type InspectorTool } from './inspectorView'
 import { overlaysForPreview, selectionOverlays } from './previewOverlays'
 import { mountBuildingShop } from './shopView'
+import { applyPending, placeTool, type PendingSession } from './session'
 import { ensureBuildingStyles } from './styles'
 import {
   cycleFacingOnTool,
-  moveToolFromBuilding,
   PlacementTool,
   previewCommand,
   rotateTool,
@@ -29,10 +30,13 @@ function buildingForTool(context: InteractionContext<'buildings'>, tool: Placeme
   return findSelected(context)
 }
 
-function hintFromPreview(code: string | null, message: string | null): string | null {
-  if (!message) return null
-  if (code?.startsWith('output-')) return message
-  return message
+function ownsBuildMode(mode: string): mode is ModuleMode<'buildings'> {
+  return mode === 'inspect' || mode === 'building-placement'
+}
+
+function priceLine(preview: CommandPreview): string | null {
+  if (preview.goldDelta === null || preview.goldDelta >= 0) return null
+  return `Cost ${-preview.goldDelta}g`
 }
 
 const module: InteractionModule<'buildings'> = {
@@ -46,7 +50,11 @@ const module: InteractionModule<'buildings'> = {
 
     let armed: ShopKind | null = null
     let tool: PlacementTool | null = null
+    let pending: PendingSession | null = null
     let localHint: string | null = null
+    let previewAnchor: { x: number; y: number } | null = null
+    let lastPreviewKey = ''
+    let lastInspectorHint: string | null = null
 
     const rotateBtn = document.createElement('button')
     rotateBtn.type = 'button'
@@ -56,7 +64,7 @@ const module: InteractionModule<'buildings'> = {
     facingBtn.type = 'button'
     facingBtn.textContent = 'Facing (F)'
     facingBtn.addEventListener('click', () => cycleFacingActive(), { signal: context.signal })
-  const placeBtn = document.createElement('button')
+    const placeBtn = document.createElement('button')
     placeBtn.type = 'button'
     placeBtn.textContent = 'Place building'
     placeBtn.addEventListener('click', () => context.activate('building-placement'), { signal: context.signal })
@@ -64,6 +72,7 @@ const module: InteractionModule<'buildings'> = {
     inspectBtn.type = 'button'
     inspectBtn.textContent = 'Inspect'
     inspectBtn.addEventListener('click', () => {
+      pending = null
       resetTool()
       context.activate('inspect')
     }, { signal: context.signal })
@@ -73,16 +82,21 @@ const module: InteractionModule<'buildings'> = {
     panelRoot.append(shopHost)
     const shop = mountBuildingShop(shopHost, {
       onSelect(kind) {
-        if (kind) {
-          armed = kind
-          tool = { mode: 'place', kind, rot: 0, facing: 0, biasX: 0, biasY: 0 }
-          context.activate('building-placement')
-        } else {
-          armed = null
-          resetTool()
+        if (armed === kind && tool?.mode === 'place') {
+          disarm()
+          return
         }
-        refreshDom()
-        paint()
+        if (context.mode === 'building-placement' && ownsBuildMode(context.mode)) {
+          armed = kind
+          tool = placeTool(kind)
+          previewAnchor = null
+          lastPreviewKey = ''
+          syncHud()
+          syncPreview(true)
+          return
+        }
+        pending = { type: 'place', kind }
+        context.activate('building-placement')
       },
     }, context.signal)
 
@@ -98,34 +112,48 @@ const module: InteractionModule<'buildings'> = {
           localHint = null
           context.select({ type: 'building', id: selected.id })
         }
-        refreshDom()
+        syncHud()
+        syncPreview(true)
       },
       onReposition() {
         const selected = findSelected(context)
         if (!selected || isHeadquartersKind(selected.kind)) return
-        const tile = context.pointer?.tile ?? { x: selected.x, y: selected.y }
-        tool = moveToolFromBuilding(selected, tile)
-        context.select({ type: 'building', id: selected.id })
+        const anchor = context.pointer?.tile ?? { x: selected.x, y: selected.y }
+        pending = { type: 'move', buildingId: selected.id, anchor }
         context.activate('building-placement')
-        localHint = null
-        paint()
-        refreshDom()
       },
       onCycleFacing() {
         cycleFacingActive()
       },
       onCancelMove() {
+        pending = null
         resetTool()
         context.activate('inspect')
-        paint()
-        refreshDom()
       },
     }, context.signal)
 
     function resetTool() {
       tool = null
       localHint = null
+      lastPreviewKey = ''
       context.preview.clear()
+    }
+
+    function disarm() {
+      pending = null
+      armed = null
+      resetTool()
+      context.activate('inspect')
+    }
+
+    function applySessionFromPending() {
+      if (!pending) return
+      const applied = applyPending(pending, context.run.city.buildings)
+      pending = null
+      if (!applied) return
+      armed = applied.armed
+      tool = applied.tool
+      if (applied.buildingId) context.select({ type: 'building', id: applied.buildingId })
     }
 
     function inspectorTool(): InspectorTool {
@@ -134,75 +162,104 @@ const module: InteractionModule<'buildings'> = {
       return { mode: 'none' }
     }
 
-    function refreshDom() {
+    function previewTile() {
+      return context.pointer?.tile ?? previewAnchor
+    }
+
+    function syncHud() {
       shop.sync(context.run, armed)
       const selected = buildingForTool(context, tool)
-      inspector.sync(context.run, selected, inspectorTool(), localHint)
+      const hint = lastInspectorHint ?? localHint
+      inspector.sync(context.run, selected, inspectorTool(), hint)
       const placement = context.mode === 'building-placement' && tool
       rotateBtn.hidden = !placement
-      facingBtn.hidden = !placement || (tool?.mode === 'place' && hasAuthoredOutput(tool.kind, context.run.rules))
+      const facingAllowed =
+        placement &&
+        tool?.mode === 'place' &&
+        !hasAuthoredOutput(tool.kind, context.run.rules)
+      facingBtn.hidden = !facingAllowed
       placeBtn.setAttribute('aria-pressed', context.mode === 'building-placement' ? 'true' : 'false')
       inspectBtn.setAttribute('aria-pressed', context.mode === 'inspect' ? 'true' : 'false')
     }
 
-    function paint() {
+    function syncPreview(force = false) {
+      if (!ownsBuildMode(context.mode)) return
       const overlays = []
       const selected = buildingForTool(context, tool)
-      if (selected && context.mode === 'inspect' && !tool) overlays.push(...selectionOverlays(selected.cells))
-      if (tool && context.pointer) {
-        const origin = toolOrigin(context.pointer.tile, tool)
+      let previewMessage: string | null = localHint
+      if (selected && context.mode === 'inspect' && !tool) {
+        overlays.push(...selectionOverlays(selected.cells))
+      }
+      const tile = previewTile()
+      if (tool && tile) {
+        const origin = toolOrigin(tile, tool)
         if (origin) {
           const preview = previewCommand(context, tool, origin)
           const facing = tool.mode === 'place' ? tool.facing : selected?.facing ?? 0
-          const kind = tool.kind
+          const facingKey = tool.mode === 'place' ? tool.facing : selected?.facing ?? 0
+          const key = `${tile.x},${tile.y},${tool.mode},${tool.kind},${tool.rot},${facingKey},${preview.legal},${preview.code}`
+          if (!force && key === lastPreviewKey) return
+          lastPreviewKey = key
           overlays.push(
             ...overlaysForPreview(context.run, preview, {
-              kind,
+              kind: tool.kind,
               rot: tool.rot,
               facing: facing as 0 | 1 | 2 | 3,
               cells: preview.footprint ?? [],
             }, tool.mode === 'move' ? tool.buildingId : undefined),
           )
-          const hint = hintFromPreview(preview.code, preview.message)
-          if (hint && !preview.legal) context.status(hint)
-          else if (!localHint) context.status(null)
+          const price = priceLine(preview)
+          if (!preview.legal && preview.message) {
+            previewMessage = preview.message
+            if (ownsBuildMode(context.mode)) context.status(preview.message)
+          } else if (price) {
+            previewMessage = price
+            if (ownsBuildMode(context.mode) && !localHint) context.status(null)
+          } else if (!localHint && ownsBuildMode(context.mode)) {
+            context.status(null)
+          }
         }
-      } else if (!localHint) {
+      } else if (!localHint && ownsBuildMode(context.mode)) {
+        lastPreviewKey = ''
         context.status(null)
       }
+      lastInspectorHint = previewMessage
       if (overlays.length) context.preview.replace(overlays)
       else context.preview.clear()
-      refreshDom()
+      const selectedForHud = buildingForTool(context, tool)
+      inspector.sync(context.run, selectedForHud, inspectorTool(), previewMessage)
     }
 
     function rotateActive(): boolean {
-      if (!tool || !context.pointer) return false
-      tool = rotateTool(context.run.rules, tool, context.pointer.tile)
-      paint()
+      if (!tool) return false
+      const tile = previewTile()
+      if (!tile) return false
+      tool = rotateTool(context.run.rules, tool, tile)
+      syncPreview(true)
       return true
     }
 
     function cycleFacingActive(): boolean {
-      if (context.mode !== 'building-placement' && context.mode !== 'inspect') return false
+      if (!ownsBuildMode(context.mode)) return false
       if (tool?.mode === 'place') {
         if (hasAuthoredOutput(tool.kind, context.run.rules)) {
           localHint = 'This building turns its output with its rotation. Press R to rotate.'
-          refreshDom()
+          syncHud()
           return true
         }
         tool = cycleFacingOnTool(tool)
-        paint()
+        syncPreview(true)
         return true
       }
       const selected = findSelected(context)
       if (!selected || !isMilitaryKind(context.run.rules, selected.kind)) {
         localHint = 'Select a military building first.'
-        refreshDom()
+        syncHud()
         return true
       }
       if (hasAuthoredOutput(selected.kind, context.run.rules)) {
         localHint = 'This building turns its output with its rotation. Press R to rotate.'
-        refreshDom()
+        syncHud()
         return true
       }
       const facing = nextFacing(selected.facing)
@@ -216,34 +273,40 @@ const module: InteractionModule<'buildings'> = {
         )
         if (output) localHint += ` Output at (${output.cell.x}, ${output.cell.y}).`
       }
-      paint()
+      syncHud()
+      syncPreview(true)
       return true
     }
 
     const hooks: InteractionHooks<'buildings'> = {
       onEnter(mode) {
-        if (mode === 'inspect') resetTool()
-        refreshDom()
-        paint()
+        if (mode === 'building-placement') applySessionFromPending()
+        syncHud()
+        syncPreview(true)
       },
-      onExit() {
-        resetTool()
-        armed = null
-        refreshDom()
+      onExit(exitedMode) {
+        if (exitedMode === 'building-placement') {
+          pending = null
+          armed = null
+          resetTool()
+        }
+        lastInspectorHint = null
+        syncHud()
       },
       onPointer(pointer) {
-        if (pointer && tool) paint()
-        else if (context.mode === 'inspect') paint()
-        else context.preview.clear()
+        if (pointer) previewAnchor = { ...pointer.tile }
+        if (!ownsBuildMode(context.mode)) return
+        syncPreview()
       },
       onClick(pointer) {
+        previewAnchor = { ...pointer.tile }
         if (context.mode === 'building-placement' && tool) {
           const origin = toolOrigin(pointer.tile, tool)
           if (!origin) return
           const preview = previewCommand(context, tool, origin)
           if (!preview.legal) {
             localHint = preview.message
-            paint()
+            syncPreview(true)
             return
           }
           if (tool.mode === 'place') {
@@ -257,16 +320,16 @@ const module: InteractionModule<'buildings'> = {
             })
             if (!result.ok) {
               localHint = result.message
-              paint()
+              syncPreview(true)
               return
             }
             localHint = null
             if (tool.kind !== 'wall') {
-              tool = null
               armed = null
+              tool = null
               context.activate('inspect')
             }
-            paint()
+            syncPreview(true)
             return
           }
           const move = context.execute({
@@ -278,14 +341,15 @@ const module: InteractionModule<'buildings'> = {
           })
           if (!move.ok) {
             localHint = move.message
-            paint()
+            syncPreview(true)
             return
           }
           tool = null
+          armed = null
           context.activate('inspect')
           context.select({ type: 'building', id: move.preview.buildingId! })
           localHint = null
-          paint()
+          syncPreview(true)
           return
         }
         if (context.mode === 'inspect') {
@@ -293,12 +357,12 @@ const module: InteractionModule<'buildings'> = {
           if (!hit || isHeadquartersKind(hit.kind)) {
             context.select(null)
             localHint = null
-            paint()
+            syncPreview(true)
             return
           }
           context.select({ type: 'building', id: hit.id })
           localHint = null
-          paint()
+          syncPreview(true)
         }
       },
       onKey(key) {
@@ -312,20 +376,21 @@ const module: InteractionModule<'buildings'> = {
           const still = run.city.buildings.find((b) => b.id === id)
           if (!still) context.select(null)
         }
-        const moveTool = tool?.mode === 'move' ? tool : null
-        if (moveTool) {
-          const moving = run.city.buildings.find((b) => b.id === moveTool.buildingId)
+        const moveToolState = tool?.mode === 'move' ? tool : null
+        if (moveToolState) {
+          const moving = run.city.buildings.find((b) => b.id === moveToolState.buildingId)
           if (!moving) resetTool()
         }
-        refreshDom()
-        paint()
+        syncHud()
+        if (ownsBuildMode(context.mode)) syncPreview(true)
       },
       dispose() {
+        pending = null
         resetTool()
       },
     }
 
-    refreshDom()
+    syncHud()
     return hooks
   },
 }
