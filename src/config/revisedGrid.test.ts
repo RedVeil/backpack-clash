@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { footprintIssues, resolveFootprint, rotateFootprint } from '../geometry/footprint'
 import { compactFootprint } from './compactCatalogue'
 import {
+  configFingerprint,
   fullMapDevelopmentConfig,
   fullMapV1DevelopmentConfig,
+  fullMapV2CombatDevelopmentConfig,
   loadConfig,
   revisedGridFootprint,
   validateConfig,
 } from './index'
 import { FULL_MAP_VERSION_V2 } from '../territory/fullMap'
-import { FULL_MAP_COMBAT_RULES_V2 } from './battlefieldRules'
+import { FULL_MAP_COMBAT_RULES_V2, FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES } from './battlefieldRules'
+
+const V2_COMBAT_FINGERPRINT = '0430fc0511b92de94cd08e8380f28d205c3be2d43c75973a5aa74a9ae130c42d'
 
 const KINDS = [
   'keep', 'wall', 'farm', 'smithy', 'archery', 'stables', 'barracks', 'workshop', 'tower', 'academy',
@@ -27,8 +31,20 @@ describe('E02.9 revised grid catalogue', () => {
     expect(territory?.mode).toBe('procedural')
     if (territory?.mode !== 'procedural') throw new Error('Expected procedural territory')
     expect(territory.fullMap?.version).toBe(FULL_MAP_VERSION_V2)
-    expect(territory.battlefield?.combatRules).toBe(FULL_MAP_COMBAT_RULES_V2)
+    expect(territory.battlefield?.combatRules).toBe(FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES)
+    expect(doc.config.units.archer?.attackRange).toBe(6)
     expect(doc.config.buildings.keep).toMatchObject({ shape: 'rect', w: 6, h: 6 })
+  })
+
+  it('keeps historical E02.9 combat-only full-map settings available', () => {
+    const doc = loadConfig(fullMapV2CombatDevelopmentConfig())
+    const territory = doc.config.territory
+    expect(territory?.mode).toBe('procedural')
+    if (territory?.mode !== 'procedural') throw new Error('Expected procedural territory')
+    expect(territory.fullMap?.version).toBe(FULL_MAP_VERSION_V2)
+    expect(territory.battlefield?.combatRules).toBe(FULL_MAP_COMBAT_RULES_V2)
+    expect(configFingerprint(doc)).toBe(V2_COMBAT_FINGERPRINT)
+    expect(doc.config.units.archer?.attackRange).toBeUndefined()
   })
 
   it('keeps historical E02.8 full-map settings available', () => {

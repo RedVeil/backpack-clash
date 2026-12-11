@@ -219,7 +219,7 @@ describe('procedural play integration', () => {
     if (!replay.ok) throw new Error(replay.message)
     expect(replay.player.territory.map).toEqual(geometry)
     expect(replay.enemy.territory.map).toBeDefined()
-    expect(replay.record.rulesVersion).toBe('procedural-combat:full-map-v2')
+    expect(replay.record.rulesVersion).toBe('procedural-combat:full-map-v2-attack-ranges-v1')
     expect(replay.record.battlefield).toMatchObject({ width: 54, height: 21, separation: 12 })
     const playerOccurrence = await library.getOccurrence(replay.record.playerOccurrenceId)
     expect((await library.getContent(playerOccurrence!.contentId))?.schemaVersion).toBe(3)

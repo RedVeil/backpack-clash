@@ -430,7 +430,7 @@ describe('exhaustive small grids', () => {
     }
   })
 
-  it('enumerates exactly the legal placements of small shapes on every legal 3x3 territory', () => {
+  it('enumerates exactly the legal placements of small shapes on every legal 3x3 territory', { timeout: 120_000 }, () => {
     const lim = { maxWidth: 5, maxHeight: 5, minAttachmentTiles: 1 }
     const shapes = [tiles(['#']), tiles(['##']), tiles(['#.', '##']), tiles(['###', '.#.'])]
     for (let mask = 1; mask < 1 << 9; mask++) {

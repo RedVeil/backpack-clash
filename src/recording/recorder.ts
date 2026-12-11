@@ -9,7 +9,11 @@ import {
   SnapshotConflictError,
 } from '../snapshot/index'
 import type { BattleRecord, CitySnapshotContent, SnapshotOccurrence, SnapshotOrigin } from '../snapshot/types'
-import { isFullMapCombatRules, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
+import {
+  isFullMapCombatRules,
+  isUnitAttackRangesCombatRules,
+  PROCEDURAL_COMBAT_RULES,
+} from '../config/battlefieldRules'
 import type { GameConfig } from '../config/types'
 import type { ProceduralBattle } from '../sim/battlePreparation'
 import { proceduralCombatEnabled } from '../sim/battleMode'
@@ -174,7 +178,11 @@ export class BattleRecorder {
   private proceduralRulesVersion(): string {
     const config = this.options.balanceConfig as GameConfig
     const combat = config.territory?.mode === 'procedural' ? config.territory.battlefield?.combatRules : undefined
-    if (combat === PROCEDURAL_COMBAT_RULES || isFullMapCombatRules(combat)) return combat
+    if (
+      combat === PROCEDURAL_COMBAT_RULES
+      || isFullMapCombatRules(combat)
+      || isUnitAttackRangesCombatRules(combat)
+    ) return combat
     return this.options.rulesVersion
   }
 

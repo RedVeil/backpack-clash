@@ -11,8 +11,8 @@ import type { Editable } from './types'
 
 describe('battlefield configuration', () => {
   it.each([
-    [balance, 1, '84a8aacf3315a85ff84873115cb47c27ed8cd42170cb0834e3206e80dcb2d282'],
-    [compactDevelopmentConfig(), 2, '3c29dfa1f171312b8bb86da87f2a15a96d4f84fc412ede90a0e26e7bb2acd6ba'],
+    [balance, 1, '7cfc439dde1141a920e650e37091775bf1abac40cffa6f15aef7ffd598738450'],
+    [compactDevelopmentConfig(), 2, '8224d8808764381cad00ea4bc66dd18f8d21d860b1248470911cd84756d1e57d'],
     [proceduralDevelopmentConfig(), 2, 'd2b82d81756291bbc7c7fb32a7a7ad9c002f0519611fbc1a94f8a5fdaf036635'],
     [smallStartDevelopmentConfig(), 2, '2cf291a3b460d62670050c7f93964dfc51e9a1939e431b1f15018151355cc4d0'],
   ])('round-trips a historical document with its original schema and fingerprint', (input, version, fingerprint) => {

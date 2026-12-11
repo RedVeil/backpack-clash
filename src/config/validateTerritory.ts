@@ -1,6 +1,14 @@
 import { fullMapConfigIssue, type FullMapConfig } from '../territory/generate/fullMap'
-import { FULL_MAP_COMBAT_RULES, FULL_MAP_COMBAT_RULES_V2, isFullMapCombatRules, type ProceduralBattlefieldConfig } from './battlefieldRules'
-import { FULL_MAP_VERSION_V2 } from '../territory/fullMap'
+import {
+  FULL_MAP_COMBAT_RULES,
+  FULL_MAP_COMBAT_RULES_V2,
+  FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
+  UNIT_ATTACK_RANGES_COMBAT_RULES,
+  isFullMapCombatRules,
+  isUnitAttackRangesCombatRules,
+  type ProceduralBattlefieldConfig,
+} from './battlefieldRules'
+import { FULL_MAP_VERSION, FULL_MAP_VERSION_V2 } from '../territory/fullMap'
 import { validatePricing, validateMarketConfig } from '../market/pricing'
 import { MAX_GENERATION_ATTEMPTS, MAX_OFFER_COUNT } from '../market/types'
 import type { MarketConfig, PricingParams } from '../market/types'
@@ -85,15 +93,23 @@ export function validateTerritorySection(
       headquartersGrass: { width: keep.w, height: keep.h },
     })
     if (reason) issues.push({ code: 'range', path: 'territory.fullMap', message: reason })
-    else if (!fullMap || !field || !isFullMapCombatRules(field.combatRules) ||
-        (field.combatRules === FULL_MAP_COMBAT_RULES_V2 && fullMap.version !== FULL_MAP_VERSION_V2) ||
-        (field.combatRules === FULL_MAP_COMBAT_RULES && fullMap.version !== 'full-map:v1') ||
-        fullMap.width > limits.maxWidth || fullMap.height > limits.maxHeight ||
+    else if (
+      !fullMap
+      || !field
+      || (!isFullMapCombatRules(field.combatRules) && !isUnitAttackRangesCombatRules(field.combatRules))
+      || (field.combatRules === FULL_MAP_COMBAT_RULES_V2 && fullMap.version !== FULL_MAP_VERSION_V2)
+      || (field.combatRules === FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES && fullMap.version !== FULL_MAP_VERSION_V2)
+      || (field.combatRules === FULL_MAP_COMBAT_RULES && fullMap.version !== FULL_MAP_VERSION)
+      || (field.combatRules === UNIT_ATTACK_RANGES_COMBAT_RULES && fullMap.version !== FULL_MAP_VERSION)
+      || fullMap.width > limits.maxWidth || fullMap.height > limits.maxHeight ||
         2 * (fullMap.width + fullMap.neutralWidth) > field.maxWidth ||
         fullMap.height > field.maxHeight || fullMap.height < field.neutral.minRoutes) {
       issues.push({ code: 'contradiction', path: 'territory.fullMap', message: 'Full-map dimensions and combat rules must fit the battlefield and territory limits.' })
     }
-  } else if (!has(value, 'fullMap') && isFullMapCombatRules(field?.combatRules)) {
+  } else if (!has(value, 'fullMap') && (
+    isFullMapCombatRules(field?.combatRules)
+    || field?.combatRules === FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
+  )) {
     issues.push({ code: 'required', path: 'territory.fullMap', message: 'Full-map combat requires complete-map settings.' })
   }
 }

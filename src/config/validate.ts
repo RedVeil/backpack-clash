@@ -4,6 +4,7 @@ import type { Footprint } from '../geometry/footprint'
 import { isPlainObject } from '../snapshot/canonical'
 import type { ConfigIssue } from './errors'
 import { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
+import { territoryRequiresUnitAttackFields, unitAttackFieldsDeclared, unitAttackFieldsPartial } from './unitAttackValidation'
 import { validateTerritorySection } from './validateTerritory'
 import { HEADQUARTERS_KIND, WALL_KIND } from './version'
 
@@ -62,7 +63,10 @@ const BUILDING_KEYS = [
 ] as const
 
 const UNIT_KEYS = [
+  'acquisitionRange',
   'attackBuildings',
+  'attackKind',
+  'attackRange',
   'damage',
   'hp',
   'interval',
@@ -72,6 +76,8 @@ const UNIT_KEYS = [
   'role',
   'speed',
 ] as const
+
+const UNIT_ATTACK_KIND_SET = { melee: true, ranged: true } as const
 
 const UPGRADE_KEYS = ['cost', 'into'] as const
 
@@ -92,6 +98,7 @@ const UNIT_ORDER_SET = {
 } as const satisfies Record<UnitOrder, true>
 const UNIT_ROLES = Object.keys(UNIT_ROLE_SET) as (keyof typeof UNIT_ROLE_SET)[]
 const UNIT_ORDERS = Object.keys(UNIT_ORDER_SET) as (keyof typeof UNIT_ORDER_SET)[]
+const UNIT_ATTACK_KINDS = Object.keys(UNIT_ATTACK_KIND_SET) as (keyof typeof UNIT_ATTACK_KIND_SET)[]
 
 type NumRule = {
   integer?: boolean
@@ -151,7 +158,7 @@ export function validateConfig(value: unknown): readonly ConfigIssue[] {
   const origin = readOrigin(value, issues)
   readShop(value, issues)
   const fight = readFight(value, issues)
-  const units = readUnits(value, issues)
+  const units = readUnits(value, issues, territoryRequiresUnitAttackFields(value.territory))
   const schema2 = Object.prototype.hasOwnProperty.call(value, 'territory')
   const buildings = readBuildings(value, issues, grid, schema2)
   const upgrades = readUpgrades(value, issues)
@@ -556,7 +563,11 @@ function checkTickCount(issues: ConfigIssue[], duration: number, tick: number): 
   })
 }
 
-function readUnits(record: Record<string, unknown>, issues: ConfigIssue[]): ReadonlySet<string> | null {
+function readUnits(
+  record: Record<string, unknown>,
+  issues: ConfigIssue[],
+  requireAttackFields: boolean,
+): ReadonlySet<string> | null {
   const value = requireObject(record, 'units', issues)
   if (!value) return null
   const ids = new Set<string>()
@@ -591,6 +602,31 @@ function readUnits(record: Record<string, unknown>, issues: ConfigIssue[]): Read
     requireEnum(spec, 'order', issues, UNIT_ORDERS, path)
     requireBoolean(spec, 'peelToUnits', issues, path)
     requireBoolean(spec, 'attackBuildings', issues, path)
+    if (unitAttackFieldsPartial(spec)) {
+      issues.push({
+        code: 'contradiction',
+        path,
+        message: `${path} must declare attackKind, attackRange and acquisitionRange together or omit all three.`,
+      })
+    }
+    const declareAttack = requireAttackFields || unitAttackFieldsDeclared(spec)
+    if (declareAttack) {
+      requireEnum(spec, 'attackKind', issues, UNIT_ATTACK_KINDS, path)
+      requireNumber(
+        spec,
+        'attackRange',
+        issues,
+        { integer: true, min: CONFIG_LIMITS.reach.min + 1, max: CONFIG_LIMITS.distance.max },
+        path,
+      )
+      requireNumber(
+        spec,
+        'acquisitionRange',
+        issues,
+        { exclusiveMin: true, min: CONFIG_LIMITS.distance.minExclusive, max: CONFIG_LIMITS.distance.max },
+        path,
+      )
+    }
     requireLabel(spec, 'label', issues, path)
   }
   return ids

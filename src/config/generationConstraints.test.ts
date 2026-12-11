@@ -11,6 +11,7 @@ import {
   proceduralDevelopmentConfig,
   serializeConfig,
   smallStartDevelopmentConfig,
+  stripUnitAttackFields,
   validateConfig,
 } from '.'
 import type { GameConfig, ProceduralTerritoryConfig } from '.'
@@ -78,7 +79,7 @@ describe('small-start development configuration', () => {
     const config = smallStartDevelopmentConfig()
     expect(config.buildings).toEqual(compactDevelopmentConfig().buildings)
     expect(config.buildings.keep).toMatchObject({ shape: 'rect', w: SMALL_START_KEEP.w, h: SMALL_START_KEEP.h })
-    expect(config.units).toEqual(balance.units)
+    expect(config.units).toEqual(stripUnitAttackFields(balance).units)
     expect(config.buildings.keep).not.toEqual(balance.buildings.keep)
   })
 

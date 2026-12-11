@@ -7,7 +7,7 @@ import { isEcoKind, isMilitaryKind, isTowerKind, requireBuilding, requireUnit } 
 import { authoredOutput, buildingOutput } from '../sim/facing'
 import type { SimRules } from '../sim/rules'
 import type { LaneGeometry } from '../sim/rules'
-import type { Cell, GridFrame } from '../sim/types'
+import type { Cell, GridFrame, UnitAttackVisual } from '../sim/types'
 import { LANE_W, NEUTRAL, mirrorCityX, worldBuilding } from '../sim/world'
 import { linkFamily, shortLabel } from './buildingInfo'
 import { bottomRun, labelAnchor, outlineSegments, topRun } from './footprintDraw'
@@ -687,6 +687,29 @@ function strokeIntents(
       y: unit.targetY * TILE - 12,
       color: '#f4f1e8',
     })
+  }
+}
+
+const MELEE_ATTACK_COLOR = 0xffc107
+const RANGED_ATTACK_COLOR = 0x4dd0e1
+
+export function drawUnitAttackFlashes(
+  graphics: Phaser.GameObjects.Graphics,
+  attacks: readonly UnitAttackVisual[] | undefined,
+) {
+  if (!attacks || attacks.length === 0) return
+  for (const attack of attacks) {
+    const stroke = attack.kind === 'ranged' ? RANGED_ATTACK_COLOR : MELEE_ATTACK_COLOR
+    const width = attack.kind === 'ranged' ? 2 : 3
+    graphics.lineStyle(width, stroke, 0.85)
+    graphics.beginPath()
+    graphics.moveTo(attack.fromX * TILE, attack.fromY * TILE)
+    graphics.lineTo(attack.toX * TILE, attack.toY * TILE)
+    graphics.strokePath()
+    if (attack.kind === 'ranged') {
+      graphics.fillStyle(stroke, 0.9)
+      graphics.fillCircle(attack.toX * TILE, attack.toY * TILE, 3)
+    }
   }
 }
 

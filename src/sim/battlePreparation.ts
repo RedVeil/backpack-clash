@@ -8,7 +8,12 @@ import {
 } from '../battlefield/neutral'
 import { MovementCostOverflowError, validateBattlefieldMovement } from '../battlefield/movement'
 import { FULL_MAP_VERSION, FULL_MAP_VERSION_V2, type FullMapVersion } from '../territory/fullMap'
-import { FULL_MAP_COMBAT_RULES_V2 } from '../config/battlefieldRules'
+import {
+  FULL_MAP_COMBAT_RULES,
+  FULL_MAP_COMBAT_RULES_V2,
+  FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
+  UNIT_ATTACK_RANGES_COMBAT_RULES,
+} from '../config/battlefieldRules'
 import { isTraversable } from '../terrain'
 import { coordKey, isLegacySquare, validateTerritory, type Rect } from '../territory'
 import { randomInt } from '../territory/generate/random'
@@ -31,7 +36,13 @@ export function fullMapBattlefieldVersion(mapVersion: FullMapVersion): typeof FU
 }
 
 export function fullMapVersionForCombatRules(rulesVersion: string): FullMapVersion {
-  return rulesVersion === FULL_MAP_COMBAT_RULES_V2 ? FULL_MAP_VERSION_V2 : FULL_MAP_VERSION
+  if (rulesVersion === FULL_MAP_COMBAT_RULES_V2 || rulesVersion === FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES) {
+    return FULL_MAP_VERSION_V2
+  }
+  if (rulesVersion === FULL_MAP_COMBAT_RULES || rulesVersion === UNIT_ATTACK_RANGES_COMBAT_RULES) {
+    return FULL_MAP_VERSION
+  }
+  return FULL_MAP_VERSION
 }
 
 export type { TacticalDeployment } from './battlePreparationRoutes'

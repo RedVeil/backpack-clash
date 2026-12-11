@@ -1,4 +1,11 @@
-export { PROVISIONAL_PROCEDURAL_BATTLEFIELD, type ProceduralBattlefieldConfig } from './battlefieldRules'
+export {
+  FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
+  PROVISIONAL_PROCEDURAL_BATTLEFIELD,
+  UNIT_ATTACK_RANGES_COMBAT_RULES,
+  isUnitAttackRangesCombatRules,
+  type ProceduralBattlefieldConfig,
+  type SupportedCombatRules,
+} from './battlefieldRules'
 export { ConfigValidationError } from './errors'
 export type { ConfigIssue, ConfigIssueCode } from './errors'
 export { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
@@ -20,12 +27,16 @@ export {
   REVISED_KEEP, revisedGridBuildings, revisedGridDevelopmentConfig, revisedGridFootprint,
 } from './revisedGridCatalogue'
 export {
+  applyCompactUnitAttackRanges,
+  stripUnitAttackFields,
   fullMapDevelopmentConfig,
   fullMapV1DevelopmentConfig,
+  fullMapV2CombatDevelopmentConfig,
   proceduralCombatDevelopmentConfig,
   proceduralDevelopmentConfig,
   REVISED_GRID_KEEP,
   revisedGridCombatDevelopmentConfig,
+  unitAttackRangesDevelopmentConfig,
   SMALL_START_KEEP,
   smallStartDevelopmentConfig,
 } from './proceduralDev'

@@ -1,7 +1,11 @@
 import { cpus } from 'node:os'
 import { it } from 'vitest'
 import { createTerrainMovement, type MovementBuilding } from '../battlefield/movement'
-import { fullMapDevelopmentConfig, fullMapV1DevelopmentConfig, proceduralCombatDevelopmentConfig } from '../config'
+import {
+  fullMapV1DevelopmentConfig,
+  fullMapV2CombatDevelopmentConfig,
+  proceduralCombatDevelopmentConfig,
+} from '../config'
 import { FULL_MAP_VERSION_V2 } from '../territory/fullMap'
 import { buildProceduralFixture } from '../content/proceduralRivals'
 import { evaluateOffers } from '../market'
@@ -114,7 +118,7 @@ it.skipIf(import.meta.env.MODE !== 'full-map-bench')('compares parcel, E02.8 and
   for (const [model, config] of [
     ['parcel', proceduralCombatDevelopmentConfig()],
     ['full map v1', fullMapV1DevelopmentConfig()],
-    ['full map v2', fullMapDevelopmentConfig()],
+    ['full map v2', fullMapV2CombatDevelopmentConfig()],
   ] as const) {
     const rules = prepareRules(config)
     const fingerprint = fingerprintBalance(config)

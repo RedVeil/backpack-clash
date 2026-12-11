@@ -24,6 +24,24 @@ export function assertFrameMirror(forward: GridFrame, reverse: GridFrame, width:
       throw new Error(`${context}: path tile ${i / 2} differs`)
     }
   }
+  const attacks = forward.attacks ?? []
+  const mirrored = reverse.attacks ?? []
+  if (attacks.length !== mirrored.length) {
+    throw new Error(`${context}: attack flash count ${attacks.length} vs ${mirrored.length}`)
+  }
+  for (let i = 0; i < attacks.length; i++) {
+    const a = attacks[i]!
+    const b = mirrored[i]!
+    if (
+      Math.abs(reflectPoint(a.fromX, width) - b.fromX) > 1e-9
+      || a.fromY !== b.fromY
+      || Math.abs(reflectPoint(a.toX, width) - b.toX) > 1e-9
+      || a.toY !== b.toY
+      || a.kind !== b.kind
+    ) {
+      throw new Error(`${context}: attack flash ${i} differs: ${JSON.stringify([a, b])}`)
+    }
+  }
 }
 
 export function assertBattleMirror(battle: ProceduralBattle, context: string, duration?: number) {
