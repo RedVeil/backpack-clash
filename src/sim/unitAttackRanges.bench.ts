@@ -1,29 +1,36 @@
-import { describe, expect, it } from 'vitest'
-import { UNIT_ATTACK_RANGES_COMBAT_RULES, unitAttackRangesDevelopmentConfig } from '../config'
+import { expect, it } from 'vitest'
+import { UNIT_ATTACK_RANGES_COMBAT_RULES } from '../config'
 import { fixtureCity, grassConfig, placeFixture, prepared } from './bench/terrainScenarios'
 import { observePreparedSiege, resolvePreparedSiege } from './fight'
 import { prepareRules } from './rules'
 
 function mixedArmyBattle() {
-  const config = unitAttackRangesDevelopmentConfig()
+  const config = grassConfig(4, 18)
+  const territory = config.territory
+  if (territory?.mode !== 'procedural' || !territory.battlefield) throw new Error('Expected procedural battle settings.')
+  config.territory = {
+    ...territory,
+    battlefield: { ...territory.battlefield, combatRules: UNIT_ATTACK_RANGES_COMBAT_RULES },
+  }
   config.buildings.archery = { ...config.buildings.archery!, interval: 0.5 }
   config.buildings.barracks = { ...config.buildings.barracks!, interval: 0.5 }
   config.buildings.catapultWorks = { ...config.buildings.catapultWorks!, interval: 0.8 }
   const rules = prepareRules(config)
-  expect(rules.territory.procedural?.battlefield.combatRules).toBe(UNIT_ATTACK_RANGES_COMBAT_RULES)
-  const left = fixtureCity(12, 14)
-  const right = fixtureCity(13, 14)
-  placeFixture(left, rules, 'keep', 0, 4)
-  placeFixture(right, rules, 'keep', 0, 4)
-  placeFixture(left, rules, 'archery', 7, 3)
-  placeFixture(left, rules, 'catapultWorks', 7, 6)
-  placeFixture(right, rules, 'barracks', 7, 4)
-  placeFixture(right, rules, 'farm', 9, 4)
+  const left = fixtureCity(12, 18)
+  const right = fixtureCity(13, 18)
+  placeFixture(left, rules, 'keep', 0, 6)
+  placeFixture(right, rules, 'keep', 0, 6)
+  placeFixture(left, rules, 'archery', 7, 6)
+  placeFixture(left, rules, 'catapultWorks', 7, 9)
+  placeFixture(right, rules, 'barracks', 7, 6)
+  placeFixture(right, rules, 'farm', 9, 6)
   return prepared(left, right, rules)
 }
 
-describe.skipIf(import.meta.env.MODE !== 'bench')('unit attack ranges benchmark', { timeout: 120_000 }, () => {
-  it('reports headless timing on a mixed ranged and siege fixture', () => {
+it.skipIf(import.meta.env.MODE !== 'bench')(
+  'reports headless timing on a mixed ranged and siege fixture',
+  { timeout: 120_000 },
+  () => {
     const field = mixedArmyBattle()
     const headless = performance.now()
     resolvePreparedSiege(field)
@@ -47,5 +54,5 @@ describe.skipIf(import.meta.env.MODE !== 'bench')('unit attack ranges benchmark'
       }),
     )
     expect(headlessMs).toBeGreaterThan(0)
-  })
-})
+  },
+)
