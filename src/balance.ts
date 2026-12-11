@@ -23,6 +23,8 @@ export type UnitRole = 'hq' | 'raid' | 'assault' | 'ranged' | 'siege' | 'antiCav
 /** Path / target brain for a unit kind. */
 export type UnitOrder = 'smash' | 'rush' | 'hunt' | 'loot' | 'siege'
 
+export type UnitAttackKind = 'melee' | 'ranged'
+
 export type UnitDef = {
   hp: number
   damage: number
@@ -34,6 +36,11 @@ export type UnitDef = {
   peelToUnits: boolean
   /** Allowed to assault buildings (hunt still waits until no foes remain). */
   attackBuildings: boolean
+  /** Logical cells of damage reach. Provisional 14×14 city values; rescale after E02.9. */
+  attackRange: number
+  /** Tiles before peeling to a foe. Independent of attackRange. */
+  acquisitionRange: number
+  attackKind: UnitAttackKind
   label: string
 }
 
@@ -159,6 +166,9 @@ export const balance = {
       order: 'smash' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 1,
+      acquisitionRange: 3,
+      attackKind: 'melee' as UnitAttackKind,
       label: 'Guard',
     },
     raider: {
@@ -170,6 +180,9 @@ export const balance = {
       order: 'loot' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 1,
+      acquisitionRange: 3,
+      attackKind: 'melee' as UnitAttackKind,
       label: 'Raider',
     },
     pikeman: {
@@ -181,6 +194,9 @@ export const balance = {
       order: 'smash' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 2,
+      acquisitionRange: 3,
+      attackKind: 'melee' as UnitAttackKind,
       label: 'Pikeman',
     },
     archer: {
@@ -192,6 +208,9 @@ export const balance = {
       order: 'hunt' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 4,
+      acquisitionRange: 7,
+      attackKind: 'ranged' as UnitAttackKind,
       label: 'Archer',
     },
     crossbow: {
@@ -203,6 +222,9 @@ export const balance = {
       order: 'hunt' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 5,
+      acquisitionRange: 7,
+      attackKind: 'ranged' as UnitAttackKind,
       label: 'Crossbow',
     },
     longbow: {
@@ -214,6 +236,9 @@ export const balance = {
       order: 'hunt' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 6,
+      acquisitionRange: 7,
+      attackKind: 'ranged' as UnitAttackKind,
       label: 'Longbow',
     },
     skirmisher: {
@@ -225,6 +250,9 @@ export const balance = {
       order: 'loot' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 2,
+      acquisitionRange: 3,
+      attackKind: 'ranged' as UnitAttackKind,
       label: 'Skirmisher',
     },
     lightCav: {
@@ -236,6 +264,9 @@ export const balance = {
       order: 'rush' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 1,
+      acquisitionRange: 3,
+      attackKind: 'melee' as UnitAttackKind,
       label: 'Light Cav',
     },
     heavyCav: {
@@ -247,6 +278,9 @@ export const balance = {
       order: 'smash' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 1,
+      acquisitionRange: 3,
+      attackKind: 'melee' as UnitAttackKind,
       label: 'Heavy Cav',
     },
     horseArcher: {
@@ -258,6 +292,9 @@ export const balance = {
       order: 'hunt' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 4,
+      acquisitionRange: 7,
+      attackKind: 'ranged' as UnitAttackKind,
       label: 'Horse Archer',
     },
     ram: {
@@ -269,6 +306,9 @@ export const balance = {
       order: 'siege' as UnitOrder,
       peelToUnits: false,
       attackBuildings: true,
+      attackRange: 1,
+      acquisitionRange: 3,
+      attackKind: 'melee' as UnitAttackKind,
       label: 'Ram',
     },
     catapult: {
@@ -280,6 +320,9 @@ export const balance = {
       order: 'siege' as UnitOrder,
       peelToUnits: false,
       attackBuildings: true,
+      attackRange: 9,
+      acquisitionRange: 7,
+      attackKind: 'ranged' as UnitAttackKind,
       label: 'Catapult',
     },
     ballista: {
@@ -291,6 +334,9 @@ export const balance = {
       order: 'siege' as UnitOrder,
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 8,
+      acquisitionRange: 7,
+      attackKind: 'ranged' as UnitAttackKind,
       label: 'Ballista',
     },
   } satisfies Record<UnitKind, UnitDef>,

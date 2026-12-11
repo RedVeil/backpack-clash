@@ -1,6 +1,5 @@
 import type { BuildingKind, UnitKind, UnitOrder, UnitRole } from '../balance'
 import {
-  engageRangeFor,
   isEcoKind,
   isMilitaryKind,
   isTowerKind,
@@ -55,7 +54,7 @@ export function unitTooltip(
   const lines = [
     `<strong>${spec.label}</strong>`,
     `${orderName(spec.order)} · ${roleName(spec.role)}`,
-    `Aggro ${engageRangeFor(rules, spec.role)} · Peel ${spec.peelToUnits ? 'on' : 'off'} · Buildings ${spec.attackBuildings ? 'on' : 'off'}`,
+    `Attack ${spec.attackRange} (${spec.attackKind}) · Aggro ${spec.acquisitionRange} · Peel ${spec.peelToUnits ? 'on' : 'off'} · Buildings ${spec.attackBuildings ? 'on' : 'off'}`,
     `HP ${Math.max(0, Math.round(hp))}/${spec.hp}`,
     `DMG ${spec.damage} · ${spec.interval}s · Spd ${spec.speed}`,
   ]

@@ -111,6 +111,14 @@ export type UnitMark = {
   pathTiles: number
 }
 
+export type UnitAttackVisual = Readonly<{
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  kind: 'melee' | 'ranged'
+}>
+
 export type GridFrame = {
   hp: number[]
   /** 0..1 production/attack clock progress toward the next pulse. */
@@ -121,6 +129,8 @@ export type GridFrame = {
    * One buffer per side so a long fight does not allocate a path array per unit.
    */
   path: Int16Array
+  /** Present when E06.1 unit attack-range combat recorded strikes on this frame. */
+  attacks?: readonly UnitAttackVisual[]
 }
 
 export type FightFrame = {

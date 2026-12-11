@@ -43,6 +43,7 @@ Rock and water are permanent. No hills or elevation. Exact line-of-sight endpoin
 
 - Combat assembles both complete maps, with the opposing half reflected so the neutral halves meet at the centre. The development field is 36×14 from the first battle.
 - Locked and owned tiles of the same terrain have identical movement and ranged behavior. Combat deploys units from actual military buildings.
+- Unit damage reach is configured per catalogue unit (`attackKind`, `attackRange`, `acquisitionRange`), independent of peel role defaults. Prepared combat opts in through `procedural-combat:unit-attack-ranges-v1`; legacy and earlier procedural rules keep the prior melee gate. Provisional range tables and E02.9 rescaling notes are in [UNIT_ATTACK_RANGES](../architecture/UNIT_ATTACK_RANGES.md).
 - Permanent geography is checked for routes, including headquarters and military deployment reachability. Buildings can create tactical obstructions. Incompatible geography is a preparation failure and opponent selection can try another opponent.
 
 ### Buildings on land

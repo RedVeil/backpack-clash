@@ -144,6 +144,9 @@ describe('configuration schema', () => {
       order: 'smash',
       peelToUnits: true,
       attackBuildings: true,
+      attackRange: 1,
+      acquisitionRange: 3,
+      attackKind: 'melee',
       label: 'Militia',
     }
     const sealed = loadConfig(body)

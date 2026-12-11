@@ -1,4 +1,9 @@
-export { PROVISIONAL_PROCEDURAL_BATTLEFIELD, type ProceduralBattlefieldConfig } from './battlefieldRules'
+export {
+  PROVISIONAL_PROCEDURAL_BATTLEFIELD,
+  UNIT_ATTACK_RANGES_COMBAT_RULES,
+  type ProceduralBattlefieldConfig,
+  type SupportedCombatRules,
+} from './battlefieldRules'
 export { ConfigValidationError } from './errors'
 export type { ConfigIssue, ConfigIssueCode } from './errors'
 export { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
@@ -16,7 +21,14 @@ export {
 export { loadCurrentConfig } from './current'
 export { upgradeToSchema2 } from './migrate'
 export { COMPACT_KEEP, compactBuildings, compactDevelopmentConfig, compactFootprint } from './compactCatalogue'
-export { proceduralCombatDevelopmentConfig, fullMapDevelopmentConfig, proceduralDevelopmentConfig, SMALL_START_KEEP, smallStartDevelopmentConfig } from './proceduralDev'
+export {
+  proceduralCombatDevelopmentConfig,
+  fullMapDevelopmentConfig,
+  unitAttackRangesDevelopmentConfig,
+  proceduralDevelopmentConfig,
+  SMALL_START_KEEP,
+  smallStartDevelopmentConfig,
+} from './proceduralDev'
 export type { ProceduralDevOptions } from './proceduralDev'
 export {
   MARKET_PARCEL_PLACEHOLDER_ID,

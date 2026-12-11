@@ -1,5 +1,10 @@
 import { FULL_MAP_VERSION } from '../territory/fullMap'
-import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES, PROVISIONAL_PROCEDURAL_BATTLEFIELD } from './battlefieldRules'
+import {
+  FULL_MAP_COMBAT_RULES,
+  PROCEDURAL_COMBAT_RULES,
+  PROVISIONAL_PROCEDURAL_BATTLEFIELD,
+  UNIT_ATTACK_RANGES_COMBAT_RULES,
+} from './battlefieldRules'
 import { balance } from '../balance'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 import { compactBuildings, COMPACT_KEEP } from './compactCatalogue'
@@ -158,6 +163,22 @@ export function proceduralCombatDevelopmentConfig(): GameConfig {
     territory: {
       ...territory,
       battlefield: { ...PROVISIONAL_PROCEDURAL_BATTLEFIELD, combatRules: PROCEDURAL_COMBAT_RULES },
+    },
+  }
+}
+
+/** E06.1 development settings with independent unit attack ranges on the full map. */
+export function unitAttackRangesDevelopmentConfig(): GameConfig {
+  const config = fullMapDevelopmentConfig()
+  const territory = config.territory
+  if (territory?.mode !== 'procedural' || !territory.battlefield) {
+    throw new Error('Unit attack ranges need procedural full-map battle settings.')
+  }
+  return {
+    ...config,
+    territory: {
+      ...territory,
+      battlefield: { ...territory.battlefield, combatRules: UNIT_ATTACK_RANGES_COMBAT_RULES },
     },
   }
 }

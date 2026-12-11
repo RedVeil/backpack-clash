@@ -13,6 +13,8 @@ import type { ProceduralBattlefieldConfig } from './battlefieldRules'
  * Optional building fields are the ones the current catalogue already uses.
  * Incompatible changes to documents require a schema version bump.
  */
+export type UnitAttackKind = 'melee' | 'ranged'
+
 export type UnitConfig = {
   readonly hp: number
   readonly damage: number
@@ -22,6 +24,9 @@ export type UnitConfig = {
   readonly order: UnitOrder
   readonly peelToUnits: boolean
   readonly attackBuildings: boolean
+  readonly attackRange: number
+  readonly acquisitionRange: number
+  readonly attackKind: UnitAttackKind
   readonly label: string
 }
 

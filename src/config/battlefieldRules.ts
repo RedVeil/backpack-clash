@@ -9,8 +9,16 @@ export const PROCEDURAL_COMBAT_RULES = 'procedural-combat:v1' as const
 
 export const FULL_MAP_COMBAT_RULES = 'procedural-combat:full-map-v1' as const
 
+/** E06.1 unit attack ranges and ranged strikes on the prepared battlefield. */
+export const UNIT_ATTACK_RANGES_COMBAT_RULES = 'procedural-combat:unit-attack-ranges-v1' as const
+
+export type SupportedCombatRules =
+  | typeof PROCEDURAL_COMBAT_RULES
+  | typeof FULL_MAP_COMBAT_RULES
+  | typeof UNIT_ATTACK_RANGES_COMBAT_RULES
+
 export type ProceduralBattlefieldConfig = Readonly<{
-  combatRules?: typeof PROCEDURAL_COMBAT_RULES | typeof FULL_MAP_COMBAT_RULES
+  combatRules?: SupportedCombatRules
   separation: Readonly<{ min: number; max: number }>
   minHeight: number
   maxWidth: number
@@ -30,7 +38,12 @@ export function validateBattlefieldSection(value: unknown, issues: ConfigIssue[]
   const path = 'territory.battlefield'
   const section = object(value, ['combatRules', 'separation', 'minHeight', 'maxWidth', 'maxHeight', 'neutral'], path, issues)
   if (!section) return
-  if (Object.hasOwn(section, 'combatRules') && section.combatRules !== PROCEDURAL_COMBAT_RULES && section.combatRules !== FULL_MAP_COMBAT_RULES) {
+  if (
+    Object.hasOwn(section, 'combatRules')
+    && section.combatRules !== PROCEDURAL_COMBAT_RULES
+    && section.combatRules !== FULL_MAP_COMBAT_RULES
+    && section.combatRules !== UNIT_ATTACK_RANGES_COMBAT_RULES
+  ) {
     issues.push({ code: 'type', path: `${path}.combatRules`, message: 'Unsupported procedural combat rules.' })
   }
   const width = integer(section.maxWidth, 2, BATTLEFIELD_LIMITS.maxWidth, `${path}.maxWidth`, issues)

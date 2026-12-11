@@ -1,4 +1,4 @@
-import type { BuildingKind, Facing, UnitKind, UnitOrder, UnitRole } from '../balance'
+import type { BuildingKind, Facing, UnitAttackKind, UnitKind, UnitOrder, UnitRole } from '../balance'
 import {
   engageRangeFor,
   isEcoKind,
@@ -24,6 +24,7 @@ import type { Battlefield } from '../battlefield'
 import {
   checkRangedEligibility,
   compareRangedPosition,
+  findRangedBuildingTarget,
   PROVISIONAL_FOREST_POLICY,
   rangedCentroid,
   rangedCentroidDistanceSquared,
@@ -33,7 +34,12 @@ import {
   type RangedTerrainRules,
 } from '../battlefield/ranged'
 import { prepareBattle, type BattleCity, type BattlePreparationFailure, type PreparedBattle, type PreparedBuilding, type ProceduralBattle } from './battlePreparation'
-import { assertBattleSupported, UnsupportedBattleModeError } from './battleMode'
+import {
+  withinRangedAttackDistance,
+  type LogicalCell,
+} from '../battlefield/attack'
+import { assertBattleSupported, unitAttackRangesCombatEnabled, UnsupportedBattleModeError } from './battleMode'
+import { canUnitDamageUnit, canUnitDamageUnitWithSight, unitCombatStats } from './unitCombat'
 import { shippedRules, type SimRules } from './rules'
 import { authoredOutput, outputCell } from './facing'
 import type {
@@ -106,6 +112,9 @@ type Unit = {
   order: UnitOrder
   peelToUnits: boolean
   attackBuildings: boolean
+  attackRange: number
+  acquisitionRange: number
+  attackKind: UnitAttackKind
   /** The occupied tile, set at spawn or when a move is committed. Also anchors LOS. */
   cell: Readonly<Cell>
   /** Continuous world coordinates, currently the centre of the occupied tile. */
@@ -178,12 +187,23 @@ type FlowCache = {
   costs: Record<FlowKind, [CostSlot, CostSlot]>
 }
 
+export type UnitAttackFlash = Readonly<{
+  side: 0 | 1
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  kind: UnitAttackKind
+}>
+
 type BattleGrid = {
   buildings: SimBuilding[]
   occ: Uint16Array | Uint32Array
   /** 0 = empty, else unit index + 1. */
   unitOcc: Uint16Array | Uint32Array
   units: Unit[]
+  /** Populated during the tick when unit attack-range combat is active. */
+  attackFlashes: UnitAttackFlash[]
   smash: FlowSet
   rush: FlowSet
   loot: FlowSet
@@ -286,6 +306,7 @@ function makeGrid(buildings: SimBuilding[], rules: SimRules): LegacyGrid {
     maskScratch: [new Uint8Array(cells), new Uint8Array(cells)],
     geometry,
     rules,
+    attackFlashes: [],
   }
 }
 
@@ -326,6 +347,7 @@ function makeTerrainGrid(battle: ProceduralBattle, probe: Probe | null): Terrain
       battlefield.neutral.x + towerNeutralReach,
       battlefield.neutral.x + battlefield.neutral.w - towerNeutralReach,
     ],
+    attackFlashes: [],
   }
 }
 
@@ -586,6 +608,9 @@ function emitUnit(grid: Grid, building: SimBuilding, out: Cell) {
     order: unitSpec.order,
     peelToUnits: unitSpec.peelToUnits,
     attackBuildings: unitSpec.attackBuildings,
+    attackRange: unitSpec.attackRange,
+    acquisitionRange: unitSpec.acquisitionRange,
+    attackKind: unitSpec.attackKind,
     cell: out,
     x: pos.x,
     y: pos.y,
@@ -755,6 +780,7 @@ function runSiege(
     // Equal remaining distance used to fall through to array order, which is
     // player-spawned units first. Those units moved before their mirrors and
     // changed the later melee check. Same-distance units now plan together.
+    grid.attackFlashes = []
     const movementStarted = probe ? performance.now() : 0
     if (resolveUnits(grid, slots, probe)) dirty = true
     if (probe) probe.observation.meter.movementMs += performance.now() - movementStarted
@@ -1588,6 +1614,71 @@ function engageRangeOf(rules: SimRules, unit: Unit): number {
   return engageRangeFor(rules, unit.role)
 }
 
+function acquisitionRangeOf(grid: Grid, unit: Unit): number {
+  if (unit.order === 'hunt') return grid.geometry.width + grid.geometry.height
+  if (unitAttackRangesCombatEnabled(grid.rules)) return unit.acquisitionRange
+  return engageRangeOf(grid.rules, unit)
+}
+
+function unitOccupancyView(grid: Grid) {
+  return {
+    cellsOf(unit: { readonly cell: LogicalCell }) {
+      return [unit.cell] as const
+    },
+    buildingBlocksTile(x: number, y: number) {
+      if (x < 0 || y < 0 || x >= grid.geometry.width || y >= grid.geometry.height) return true
+      const index = mapIndex(grid, x, y)
+      if (grid.occ[index] !== 0) return true
+      if (grid.mode === 'procedural') return !grid.movement.canStandAt(index)
+      return false
+    },
+    unitOn(x: number, y: number) {
+      const occupant = unitAt(grid, x, y)
+      return occupant !== null && occupant.hp > 0
+    },
+  }
+}
+
+function rangedUnitSightClear(grid: TerrainGrid, side: 0 | 1, origin: RangedEndpoint, target: RangedEndpoint): boolean {
+  return checkRangedEligibility(grid.battlefield, { origin, target }, grid.rangedTerrain, {
+    buildingAt: grid.buildingAt,
+    shooterSide: side,
+    shootOverFriendlyWalls: false,
+  }).eligible
+}
+
+function canStrikeEnemyUnit(grid: Grid, unit: Unit, foe: Unit): boolean {
+  if (!unitAttackRangesCombatEnabled(grid.rules)) {
+    const from = tileOf(unit)
+    const to = tileOf(foe)
+    const manhattan = Math.abs(from.x - to.x) + Math.abs(from.y - to.y)
+    return manhattan === 1 || Math.hypot(unit.x - foe.x, unit.y - foe.y) <= grid.rules.meleeRange
+  }
+  const view = unitOccupancyView(grid)
+  if (grid.mode === 'procedural' && unit.attackKind === 'ranged') {
+    return canUnitDamageUnitWithSight(
+      unit,
+      foe,
+      grid.rules,
+      view,
+      (origin, target) => rangedUnitSightClear(grid, unit.side, origin, target),
+    )
+  }
+  return canUnitDamageUnit(unit, foe, grid.rules, view)
+}
+
+function recordAttackFlash(grid: Grid, unit: Unit, targetX: number, targetY: number, kind: UnitAttackKind) {
+  if (!unitAttackRangesCombatEnabled(grid.rules)) return
+  grid.attackFlashes.push({
+    side: unit.side,
+    fromX: unit.x,
+    fromY: unit.y,
+    toX: targetX,
+    toY: targetY,
+    kind,
+  })
+}
+
 function shouldSeekUnits(unit: Unit): boolean {
   return unit.order === 'hunt' || unit.peelToUnits
 }
@@ -1627,8 +1718,7 @@ function flowForUnit(grid: Grid, unit: Unit): FlowSet | null {
 }
 
 function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | null {
-  // The ranged role changes acquisition radius. All current unit strikes use the same melee gate.
-  const range = unit.order === 'hunt' ? grid.geometry.width + grid.geometry.height : engageRangeOf(grid.rules, unit)
+  const range = acquisitionRangeOf(grid, unit)
   const aimStarted = probe ? performance.now() : 0
   const foe =
     unit.order === 'hunt'
@@ -1639,12 +1729,11 @@ function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | nul
     probe.observation.meter.targetingCalls += 1
   }
   if (!foe) return null
-  const from = tileOf(unit)
-  const to = tileOf(foe)
-  const manhattan = Math.abs(from.x - to.x) + Math.abs(from.y - to.y)
-  if (manhattan === 1 || Math.hypot(unit.x - foe.x, unit.y - foe.y) <= grid.rules.meleeRange) {
+  if (canStrikeEnemyUnit(grid, unit, foe)) {
     return { unit, step: { kind: 'stay' }, strikeUnit: foe, strikeBuilding: null, buildingNeedsAdjacent: false }
   }
+  const from = tileOf(unit)
+  const to = tileOf(foe)
   let bestAdj: { x: number; y: number } | null = null
   let bestD = Number.POSITIVE_INFINITY
   const order = SIDE_NEIGHBOR_INDEX[unit.side]
@@ -1667,6 +1756,53 @@ function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | nul
     strikeBuilding: null,
     buildingNeedsAdjacent: false,
   }
+}
+
+function planRangedBuildingStrike(grid: Grid, unit: Unit): UnitPlan | null {
+  if (!unitAttackRangesCombatEnabled(grid.rules) || grid.mode !== 'procedural') return null
+  if (!unit.attackBuildings || unit.attackKind !== 'ranged') return null
+  if (unit.order === 'hunt' && livingEnemyUnits(grid, unit.side)) return null
+  const origin: RangedEndpoint = { x: unit.cell.x + 0.5, y: unit.cell.y + 0.5, cell: unit.cell }
+  const stats = unitCombatStats(grid.rules, unit.kind)
+  const buildingRules = {
+    buildingAt: grid.buildingAt,
+    shooterSide: unit.side,
+    shootOverFriendlyWalls: false,
+  }
+  let best: SimBuilding | null = null
+  let bestDist = Number.POSITIVE_INFINITY
+  for (const building of grid.buildings) {
+    if (building.side === unit.side || !building.alive) continue
+    if (!withinRangedAttackDistance([unit.cell], building.cells, stats.attackRange)) continue
+    const endpoint = findRangedBuildingTarget(
+      grid.battlefield,
+      origin,
+      { id: building.id, side: building.side, alive: building.alive, cells: building.cells },
+      grid.rangedTerrain,
+      buildingRules,
+    )
+    if (!endpoint) continue
+    const cell = endpoint.cell ?? unit.cell
+    const dx = cell.x - unit.cell.x
+    const dy = cell.y - unit.cell.y
+    const dist = dx * dx + dy * dy
+    if (dist < bestDist) {
+      bestDist = dist
+      best = building
+    }
+  }
+  if (!best) return null
+  return {
+    unit,
+    step: { kind: 'stay' },
+    strikeUnit: null,
+    strikeBuilding: best,
+    buildingNeedsAdjacent: false,
+  }
+}
+
+function hasRangedBuildingStrike(grid: Grid, unit: Unit): boolean {
+  return planRangedBuildingStrike(grid, unit) !== null
 }
 
 function progress(grid: Grid, unit: Unit): number {
@@ -1736,7 +1872,8 @@ function assignAttackSlots(grid: Grid): Map<Unit, AttackSlot> {
   for (const unit of ordered) {
     if (unit.hp <= 0) continue
     if (!canAssaultBuildings(grid, unit)) continue
-    if (shouldSeekUnits(unit) && nearestFoe(grid, unit, engageRangeOf(grid.rules, unit))) continue
+    if (shouldSeekUnits(unit) && nearestFoe(grid, unit, acquisitionRangeOf(grid, unit))) continue
+    if (unitAttackRangesCombatEnabled(grid.rules) && hasRangedBuildingStrike(grid, unit)) continue
     const building = contactBuilding(grid, unit)
     if (!building) continue
     // Mirrored cities reuse building ids. The key has to include the side or
@@ -1930,7 +2067,8 @@ function resolveUnits(grid: Grid, slots: Map<Unit, AttackSlot>, probe: Probe | n
       if (unit.hp <= 0) continue
       const slot = slots.get(unit) ?? null
       const engaged = shouldSeekUnits(unit) ? planEngage(grid, unit, probe) : null
-      plans.push(engaged ?? planMarch(grid, unit, slot))
+      const rangedSiege = engaged ? null : planRangedBuildingStrike(grid, unit)
+      plans.push(engaged ?? rangedSiege ?? planMarch(grid, unit, slot))
     }
     if (applyPlans(grid, plans)) dirty = true
   }
@@ -1980,12 +2118,38 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
   const buildingDamage: { target: SimBuilding; damage: number }[] = []
   for (const plan of plans) {
     if (plan.unit.hp <= 0) continue
-    if (plan.strikeUnit && plan.strikeUnit.hp > 0 && expendShot(plan.unit, grid.rules.tick)) {
-      unitDamage.push({ target: plan.strikeUnit, damage: plan.unit.damage })
+    if (plan.strikeUnit && plan.strikeUnit.hp > 0 && canStrikeEnemyUnit(grid, plan.unit, plan.strikeUnit)) {
+      if (expendShot(plan.unit, grid.rules.tick)) {
+        unitDamage.push({ target: plan.strikeUnit, damage: plan.unit.damage })
+        recordAttackFlash(grid, plan.unit, plan.strikeUnit.x, plan.strikeUnit.y, plan.unit.attackKind)
+      }
     }
     const building = plan.strikeBuilding
     if (!building || !building.alive) continue
     if (plan.buildingNeedsAdjacent && !adjacentToBuilding(plan.unit, building)) continue
+    if (
+      unitAttackRangesCombatEnabled(grid.rules)
+      && plan.unit.attackKind === 'ranged'
+      && grid.mode === 'procedural'
+      && !plan.buildingNeedsAdjacent
+    ) {
+      const origin: RangedEndpoint = {
+        x: plan.unit.cell.x + 0.5,
+        y: plan.unit.cell.y + 0.5,
+        cell: plan.unit.cell,
+      }
+      const endpoint = findRangedBuildingTarget(
+        grid.battlefield,
+        origin,
+        { id: building.id, side: building.side, alive: building.alive, cells: building.cells },
+        grid.rangedTerrain,
+        { buildingAt: grid.buildingAt, shooterSide: plan.unit.side, shootOverFriendlyWalls: false },
+      )
+      if (!endpoint || !expendShot(plan.unit, grid.rules.tick)) continue
+      buildingDamage.push({ target: building, damage: plan.unit.damage })
+      recordAttackFlash(grid, plan.unit, endpoint.x, endpoint.y, 'ranged')
+      continue
+    }
     if (expendShot(plan.unit, grid.rules.tick)) buildingDamage.push({ target: building, damage: plan.unit.damage })
   }
   for (const hit of unitDamage) hit.target.hp -= hit.damage
@@ -2113,7 +2277,7 @@ function emptyTrace(unit: Unit): Trace {
 /** Same priority as the tick: seek units, else attack slot, else flow field. */
 function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace {
   if (shouldSeekUnits(unit)) {
-    const range = unit.order === 'hunt' ? grid.geometry.width + grid.geometry.height : engageRangeOf(grid.rules, unit)
+    const range = acquisitionRangeOf(grid, unit)
     const foe =
       unit.order === 'hunt'
         ? nearestFoe(grid, unit, range, false)
@@ -2217,6 +2381,14 @@ function packSide(grid: Grid, side: 0 | 1, slots: Map<Unit, AttackSlot>): {
   return { units, path: Int16Array.from(chunks) }
 }
 
+function packAttackVisuals(grid: Grid, side: 0 | 1) {
+  if (!unitAttackRangesCombatEnabled(grid.rules) || grid.attackFlashes.length === 0) return undefined
+  const attacks = grid.attackFlashes
+    .filter((flash) => flash.side === side)
+    .map(({ fromX, fromY, toX, toY, kind }) => ({ fromX, fromY, toX, toY, kind }))
+  return attacks.length > 0 ? attacks : undefined
+}
+
 function snapshot(t: number, grid: Grid, player: BattleCity, enemy: BattleCity): FightFrame {
   const slots = assignAttackSlots(grid)
   const playerUnits = packSide(grid, 0, slots)
@@ -2234,6 +2406,7 @@ function snapshot(t: number, grid: Grid, player: BattleCity, enemy: BattleCity):
       }),
       units: playerUnits.units,
       path: playerUnits.path,
+      attacks: packAttackVisuals(grid, 0),
     },
     enemy: {
       hp: enemy.buildings.map((building) => {
@@ -2246,6 +2419,7 @@ function snapshot(t: number, grid: Grid, player: BattleCity, enemy: BattleCity):
       }),
       units: enemyUnits.units,
       path: enemyUnits.path,
+      attacks: packAttackVisuals(grid, 1),
     },
   }
 }

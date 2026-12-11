@@ -4,7 +4,7 @@
 import type { RegressionReference } from './record'
 
 export const regressionReference: RegressionReference = {
-  "balanceFingerprint": "71f237d3",
+  "balanceFingerprint": "292d797f",
   "scenarios": [
     {
       "id": "early-small",

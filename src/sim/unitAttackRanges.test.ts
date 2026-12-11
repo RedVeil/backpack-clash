@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest'
+import { UNIT_ATTACK_RANGES_COMBAT_RULES } from '../config'
+import { fixtureCity, grassConfig, placeFixture, prepared } from './bench/terrainScenarios'
+import { observePreparedSiege, resolvePreparedSiege } from './fight'
+import { prepareRules } from './rules'
+import type { TerrainKind } from '../territory'
+
+function attackRangeGrassConfig(separation = 2, minHeight = 14) {
+  const config = grassConfig(separation, minHeight)
+  const territory = config.territory
+  if (territory?.mode !== 'procedural' || !territory.battlefield) throw new Error('Expected procedural battle settings.')
+  return {
+    ...config,
+    territory: {
+      ...territory,
+      battlefield: { ...territory.battlefield, combatRules: UNIT_ATTACK_RANGES_COMBAT_RULES },
+    },
+  }
+}
+
+function duelBattle(
+  leftKind: 'barracks' | 'archery',
+  rightKind: 'barracks' | 'archery',
+  gap = 2,
+  leftTerrain?: (x: number, y: number) => TerrainKind,
+) {
+  const config = attackRangeGrassConfig(gap, 14)
+  config.buildings.archery = { ...config.buildings.archery!, interval: 0.5 }
+  config.buildings.barracks = { ...config.buildings.barracks!, interval: 0.5 }
+  const rules = prepareRules(config)
+  const left = fixtureCity(12, 14, leftTerrain)
+  const right = fixtureCity(13, 14)
+  placeFixture(left, rules, 'keep', 0, 4)
+  placeFixture(right, rules, 'keep', 0, 4)
+  placeFixture(left, rules, leftKind === 'archery' ? 'archery' : 'barracks', 7, 4)
+  placeFixture(right, rules, rightKind === 'archery' ? 'archery' : 'barracks', 7, 4)
+  return { rules, battle: prepared(left, right, rules) }
+}
+
+describe('procedural unit attack ranges', () => {
+  it('keeps legacy procedural combat rules unchanged', () => {
+    const config = grassConfig(2, 14)
+    const rules = prepareRules(config)
+    expect(rules.territory.procedural?.battlefield.combatRules).not.toBe(UNIT_ATTACK_RANGES_COMBAT_RULES)
+    const left = fixtureCity(12, 14)
+    const right = fixtureCity(13, 14)
+    placeFixture(left, rules, 'keep', 0, 4)
+    placeFixture(right, rules, 'keep', 0, 4)
+    const legacy = observePreparedSiege(prepared(left, right, rules), { duration: 3, replay: true }).result
+    expect(legacy.frames.length).toBeGreaterThan(0)
+  })
+
+  it('records attack flashes on replay under the versioned rules', () => {
+    const { battle } = duelBattle('archery', 'barracks', 4)
+    const result = resolvePreparedSiege(battle, { duration: 8, replay: true })
+    const withAttacks = result.frames.some(
+      (frame) => (frame.player.attacks?.length ?? 0) + (frame.enemy.attacks?.length ?? 0) > 0,
+    )
+    expect(withAttacks).toBe(true)
+  })
+
+  it('applies ranged damage without closing to legacy melee distance', () => {
+    const { rules, battle } = duelBattle('archery', 'barracks', 6)
+    const guardHp = rules.config.units.guard.hp
+    const result = resolvePreparedSiege(battle, { duration: 12, replay: true })
+    const guardHps = result.frames.flatMap((frame) =>
+      frame.enemy.units.filter((unit) => unit.kind === 'guard').map((unit) => unit.hp))
+    expect(guardHps.length).toBeGreaterThan(0)
+    expect(Math.min(...guardHps)).toBeLessThan(guardHp)
+    expect(result.frames.some((frame) => frame.player.attacks?.some((attack) => attack.kind === 'ranged'))).toBe(true)
+  })
+
+  it('respects forest obstruction for ranged shots in either side order', () => {
+    const { rules, battle } = duelBattle('archery', 'barracks', 4, (x, y) => (x === 11 && y === 4 ? 'forest' : 'grass'))
+    const damaged = (fight: ReturnType<typeof resolvePreparedSiege>) => {
+      const unit = fight.frames.flatMap((frame) => frame.enemy.units).find((entry) => entry.kind === 'guard')
+      return unit !== undefined && unit.hp < rules.config.units.guard.hp
+    }
+    const first = resolvePreparedSiege(battle, { duration: 5 })
+    const swapped = resolvePreparedSiege(
+      prepared(battle.cities[1], battle.cities[0], rules),
+      { duration: 5 },
+    )
+    expect(damaged(first)).toBe(false)
+    expect(damaged(swapped)).toBe(false)
+  })
+
+  it('allows catapult siege damage without melee contact slots', () => {
+    const config = attackRangeGrassConfig(4, 14)
+    config.buildings.workshop = { ...config.buildings.workshop!, interval: 0.5 }
+    const rules = prepareRules(config)
+    const attacker = fixtureCity(12, 14)
+    const defender = fixtureCity(13, 14)
+    placeFixture(attacker, rules, 'keep', 0, 4)
+    placeFixture(defender, rules, 'keep', 0, 4)
+    const farmId = placeFixture(defender, rules, 'farm', 9, 4)
+    placeFixture(attacker, rules, 'catapultWorks', 6, 4)
+    const battle = prepared(attacker, defender, rules)
+    const farmHp = rules.config.buildings.farm.hp
+    const farmIndex = defender.buildings.findIndex((building) => building.id === farmId)
+    expect(farmIndex).toBeGreaterThanOrEqual(0)
+    const result = resolvePreparedSiege(battle, { duration: 40, replay: false })
+    const damagedFarm = result.frames.some((frame) => frame.enemy.hp[farmIndex]! < farmHp)
+    expect(damagedFarm || result.enemyDestroyedIds.includes(farmId)).toBe(true)
+  })
+})

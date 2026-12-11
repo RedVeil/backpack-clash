@@ -62,7 +62,10 @@ const BUILDING_KEYS = [
 ] as const
 
 const UNIT_KEYS = [
+  'acquisitionRange',
   'attackBuildings',
+  'attackKind',
+  'attackRange',
   'damage',
   'hp',
   'interval',
@@ -72,6 +75,8 @@ const UNIT_KEYS = [
   'role',
   'speed',
 ] as const
+
+const UNIT_ATTACK_KIND_SET = { melee: true, ranged: true } as const
 
 const UPGRADE_KEYS = ['cost', 'into'] as const
 
@@ -92,6 +97,7 @@ const UNIT_ORDER_SET = {
 } as const satisfies Record<UnitOrder, true>
 const UNIT_ROLES = Object.keys(UNIT_ROLE_SET) as (keyof typeof UNIT_ROLE_SET)[]
 const UNIT_ORDERS = Object.keys(UNIT_ORDER_SET) as (keyof typeof UNIT_ORDER_SET)[]
+const UNIT_ATTACK_KINDS = Object.keys(UNIT_ATTACK_KIND_SET) as (keyof typeof UNIT_ATTACK_KIND_SET)[]
 
 type NumRule = {
   integer?: boolean
@@ -591,6 +597,21 @@ function readUnits(record: Record<string, unknown>, issues: ConfigIssue[]): Read
     requireEnum(spec, 'order', issues, UNIT_ORDERS, path)
     requireBoolean(spec, 'peelToUnits', issues, path)
     requireBoolean(spec, 'attackBuildings', issues, path)
+    requireEnum(spec, 'attackKind', issues, UNIT_ATTACK_KINDS, path)
+    requireNumber(
+      spec,
+      'attackRange',
+      issues,
+      { integer: true, min: CONFIG_LIMITS.reach.min + 1, max: CONFIG_LIMITS.distance.max },
+      path,
+    )
+    requireNumber(
+      spec,
+      'acquisitionRange',
+      issues,
+      { exclusiveMin: true, min: CONFIG_LIMITS.distance.minExclusive, max: CONFIG_LIMITS.distance.max },
+      path,
+    )
     requireLabel(spec, 'label', issues, path)
   }
   return ids

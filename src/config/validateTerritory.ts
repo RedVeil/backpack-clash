@@ -1,5 +1,9 @@
 import { fullMapConfigIssue, type FullMapConfig } from '../territory/generate/fullMap'
-import { FULL_MAP_COMBAT_RULES, type ProceduralBattlefieldConfig } from './battlefieldRules'
+import {
+  FULL_MAP_COMBAT_RULES,
+  UNIT_ATTACK_RANGES_COMBAT_RULES,
+  type ProceduralBattlefieldConfig,
+} from './battlefieldRules'
 import { validatePricing, validateMarketConfig } from '../market/pricing'
 import { MAX_GENERATION_ATTEMPTS, MAX_OFFER_COUNT } from '../market/types'
 import type { MarketConfig, PricingParams } from '../market/types'
@@ -84,8 +88,11 @@ export function validateTerritorySection(
       headquartersGrass: { width: keep.w, height: keep.h },
     })
     if (reason) issues.push({ code: 'range', path: 'territory.fullMap', message: reason })
-    else if (!fullMap || !field || field.combatRules !== FULL_MAP_COMBAT_RULES ||
-        fullMap.width > limits.maxWidth || fullMap.height > limits.maxHeight ||
+    else if (
+      !fullMap
+      || !field
+      || (field.combatRules !== FULL_MAP_COMBAT_RULES && field.combatRules !== UNIT_ATTACK_RANGES_COMBAT_RULES)
+      || fullMap.width > limits.maxWidth || fullMap.height > limits.maxHeight ||
         2 * (fullMap.width + fullMap.neutralWidth) > field.maxWidth ||
         fullMap.height > field.maxHeight || fullMap.height < field.neutral.minRoutes) {
       issues.push({ code: 'contradiction', path: 'territory.fullMap', message: 'Full-map dimensions and combat rules must fit the battlefield and territory limits.' })
