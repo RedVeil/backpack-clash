@@ -1,7 +1,12 @@
 import { cpus } from 'node:os'
 import { it } from 'vitest'
 import { createTerrainMovement, type MovementBuilding } from '../battlefield/movement'
-import { fullMapDevelopmentConfig, proceduralCombatDevelopmentConfig } from '../config'
+import {
+  fullMapV1DevelopmentConfig,
+  fullMapV2CombatDevelopmentConfig,
+  proceduralCombatDevelopmentConfig,
+} from '../config'
+import { FULL_MAP_VERSION_V2 } from '../territory/fullMap'
 import { buildProceduralFixture } from '../content/proceduralRivals'
 import { evaluateOffers } from '../market'
 import { canonicalJson, captureCityContent, fingerprintBalance } from '../snapshot'
@@ -28,7 +33,10 @@ function fixture(rules: SimRules, seed: number, stage: number) {
   let run = createRunWithRules(rules, { seed: formatSeed(seed) })
   // Measurement budget lets both systems field the same building recipes.
   run = { ...run, city: { ...run.city, gold: 600 } }
-  while (additionalTileCount(run.city.territory) < [0, 16, 38][stage]) {
+  const targets = rules.territory.procedural?.fullMap?.version === FULL_MAP_VERSION_V2
+    ? [0, 24, 57]
+    : [0, 16, 38]
+  while (additionalTileCount(run.city.territory) < targets[stage]) {
     const map = run.city.territory.map
     if (map) {
       const tile = mapTiles(map).filter(tile => isPurchaseFrontier(map, tile))
@@ -105,9 +113,13 @@ function buildMovement(field: ProceduralBattle) {
   return movement
 }
 
-it.skipIf(import.meta.env.MODE !== 'full-map-bench')('compares E02.7 and E02.8 at three expansion stages', () => {
+it.skipIf(import.meta.env.MODE !== 'full-map-bench')('compares parcel, E02.8 and E02.9 full-map benchmarks', () => {
   console.info(JSON.stringify({ cpu: cpus()[0]?.model, node: process.version }))
-  for (const [model, config] of [['parcel', proceduralCombatDevelopmentConfig()], ['full map', fullMapDevelopmentConfig()]] as const) {
+  for (const [model, config] of [
+    ['parcel', proceduralCombatDevelopmentConfig()],
+    ['full map v1', fullMapV1DevelopmentConfig()],
+    ['full map v2', fullMapV2CombatDevelopmentConfig()],
+  ] as const) {
     const rules = prepareRules(config)
     const fingerprint = fingerprintBalance(config)
     for (const [stage, name] of ['early', 'mid', 'late'].entries()) {

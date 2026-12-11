@@ -13,7 +13,7 @@ Food is continuous allocated capacity, not stockpile or per-second currency. Pro
 Future: gold-consuming combat effects drawing remaining persistent reserves, reserve food/Granary (capacity backup vs consumable reserve semantics TBD), additional resources such as iron. Model extensibly but do not implement speculative systems prematurely.
 
 ## Territory and terrain
-Procedural play starts with a fully generated, fixed player map. Its purchasable rectangle contains a compact, orthogonally connected starting territory and visible locked tiles. An independently configured neutral half extends toward the opponent. Terrain, region and ownership are independent. The development defaults give each player a 14×14 purchasable region, 48–64 starting tiles, a 4×4 headquarters on ordinary grass and a four-column neutral half.
+Procedural play starts with a fully generated, fixed player map. Its purchasable rectangle contains a compact, orthogonally connected starting territory and visible locked tiles. An independently configured neutral half extends toward the opponent. Terrain, region and ownership are independent. The active development defaults (E02.9) give each player a 21×21 purchasable region, 108–144 starting tiles, a 6×6 headquarters on ordinary grass and a six-column neutral half, for a 54×21 combined battlefield. The prior 14×14 / 48–64 / 4×4 / 36×14 package remains available for historical fixtures ([REVISED_GRID](../architecture/REVISED_GRID.md)).
 
 ### Land unlocking
 
@@ -41,9 +41,9 @@ Rock and water are permanent. No hills or elevation. Exact line-of-sight endpoin
 
 ### Battlefield
 
-- Combat assembles both complete maps, with the opposing half reflected so the neutral halves meet at the centre. The development field is 36×14 from the first battle.
+- Combat assembles both complete maps, with the opposing half reflected so the neutral halves meet at the centre. The active development field is 54×21 (E02.9); E02.8 remains 36×14 in historical recordings.
 - Locked and owned tiles of the same terrain have identical movement and ranged behavior. Combat deploys units from actual military buildings.
-- Unit damage reach is configured per catalogue unit (`attackKind`, `attackRange`, `acquisitionRange`), independent of peel role defaults. Prepared combat opts in through `procedural-combat:unit-attack-ranges-v1`; legacy and earlier procedural rules keep the prior melee gate. Provisional range tables and E02.9 rescaling notes are in [UNIT_ATTACK_RANGES](../architecture/UNIT_ATTACK_RANGES.md).
+- Unit damage reach is configured per catalogue unit (`attackKind`, `attackRange`, `acquisitionRange`), independent of peel role defaults. The procedural-play route uses the combined E02.9 + E06.1 rules id `procedural-combat:full-map-v2-attack-ranges-v1`; isolated regression and historical full-map v1/v2 combat keep their own rules identifiers. Legacy and earlier procedural rules without those ids keep the prior melee gate. Provisional range tables are in [UNIT_ATTACK_RANGES](../architecture/UNIT_ATTACK_RANGES.md).
 - Permanent geography is checked for routes, including headquarters and military deployment reachability. Buildings can create tactical obstructions. Incompatible geography is a preparation failure and opponent selection can try another opponent.
 
 ### Buildings on land

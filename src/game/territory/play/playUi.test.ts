@@ -104,7 +104,7 @@ describe('procedural play UI shell', () => {
   it('shows a live quote and purchases one highlighted tile without refitting the camera', () => {
     const { unified, host, state } = proceduralHarness()
     unified.dock.querySelector<HTMLButtonElement>('[data-category="land"]')!.click()
-    expect(unified.dock.querySelector('[data-land-price]')?.textContent).toContain('4 gold per tile · 0 acquired · 5')
+    expect(unified.dock.querySelector('[data-land-price]')?.textContent).toContain('2 gold per tile · 0 acquired · 12')
     unified.dock.querySelector<HTMLButtonElement>('[data-land-tool]')!.click()
     expect(host.mode).toBe('land-purchase')
     host.camera.fit(true)
@@ -116,7 +116,7 @@ describe('procedural play UI shell', () => {
     expect(unified.dock.querySelector('.territory-shop-land-hint')?.textContent).toContain(tile.terrain)
     host.click(point, host.inputVersion)
     expect(state.run.city.territory.map?.acquired).toBe(1)
-    expect(unified.dock.querySelector('[data-land-price]')?.textContent).toContain('1 acquired · 4')
+    expect(unified.dock.querySelector('[data-land-price]')?.textContent).toContain('1 acquired · 11 until')
     expect(host.camera.view).toEqual(camera)
   })
 

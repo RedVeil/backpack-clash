@@ -8,14 +8,36 @@ import type { ConfigIssue } from './errors'
 export const PROCEDURAL_COMBAT_RULES = 'procedural-combat:v1' as const
 
 export const FULL_MAP_COMBAT_RULES = 'procedural-combat:full-map-v1' as const
+export const FULL_MAP_COMBAT_RULES_V2 = 'procedural-combat:full-map-v2' as const
 
-/** E06.1 unit attack ranges and ranged strikes on the prepared battlefield. */
+export type FullMapCombatRules =
+  | typeof FULL_MAP_COMBAT_RULES
+  | typeof FULL_MAP_COMBAT_RULES_V2
+
+export function isFullMapCombatRules(
+  value: string | undefined,
+): value is FullMapCombatRules {
+  return value === FULL_MAP_COMBAT_RULES || value === FULL_MAP_COMBAT_RULES_V2
+}
+
+/** E06.1 unit attack ranges on the historical compact full-map dev setup. */
 export const UNIT_ATTACK_RANGES_COMBAT_RULES = 'procedural-combat:unit-attack-ranges-v1' as const
+
+/** E02.9 revised-grid full map with E06.1 unit attack ranges (procedural-play). */
+export const FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES = 'procedural-combat:full-map-v2-attack-ranges-v1' as const
 
 export type SupportedCombatRules =
   | typeof PROCEDURAL_COMBAT_RULES
   | typeof FULL_MAP_COMBAT_RULES
+  | typeof FULL_MAP_COMBAT_RULES_V2
   | typeof UNIT_ATTACK_RANGES_COMBAT_RULES
+  | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
+
+export function isUnitAttackRangesCombatRules(
+  value: string | undefined,
+): value is typeof UNIT_ATTACK_RANGES_COMBAT_RULES | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES {
+  return value === UNIT_ATTACK_RANGES_COMBAT_RULES || value === FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
+}
 
 export type ProceduralBattlefieldConfig = Readonly<{
   combatRules?: SupportedCombatRules
@@ -34,16 +56,17 @@ export const PROVISIONAL_PROCEDURAL_BATTLEFIELD: ProceduralBattlefieldConfig = O
   neutral: PROVISIONAL_NEUTRAL_TERRAIN_PARAMS,
 })
 
+function supportedCombatRulesValue(value: unknown): value is SupportedCombatRules {
+  return value === PROCEDURAL_COMBAT_RULES
+    || isFullMapCombatRules(value as string)
+    || isUnitAttackRangesCombatRules(value as string)
+}
+
 export function validateBattlefieldSection(value: unknown, issues: ConfigIssue[]): void {
   const path = 'territory.battlefield'
   const section = object(value, ['combatRules', 'separation', 'minHeight', 'maxWidth', 'maxHeight', 'neutral'], path, issues)
   if (!section) return
-  if (
-    Object.hasOwn(section, 'combatRules')
-    && section.combatRules !== PROCEDURAL_COMBAT_RULES
-    && section.combatRules !== FULL_MAP_COMBAT_RULES
-    && section.combatRules !== UNIT_ATTACK_RANGES_COMBAT_RULES
-  ) {
+  if (Object.hasOwn(section, 'combatRules') && !supportedCombatRulesValue(section.combatRules)) {
     issues.push({ code: 'type', path: `${path}.combatRules`, message: 'Unsupported procedural combat rules.' })
   }
   const width = integer(section.maxWidth, 2, BATTLEFIELD_LIMITS.maxWidth, `${path}.maxWidth`, issues)

@@ -1,6 +1,6 @@
 # E02.8 persistent full-map territory
 
-The development route `/?procedural-play=1` uses full-map rules. The parcel generators, market, variable field assembly, fixture routes and historical combat remain available under their original rules. The shipped square-city route retains its original configuration and simulation. Parent issue [#4](https://github.com/RedVeil/backpack-clash/issues/4).
+The development route `/?procedural-play=1` uses E02.9 full-map rules (`full-map:v2`). E02.8 (`full-map:v1`) remains in `fullMapV1DevelopmentConfig()` for benchmarks and historical compatibility. See [REVISED_GRID](REVISED_GRID.md). The parcel generators, market, variable field assembly, fixture routes and historical combat remain available under their original rules. The shipped square-city route retains its original configuration and simulation. Parent issue [#4](https://github.com/RedVeil/backpack-clash/issues/4).
 
 ## Generation and coordinates
 

@@ -9,7 +9,11 @@ import {
   SnapshotConflictError,
 } from '../snapshot/index'
 import type { BattleRecord, CitySnapshotContent, SnapshotOccurrence, SnapshotOrigin } from '../snapshot/types'
-import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
+import {
+  isFullMapCombatRules,
+  isUnitAttackRangesCombatRules,
+  PROCEDURAL_COMBAT_RULES,
+} from '../config/battlefieldRules'
 import type { GameConfig } from '../config/types'
 import type { ProceduralBattle } from '../sim/battlePreparation'
 import { proceduralCombatEnabled } from '../sim/battleMode'
@@ -171,7 +175,22 @@ export class BattleRecorder {
     }
   }
 
-  private captureCity(player: PlayerCommit, rulesVersion = player.city.territory.map ? FULL_MAP_COMBAT_RULES : this.options.rulesVersion, occurrenceId?: string) {
+  private proceduralRulesVersion(): string {
+    const config = this.options.balanceConfig as GameConfig
+    const combat = config.territory?.mode === 'procedural' ? config.territory.battlefield?.combatRules : undefined
+    if (
+      combat === PROCEDURAL_COMBAT_RULES
+      || isFullMapCombatRules(combat)
+      || isUnitAttackRangesCombatRules(combat)
+    ) return combat
+    return this.options.rulesVersion
+  }
+
+  private captureCity(
+    player: PlayerCommit,
+    rulesVersion = player.city.territory.map ? this.proceduralRulesVersion() : this.options.rulesVersion,
+    occurrenceId?: string,
+  ) {
     const balanceConfig = frozenCopy(this.options.balanceConfig)
     const balanceFingerprint = fingerprintBalance(balanceConfig)
     const city = structuredClone(player.city)
@@ -222,7 +241,9 @@ export class BattleRecorder {
     const key = prepared ? contentFingerprint(prepared.commitmentId) : undefined
     const captured = this.captureCity(
       input.player,
-      prepared ? (prepared.battle.cities[0].territory.map ? FULL_MAP_COMBAT_RULES : PROCEDURAL_COMBAT_RULES) : undefined,
+      prepared
+        ? (prepared.battle.cities[0].territory.map ? this.proceduralRulesVersion() : PROCEDURAL_COMBAT_RULES)
+        : undefined,
       key ? `player-${key}` : undefined,
     )
     const attempt: BattleAttempt = {

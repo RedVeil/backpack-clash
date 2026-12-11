@@ -120,26 +120,49 @@ const SCENARIOS: Scenario[] = [
   },
 ]
 
-function measure(field: ProceduralBattle, duration: number) {
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!
+}
+
+function measure(field: ProceduralBattle, duration: number, warmup = 1, runs = 3) {
   const ticks = Math.round(duration / field.rules.tick)
-  const headlessStarted = performance.now()
-  resolvePreparedSiege(field)
-  const headlessMs = performance.now() - headlessStarted
-  const replayStarted = performance.now()
-  resolvePreparedSiege(field, { replay: true })
-  const replayMs = performance.now() - replayStarted
-  const { observation } = observePreparedSiege(field, { duration, audit: true })
-  const attacks = observation.meter.ranged?.shots ?? 0
+  for (let i = 0; i < warmup; i++) resolvePreparedSiege(field)
+  const headlessSamples: number[] = []
+  const replaySamples: number[] = []
+  let targetingMs = 0
+  let targetingCalls = 0
+  let losMs = 0
+  let losCalls = 0
+  let rangedShots = 0
+  for (let i = 0; i < runs; i++) {
+    const headlessStarted = performance.now()
+    resolvePreparedSiege(field)
+    headlessSamples.push(performance.now() - headlessStarted)
+    const replayStarted = performance.now()
+    resolvePreparedSiege(field, { replay: true })
+    replaySamples.push(performance.now() - replayStarted)
+    const { observation } = observePreparedSiege(field, { duration, audit: true })
+    targetingMs += observation.meter.targetingMs
+    targetingCalls += observation.meter.targetingCalls
+    losMs += observation.meter.ranged?.losMs ?? 0
+    losCalls += observation.meter.ranged?.losCalls ?? 0
+    rangedShots += observation.meter.ranged?.shots ?? 0
+  }
+  const headlessMs = median(headlessSamples)
+  const replayMs = median(replaySamples)
   return {
     ticks,
     headlessMs,
     perTickMs: headlessMs / ticks,
-    targetingMs: observation.meter.targetingMs,
-    targetingCalls: observation.meter.targetingCalls,
-    losMs: observation.meter.ranged?.losMs ?? 0,
-    losCalls: observation.meter.ranged?.losCalls ?? 0,
-    rangedShots: attacks,
+    targetingMs: targetingMs / runs,
+    targetingCalls: Math.round(targetingCalls / runs),
+    losMs: losMs / runs,
+    losCalls: Math.round(losCalls / runs),
+    rangedShots: Math.round(rangedShots / runs),
     replayMs,
+    measuredRuns: runs,
   }
 }
 

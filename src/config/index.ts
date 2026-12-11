@@ -1,6 +1,8 @@
 export {
+  FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
   PROVISIONAL_PROCEDURAL_BATTLEFIELD,
   UNIT_ATTACK_RANGES_COMBAT_RULES,
+  isUnitAttackRangesCombatRules,
   type ProceduralBattlefieldConfig,
   type SupportedCombatRules,
 } from './battlefieldRules'
@@ -22,10 +24,17 @@ export { loadCurrentConfig } from './current'
 export { upgradeToSchema2 } from './migrate'
 export { COMPACT_KEEP, compactBuildings, compactDevelopmentConfig, compactFootprint } from './compactCatalogue'
 export {
-  proceduralCombatDevelopmentConfig,
+  REVISED_KEEP, revisedGridBuildings, revisedGridDevelopmentConfig, revisedGridFootprint,
+} from './revisedGridCatalogue'
+export {
   fullMapDevelopmentConfig,
-  unitAttackRangesDevelopmentConfig,
+  fullMapV1DevelopmentConfig,
+  fullMapV2CombatDevelopmentConfig,
+  proceduralCombatDevelopmentConfig,
   proceduralDevelopmentConfig,
+  REVISED_GRID_KEEP,
+  revisedGridCombatDevelopmentConfig,
+  unitAttackRangesDevelopmentConfig,
   SMALL_START_KEEP,
   smallStartDevelopmentConfig,
 } from './proceduralDev'

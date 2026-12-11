@@ -1,6 +1,13 @@
 # Unit attack ranges · E06.1
 
-Prepared procedural combat can opt into `procedural-combat:unit-attack-ranges-v1` via `territory.battlefield.combatRules`. Legacy lane combat, `procedural-combat:v1` and `procedural-combat:full-map-v1` keep the prior melee gate and acquisition radii.
+Prepared procedural combat opts into unit attack ranges through:
+
+| Rules id | Use |
+|---|---|
+| `procedural-combat:unit-attack-ranges-v1` | Isolated E06.1 regression on historical E02.8 full-map v1 (`unitAttackRangesDevelopmentConfig()`). |
+| `procedural-combat:full-map-v2-attack-ranges-v1` | E02.9 revised grid **plus** E06.1 (`fullMapDevelopmentConfig()`, procedural-play route). |
+
+Legacy lane combat, `procedural-combat:v1`, `procedural-combat:full-map-v1`, and `procedural-combat:full-map-v2` keep the prior melee gate and acquisition radii (`fullMapV2CombatDevelopmentConfig()` for v2-only historical benchmarks).
 
 ## Configuration
 
@@ -14,18 +21,18 @@ Each unit entry in the balance document carries:
 
 Fingerprints include these fields. The shipped `balance.ts` values below are provisional for the current 14×14 purchasable grid (ranged distances are roughly two-thirds of the eventual 21×21 targets, rounded). Ordinary melee stays at range 1.
 
-| Catalogue unit | `attackKind` | `attackRange` | `acquisitionRange` | 21×21 target (integration) |
-|---|---:|---:|---:|---:|
-| guard, raider, lightCav, heavyCav, ram | melee | 1 | 3 | 1 |
-| pikeman | melee | 2 | 3 | 2 |
-| skirmisher | ranged | 2 | 3 | 3 |
-| archer, horseArcher | ranged | 4 | 7 | 6 |
-| crossbow | ranged | 5 | 7 | 8 |
-| longbow | ranged | 6 | 7 | 9 |
-| ballista | ranged | 8 | 7 | 12 |
-| catapult | ranged | 9 | 7 | 14 |
+| Catalogue unit | `attackKind` | Compact `attackRange` (v1 dev) | Compact `acquisitionRange` | Fine grid (E02.9 + E06.1) |
+|---|---:|---:|---:|---|
+| guard, raider, lightCav, heavyCav, ram | melee | 1 | 3 | 1 / 5 |
+| pikeman | melee | 2 | 3 | 2 / 5 |
+| skirmisher | ranged | 2 | 3 | 3 / 5 |
+| archer, horseArcher | ranged | 4 | 7 | 6 / 11 |
+| crossbow | ranged | 5 | 7 | 8 / 12 |
+| longbow | ranged | 6 | 7 | 9 / 13 |
+| ballista | ranged | 8 | 7 | 12 / 15 |
+| catapult | ranged | 9 | 7 | 14 / 17 |
 
-Development entry point: `unitAttackRangesDevelopmentConfig()` in `src/config/proceduralDev.ts`.
+Fine-grid values are applied in `fullMapDevelopmentConfig()` via `applyFineGridUnitAttackRanges()`. Compact values remain in `balance.ts` for parcel fixtures and `unitAttackRangesDevelopmentConfig()`.
 
 ## Historical configuration
 
@@ -56,18 +63,18 @@ When replaying a fight under this rules version, each `GridFrame` may include `a
 
 ## Benchmarks
 
-Measured on the cloud agent VM with `npx vitest run --mode bench src/sim/unitAttackRanges.bench.ts`. Each row resolves a **25s** fight (`tick` 0.05 → **500** ticks) on a grass procedural fixture under `procedural-combat:unit-attack-ranges-v1`, with the same fixture under `procedural-combat:v1` as baseline. Times are wall-clock milliseconds from `performance.now()`.
+Measured on the cloud agent VM with `MODE=bench npx vitest run --mode bench src/sim/unitAttackRanges.bench.ts`. Each row resolves a **25s** fight (`tick` 0.05 → **500** ticks) on a grass procedural fixture under `procedural-combat:unit-attack-ranges-v1`, with the same fixture under `procedural-combat:v1` as baseline. One warmup resolve plus **three** measured runs; table values are medians.
 
-| Scenario | Headless ms | ms / tick | Targeting ms | Targeting calls | LOS ms | LOS calls | Ranged shots | Replay ms | Baseline headless ms | Baseline ms / tick |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| melee-heavy | 372.3 | 0.745 | 24.8 | 18 980 | 0* | 0* | 0 | 485.8 | 118.1 | 0.236 |
-| ranged-heavy | 185.2 | 0.370 | 10.3 | 14 626 | 0* | 0* | 0 | 200.0 | 321.0 | 0.642 |
-| mixed | 162.4 | 0.325 | 4.5 | 11 861 | 0* | 0* | 0 | 157.5 | 147.6 | 0.295 |
-| forest-heavy | 75.3 | 0.151 | 6.1 | 10 906 | 0* | 0* | 0 | 103.3 | 94.9 | 0.190 |
-| siege | 40.7 | 0.081 | 0 | 0 | 0* | 0* | 0 | 71.2 | 36.2 | 0.072 |
-| congestion-heavy | 278.4 | 0.557 | 37.1 | 29 564 | 0* | 0* | 0 | 503.3 | 494.6 | 0.989 |
+| Scenario | Headless ms | ms / tick | Targeting ms | Targeting calls | LOS ms | LOS calls | Unit ranged shots | Replay ms | Baseline headless ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| melee-heavy | 438.2 | 0.876 | 77.6 | 18 980 | 0 | 0 | 0 | 869.2 | 65.8 |
+| ranged-heavy | 468.2 | 0.936 | 128.2 | 14 626 | 85.6 | 78 734 | 318 | 906.2 | 78.4 |
+| mixed | 60.1 | 0.120 | 15.9 | 10 244 | 2.1 | 3 081 | 12 | 96.2 | 84.3 |
+| forest-heavy | 212.2 | 0.424 | 69.0 | 10 906 | 52.8 | 60 616 | 386 | 381.3 | 56.8 |
+| siege | 42.2 | 0.084 | 0 | 0 | 0 | 0 | 0 | 69.2 | 18.9 |
+| congestion-heavy | 931.9 | 1.864 | 326.8 | 30 474 | 111.5 | 95 862 | 386 | 1 893.0 | 173.0 |
 
-\*LOS milliseconds and call counts come from the ranged audit meter (`observation.meter.ranged`). These short fixtures reported **zero** tower-style ranged shots in the meter, so LOS accounting stayed at 0 even though unit ranged strikes still consult terrain/building LOS. Use longer siege or tower-heavy fixtures for non-zero LOS meter totals.
+**Remaining limits.** Melee-heavy and congestion-heavy regressions versus `procedural-combat:v1` are dominated by extra per-tick targeting (`nearestStrikeableFoe`, acquisition scans, and strike revalidation) on top of the same movement topology; no additional movement-cost allocation was isolated in this pass. Ranged LOS metering now includes unit strikes (not only towers). Replay median cost scales with `attackFlashes` emission under the versioned rules.
 
 ## Hunt targeting (versioned)
 

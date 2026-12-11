@@ -1,5 +1,5 @@
 import { isPlainObject } from '../snapshot/canonical'
-import { UNIT_ATTACK_RANGES_COMBAT_RULES } from './battlefieldRules'
+import { isUnitAttackRangesCombatRules } from './battlefieldRules'
 import type { UnitConfig } from './types'
 
 export function combatRulesFromUnknownTerritory(territory: unknown): string | null {
@@ -11,7 +11,7 @@ export function combatRulesFromUnknownTerritory(territory: unknown): string | nu
 }
 
 export function territoryRequiresUnitAttackFields(territory: unknown): boolean {
-  return combatRulesFromUnknownTerritory(territory) === UNIT_ATTACK_RANGES_COMBAT_RULES
+  return isUnitAttackRangesCombatRules(combatRulesFromUnknownTerritory(territory) ?? undefined)
 }
 
 export function unitAttackFieldsDeclared(spec: Record<string, unknown>): boolean {

@@ -225,6 +225,7 @@ type TerrainGrid = BattleGrid & {
   footprintIndices: number[][]
   maskedSmash: [boolean, boolean]
   towerLimits: readonly [number, number]
+  probe?: Probe | null
 }
 type Grid = LegacyGrid | TerrainGrid
 
@@ -350,6 +351,7 @@ function makeTerrainGrid(battle: ProceduralBattle, probe: Probe | null): Terrain
     ],
     attackFlashes: [],
     combatOccupancy: null,
+    probe,
   }
 }
 
@@ -1699,11 +1701,23 @@ function huntStrategicRange(grid: Grid): number {
 }
 
 function rangedUnitSightClear(grid: TerrainGrid, side: 0 | 1, origin: RangedEndpoint, target: RangedEndpoint): boolean {
-  return checkRangedEligibility(grid.battlefield, { origin, target }, grid.rangedTerrain, {
+  const meter = grid.mode === 'procedural' ? grid.probe?.observation.meter.ranged : undefined
+  const started = meter ? performance.now() : 0
+  const sight = checkRangedEligibility(grid.battlefield, { origin, target }, grid.rangedTerrain, {
     buildingAt: grid.buildingAt,
     shooterSide: side,
     shootOverFriendlyWalls: false,
-  }).eligible
+  })
+  if (meter) {
+    meter.losCalls += 1
+    meter.losMs += performance.now() - started
+    if (!sight.eligible) {
+      if (sight.reason === 'terrain') meter.terrainBlocked += 1
+      else if (sight.reason === 'building') meter.buildingBlocked += 1
+      else meter.invalidEndpoints += 1
+    }
+  }
+  return sight.eligible
 }
 
 function canStrikeEnemyUnit(grid: Grid, unit: Unit, foe: Unit): boolean {
@@ -1979,11 +1993,15 @@ function assignAttackSlots(grid: Grid): Map<Unit, AttackSlot> {
     if (unit.hp <= 0) continue
     if (!canAssaultBuildings(grid, unit)) continue
     if (shouldSeekUnits(unit)) {
-      const peelFoe = unit.order === 'hunt' && unitAttackRangesCombatEnabled(grid.rules)
-        ? nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
-          ?? nearestFoe(grid, unit, huntStrategicRange(grid), false)
-        : nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), unit.order !== 'hunt')
-      if (peelFoe) continue
+      if (unitAttackRangesCombatEnabled(grid.rules)) {
+        const peelFoe = unit.order === 'hunt'
+          ? nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+            ?? nearestFoe(grid, unit, huntStrategicRange(grid), false)
+          : nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+        if (peelFoe) continue
+      } else if (nearestFoe(grid, unit, engageRangeOf(grid.rules, unit))) {
+        continue
+      }
     }
     if (unitAttackRangesCombatEnabled(grid.rules) && hasRangedBuildingStrike(grid, unit)) continue
     const building = contactBuilding(grid, unit)
@@ -2302,10 +2320,17 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
   const buildingDamage: { target: SimBuilding; damage: number }[] = []
   for (const plan of plans) {
     if (plan.unit.hp <= 0) continue
-    if (plan.strikeUnit && plan.strikeUnit.hp > 0 && canStrikeEnemyUnit(grid, plan.unit, plan.strikeUnit)) {
-      if (expendShot(plan.unit, grid.rules.tick)) {
+    if (plan.strikeUnit && plan.strikeUnit.hp > 0) {
+      const strikeOk = unitAttackRangesCombatEnabled(grid.rules)
+        ? canStrikeEnemyUnit(grid, plan.unit, plan.strikeUnit)
+        : true
+      if (strikeOk && expendShot(plan.unit, grid.rules.tick)) {
         unitDamage.push({ target: plan.strikeUnit, damage: plan.unit.damage })
         recordAttackFlash(grid, plan.unit, plan.strikeUnit.x, plan.strikeUnit.y, plan.unit.attackKind)
+        if (grid.mode === 'procedural') {
+          const rangedMeter = grid.probe?.observation.meter.ranged
+          if (rangedMeter && plan.unit.attackKind === 'ranged') rangedMeter.shots += 1
+        }
       }
     }
     const building = plan.strikeBuilding
@@ -2749,4 +2774,24 @@ export function nearestFoeForRegression(
 
 export function createLegacyTargetingGrid(rules: SimRules = shippedRules()): LegacyGrid {
   return makeGrid([], rules)
+}
+
+/** Prepared procedural grid with flow fields for versioned strike regression. */
+export function createPreparedTargetingGrid(battle: ProceduralBattle): TerrainGrid {
+  const grid = makeTerrainGrid(battle, null)
+  paint(grid)
+  rebuildFields(grid)
+  return grid
+}
+
+export function nearestStrikeableFoeForRegression(grid: Grid, unit: Unit): Unit | null {
+  return nearestStrikeableFoe(grid, unit)
+}
+
+export function planEngageForRegression(grid: Grid, unit: Unit): UnitPlan | null {
+  return planEngage(grid, unit, null)
+}
+
+export function applyPlansForRegression(grid: Grid, plans: readonly UnitPlan[]): boolean {
+  return applyPlans(grid, plans)
 }

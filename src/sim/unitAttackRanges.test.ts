@@ -3,7 +3,15 @@ import { UNIT_ATTACK_RANGES_COMBAT_RULES } from '../config'
 import { fixtureCity, grassConfig, placeFixture, prepared } from './bench/terrainScenarios'
 import { assertBattleMirror } from './bench/terrainSymmetry'
 import { canMeleeStrikeFootprints } from '../battlefield/attack'
-import { observePreparedSiege, resolvePreparedSiege } from './fight'
+import type { UnitKind, UnitOrder, UnitRole } from '../balance'
+import {
+  applyPlansForRegression,
+  createPreparedTargetingGrid,
+  nearestStrikeableFoeForRegression,
+  observePreparedSiege,
+  planEngageForRegression,
+  resolvePreparedSiege,
+} from './fight'
 import { prepareRules } from './rules'
 import type { TerrainKind } from '../territory'
 
@@ -167,6 +175,96 @@ describe('procedural unit attack ranges', () => {
       .some((unit) => unit.kind === 'guard' && unit.hp < guardHp)
     expect(damagedLater).toBe(true)
     expect(damagedImmediately).toBe(false)
+  })
+
+  it('picks the farther visible guard for hunt strikes, not a nearer obstructed guard', () => {
+    const config = attackRangeGrassConfig(4, 12)
+    config.units.archer = { ...config.units.archer!, attackRange: 6, acquisitionRange: 8 }
+    const rules = prepareRules(config)
+    const archerSpec = rules.config.units.archer!
+    const guardSpec = rules.config.units.guard
+    const left = fixtureCity(12, 12)
+    const right = fixtureCity(13, 12)
+    placeFixture(left, rules, 'keep', 0, 4)
+    placeFixture(right, rules, 'keep', 0, 4)
+    const battle = prepared(left, right, rules)
+    const grid = createPreparedTargetingGrid(battle)
+    grid.buildings.push({
+      id: 'los-block',
+      kind: 'wall',
+      side: 1,
+      cells: [{ x: 16, y: 7 }],
+      centerX: 16.5,
+      centerY: 7.5,
+      towerSight: null,
+      isWall: true,
+      output: null,
+      facing: 0,
+      scarred: false,
+      range: 0,
+      damage: 0,
+      interval: 0,
+      hp: 100,
+      alive: true,
+      cooldown: 0,
+      spawnCharge: 0,
+      spawnQueue: 0,
+      counted: false,
+    })
+    grid.occ[16 + 7 * grid.geometry.width] = grid.buildings.length
+    const archer = {
+      side: 0 as const,
+      kind: 'archer' as UnitKind,
+      role: 'ranged' as UnitRole,
+      order: 'hunt' as UnitOrder,
+      peelToUnits: true,
+      attackBuildings: true,
+      attackRange: archerSpec.attackRange!,
+      acquisitionRange: archerSpec.acquisitionRange!,
+      attackKind: 'ranged' as const,
+      cell: { x: 8, y: 6 },
+      x: 8.5,
+      y: 6.5,
+      hp: archerSpec.hp,
+      cooldown: 0,
+      speed: archerSpec.speed,
+      damage: archerSpec.damage,
+      interval: archerSpec.interval,
+      moveAcc: 0,
+    }
+    const near = {
+      side: 1 as const,
+      kind: 'guard' as UnitKind,
+      role: 'hq' as UnitRole,
+      order: 'smash' as UnitOrder,
+      peelToUnits: true,
+      attackBuildings: true,
+      attackRange: 1,
+      acquisitionRange: 3,
+      attackKind: 'melee' as const,
+      cell: { x: 17, y: 7 },
+      x: 17.5,
+      y: 7.5,
+      hp: guardSpec.hp,
+      cooldown: 0,
+      speed: guardSpec.speed,
+      damage: guardSpec.damage,
+      interval: guardSpec.interval,
+      moveAcc: 0,
+    }
+    const far = { ...near, cell: { x: 14, y: 6 }, x: 14.5, y: 6.5 }
+    grid.units.push(archer, near, far)
+    grid.unitOcc.fill(0)
+    grid.units.forEach((unit, index) => {
+      if (unit.hp <= 0) return
+      grid.unitOcc[unit.cell.y * grid.geometry.width + unit.cell.x] = index + 1
+    })
+    expect(nearestStrikeableFoeForRegression(grid, archer)).toBe(far)
+    const plan = planEngageForRegression(grid, archer)
+    expect(plan?.strikeUnit).toBe(far)
+    applyPlansForRegression(grid, plan ? [plan] : [])
+    expect(far.hp).toBeLessThan(guardSpec.hp)
+    expect(near.hp).toBe(guardSpec.hp)
   })
 
   it('lets a hunt archer damage a farther visible guard instead of a nearer obstructed one', () => {

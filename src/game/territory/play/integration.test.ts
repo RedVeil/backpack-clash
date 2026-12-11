@@ -97,7 +97,7 @@ describe('procedural play integration', () => {
     expect(run.city.buildings).toHaveLength(1)
     expect(run.city.buildings[0]!.kind).toBe('keep')
     expect(run.market.state.offers).toHaveLength(0)
-    expect(run.city.territory.map).toMatchObject({ width: 14, height: 14, neutralWidth: 4 })
+    expect(run.city.territory.map).toMatchObject({ width: 21, height: 21, neutralWidth: 6 })
     expect(run.shop.kinds.length).toBeGreaterThan(1)
   })
 
@@ -177,7 +177,7 @@ describe('procedural play integration', () => {
     const seed = formatSeed(7)
     let run = createProceduralPlayRun({ seed, runKey: 'multi-round' })
     const purchased = purchasableGrass(run)
-    const bought = executeCommand(run, { type: 'buyTile', x: purchased.x, y: purchased.y, expectedPrice: 4 })
+    const bought = executeCommand(run, { type: 'buyTile', x: purchased.x, y: purchased.y, expectedPrice: 2 })
     if (!bought.ok) throw new Error(bought.message)
     run = bought.run
     const geometry = run.city.territory.map
@@ -219,8 +219,8 @@ describe('procedural play integration', () => {
     if (!replay.ok) throw new Error(replay.message)
     expect(replay.player.territory.map).toEqual(geometry)
     expect(replay.enemy.territory.map).toBeDefined()
-    expect(replay.record.rulesVersion).toBe('procedural-combat:full-map-v1')
-    expect(replay.record.battlefield).toMatchObject({ width: 36, height: 14, separation: 8 })
+    expect(replay.record.rulesVersion).toBe('procedural-combat:full-map-v2-attack-ranges-v1')
+    expect(replay.record.battlefield).toMatchObject({ width: 54, height: 21, separation: 12 })
     const playerOccurrence = await library.getOccurrence(replay.record.playerOccurrenceId)
     expect((await library.getContent(playerOccurrence!.contentId))?.schemaVersion).toBe(3)
   })
