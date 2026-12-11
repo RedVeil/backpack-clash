@@ -46,7 +46,7 @@ E02.5a assembles the variable battlefield and provides transforms for the occupi
 
 ## Compact catalogue and the small start
 
-`compactDevelopmentConfig()` is the shipped effects and numbers with smaller footprints, plus `territory: { mode: 'legacy' }` so the document is schema 2. `smallStartDevelopmentConfig()` uses that catalogue on the 48–64 tile procedural start. Neither document is the shipped game. The build scene loads the compact document only at `?catalogue=compact`. Any other address keeps the shipped catalogue, and that page stays a legacy square, so procedural combat stays off.
+`compactDevelopmentConfig()` is the shipped effects and numbers with smaller footprints, plus `territory: { mode: 'legacy' }` so the document is schema 2. `revisedGridDevelopmentConfig()` and `revisedGridBuildings()` (E02.9) apply the ~1.5× footprint catalogue on the same effects; `fullMapDevelopmentConfig()` is the active procedural-play document. `smallStartDevelopmentConfig()` uses the compact catalogue on the 48–64 tile procedural start. None of these are the shipped game. The build scene loads the compact document only at `?catalogue=compact`. Any other address keeps the shipped catalogue, and that page stays a legacy square, so procedural combat stays off. Footprint deltas: [REVISED_GRID](REVISED_GRID.md).
 
 Provisional assignment, 30 of 43 kinds rectangular (about 70%):
 

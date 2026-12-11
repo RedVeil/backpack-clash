@@ -1,5 +1,5 @@
 import type { Rng } from '../../sim/rng'
-import { FULL_MAP_VERSION, MAP_DIRECTIONS, mapIndex, validFullMapDimensions, type FullMap } from '../fullMap'
+import { isFullMapVersion, MAP_DIRECTIONS, mapIndex, validFullMapDimensions, type FullMap, type FullMapVersion } from '../fullMap'
 import { isOrthogonallyConnected, normalizeShape, type Coord, type Territory } from '..'
 import { TERRAIN_KINDS, type TerrainKind } from '../types'
 import { carveBox } from './carve'
@@ -17,7 +17,7 @@ type ClusterTerrain = Omit<TerrainParams, 'clustering'> & {
 }
 
 export type FullMapConfig = Readonly<{
-  version: typeof FULL_MAP_VERSION
+  version: FullMapVersion
   width: number
   height: number
   neutralWidth: number
@@ -39,7 +39,7 @@ function regionCounts(width: number, height: number, params: ClusterTerrain, bui
 export function fullMapConfigIssue(value: unknown, starting: StartingTerritoryParams): string | null {
   if (!value || typeof value !== 'object') return 'Full-map settings must be an object.'
   const p = value as FullMapConfig
-  if (Object.keys(p).length !== 9 || p.version !== FULL_MAP_VERSION ||
+  if (Object.keys(p).length !== 9 || !isFullMapVersion(p.version) ||
       !validFullMapDimensions(p.width, p.height, p.neutralWidth)) return 'Invalid full-map settings, version or dimensions.'
   if (!Number.isSafeInteger(p.maxAttempts) || p.maxAttempts < 1 || p.maxAttempts > 1000) return 'Invalid generation attempt limit.'
   const pricing = p.pricing
@@ -214,7 +214,7 @@ export function generateFullMap(rng: Rng, p: FullMapConfig, params: StartingTerr
   const starting = { ...params, limits: { maxWidth: p.width, maxHeight: p.height } }
   const sizes = feasibleStartingSizes(starting)
   for (let attempt = 1; attempt <= p.maxAttempts; attempt++) {
-    const stream = rng.derive(`full-map:v1:${attempt}`)
+    const stream = rng.derive(`${p.version}:${attempt}`)
     const shape = startingShape(stream.derive('shape'), p, starting, sizes)
     if (!shape) continue
     const land = paintRegion(stream.derive('land'), p.width, p.height, p.land, shape.reserved, starting.buildable)

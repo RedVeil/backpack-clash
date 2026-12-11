@@ -48,6 +48,10 @@ E02.5b, E02.5c and E02.5d own different directories and can proceed in parallel 
 
 E02.6 is implemented for development at the code level; E02.6e is not marked fully validated until owner interactive verification of procedural play completes. Remaining: persistent run saves, full AI rivals, touch gestures, and production UX polish.
 
+### E02.9 revised discrete grid resolution
+
+Implemented on the procedural-play route: 21×21 purchasable maps, 6×21 neutral halves, 54×21 battlefield, revised building catalogue (~1.5× compact footprints), scaled spatial fight parameters, v2 map/combat version ids, and preserved `full-map:v1` for historical fixtures. [REVISED_GRID](../architecture/REVISED_GRID.md)
+
 ### E02.8 persistent full-map territory
 
 Implemented on the development procedural-play route after the E02.7 playtest correction. The route generates each player's full terrain once per run and switches the Land category to permanent individual tile unlocks. Battles combine the two complete maps and use the existing terrain-aware combat system. Snapshot schema 3 captures the full geography and ownership. E02.2–E02.6 parcel generation, offers, UI and variable terrain assembly are historical paths retained for fixtures and replay. The shipped legacy route remains available. Reward selection and durable in-progress run saves remain future work. [Architecture and verification](../architecture/FULL_MAP_TERRITORY.md)

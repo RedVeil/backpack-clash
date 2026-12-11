@@ -2,11 +2,19 @@ import { isOrthogonallyConnected } from './geometry'
 import { MAX_TERRITORY_DIMENSION, TERRAIN_KINDS, type Coord, type TerrainKind } from './types'
 
 export const FULL_MAP_VERSION = 'full-map:v1' as const
+export const FULL_MAP_VERSION_V2 = 'full-map:v2' as const
+export const FULL_MAP_VERSIONS = [FULL_MAP_VERSION, FULL_MAP_VERSION_V2] as const
+export type FullMapVersion = (typeof FULL_MAP_VERSIONS)[number]
+
+export function isFullMapVersion(value: string): value is FullMapVersion {
+  return (FULL_MAP_VERSIONS as readonly string[]).includes(value)
+}
+
 export const MAX_NEUTRAL_HALF_WIDTH = 32
 
 /** Row-major terrain indexes into TERRAIN_KINDS. Ownership is stored only for the city rectangle. */
 export type FullMap = Readonly<{
-  version: typeof FULL_MAP_VERSION
+  version: FullMapVersion
   seed: string
   width: number
   height: number
@@ -59,7 +67,7 @@ export function validFullMapDimensions(width: number, height: number, neutralWid
 export function fullMapIssue(value: unknown, startingCount: number): string | null {
   if (!value || typeof value !== 'object') return 'A complete map is required.'
   const map = value as FullMap
-  if (Object.keys(map).length !== 8 || map.version !== FULL_MAP_VERSION ||
+  if (Object.keys(map).length !== 8 || !isFullMapVersion(map.version) ||
       typeof map.seed !== 'string' || !/^mulberry32-1:(0|[1-9][0-9]{0,9})$/.test(map.seed) ||
       Number(map.seed.slice(13)) > 0xffffffff ||
       !validFullMapDimensions(map.width, map.height, map.neutralWidth)) return 'Invalid complete-map version, seed or dimensions.'

@@ -1,4 +1,4 @@
-import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
+import { isFullMapCombatRules, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
 import { isLegacySquare } from '../territory/legacy'
 import type { SimRules } from './rules'
 import type { City } from './types'
@@ -17,7 +17,7 @@ export class UnsupportedBattleModeError extends Error {
 /** Procedural configuration opt-in. Individual matchups still need preparation. */
 export function proceduralCombatEnabled(rules: SimRules): boolean {
   const version = rules.territory.procedural?.battlefield.combatRules
-  return version === PROCEDURAL_COMBAT_RULES || version === FULL_MAP_COMBAT_RULES
+  return version === PROCEDURAL_COMBAT_RULES || isFullMapCombatRules(version)
 }
 
 export function battleModeSupported(rules: SimRules, ...cities: readonly BattleTerritory[]): boolean {
