@@ -66,7 +66,23 @@ function assertComposition(tiles: ReturnType<typeof mapTiles>, region: typeof fu
   }
 }
 
-describe('persistent complete map', () => {
+describe('persistent complete map (v2)', () => {
+  it('leaves useful buildable space beyond the 6×6 headquarters', () => {
+    const farm = rules.config.buildings.farm
+    expect(farm).toMatchObject({ shape: 'rect', w: 3, h: 3 })
+    let legal = 0
+    for (let seed = 1; seed <= 100; seed++) {
+      const run = makeRun(seed)
+      const owned = ownedTiles(run.city.territory)
+      const found = owned.some(({ x, y }) =>
+        evaluateCommand(run, { type: 'placeBuilding', kind: 'farm', x, y, rot: 0 }).legal,
+      )
+      if (found) legal++
+    }
+    console.info('Seeds with at least one legal 3×3 farm placement after HQ', { legal, sample: 100 })
+    expect(legal).toBeGreaterThan(95)
+  })
+
   it('generates 1,000 compliant maps and pairs 500 independently seeded starts', () => {
     const samples: RunState[] = []
     const attempts: number[] = []
@@ -246,7 +262,8 @@ describe('persistent complete map', () => {
       mirrored++
     }
     console.info('Built-rival pairings', pairings)
-    expect(recipeFailures).toBeLessThanOrEqual(10)
+    // Larger revised footprints leave fewer rival recipe layouts on a random start; track separately from preparation failures.
+    expect(recipeFailures).toBeLessThanOrEqual(40)
     expect(pairings.compatible).toBe(100 - recipeFailures)
     expect(mirrored).toBe(4)
   }, 30_000)

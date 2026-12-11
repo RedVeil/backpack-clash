@@ -2,28 +2,37 @@ import { balance } from '../balance'
 import type { BuildingConfig, FootprintCellConfig, GameConfig, OutputAnchorConfig } from './types'
 
 /**
- * E02.9 footprints: ~1.5× the compact development catalogue on each axis.
- * Effects, costs, health, spawn rates and non-range combat numbers are copied
- * unchanged. Tower `range` is scaled ~1.5× (rounded) to preserve coverage.
+ * E02.9 footprints: ~1.5× the compact development catalogue on each axis (~2.25
+ * area for rects). Effects, costs, health, spawn rates and non-range combat
+ * numbers are copied unchanged. Tower `range` is scaled ~1.5× (rounded).
  */
 export const REVISED_KEEP = { w: 6, h: 6 } as const
 
+/** L barracks family, 9 cells (~2.25× the compact 4-cell L). */
 const L: readonly FootprintCellConfig[] = [
   { x: 0, y: 0 },
   { x: 0, y: 1 },
   { x: 0, y: 2 },
   { x: 0, y: 3 },
+  { x: 0, y: 4 },
   { x: 1, y: 3 },
+  { x: 1, y: 4 },
+  { x: 2, y: 3 },
+  { x: 2, y: 4 },
 ]
+/** T workshop family, 9 cells (~2.25× the compact 4-cell T). */
 const T: readonly FootprintCellConfig[] = [
   { x: 0, y: 0 },
   { x: 1, y: 0 },
   { x: 2, y: 0 },
   { x: 3, y: 0 },
   { x: 4, y: 0 },
+  { x: 1, y: 2 },
   { x: 2, y: 1 },
   { x: 2, y: 2 },
+  { x: 3, y: 2 },
 ]
+/** S academy, 9 cells (~2.25× the compact 4-cell S). */
 const S: readonly FootprintCellConfig[] = [
   { x: 2, y: 0 },
   { x: 3, y: 0 },
@@ -31,9 +40,11 @@ const S: readonly FootprintCellConfig[] = [
   { x: 0, y: 1 },
   { x: 1, y: 1 },
   { x: 2, y: 1 },
+  { x: 3, y: 1 },
   { x: 2, y: 2 },
   { x: 3, y: 2 },
 ]
+/** Cross tower family, 11 cells (~2.2× the compact 5-cell cross). */
 const CROSS: readonly FootprintCellConfig[] = [
   { x: 2, y: 0 },
   { x: 0, y: 1 },
@@ -41,11 +52,16 @@ const CROSS: readonly FootprintCellConfig[] = [
   { x: 2, y: 1 },
   { x: 3, y: 1 },
   { x: 4, y: 1 },
+  { x: 1, y: 2 },
   { x: 2, y: 2 },
+  { x: 3, y: 2 },
   { x: 2, y: 3 },
+  { x: 2, y: 4 },
 ]
 
-const L_OUTPUT: OutputAnchorConfig = { x: 2, y: 3, facing: 0 }
+/** East of the L foot at (2,4). The tile behind it is occupied. */
+const L_OUTPUT: OutputAnchorConfig = { x: 3, y: 4, facing: 0 }
+/** South of the T stem at (2,2). */
 const T_OUTPUT: OutputAnchorConfig = { x: 2, y: 3, facing: 1 }
 
 type Assignment =

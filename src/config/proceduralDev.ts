@@ -81,7 +81,7 @@ const SMALL_START_TERRAIN_COMPOSITION = {
 
 function revisedTerrainTable() {
   const table = structuredClone(PROVISIONAL_TERRAIN_TABLE)
-  table.forest.clearing = { clearable: true, cost: 15, becomes: 'grass' }
+  table.forest.clearing = { clearable: true, cost: 5, becomes: 'grass' }
   return table
 }
 

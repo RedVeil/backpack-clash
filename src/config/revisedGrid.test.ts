@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveFootprint, rotateFootprint } from '../geometry/footprint'
+import { footprintIssues, resolveFootprint, rotateFootprint } from '../geometry/footprint'
 import { compactFootprint } from './compactCatalogue'
 import {
   fullMapDevelopmentConfig,
@@ -46,6 +46,26 @@ describe('E02.9 revised grid catalogue', () => {
     if (kind === 'wall') {
       expect(revised).toEqual(compact)
     }
+  })
+
+  it('targets ~2.25× area on irregular families', () => {
+    for (const kind of ['barracks', 'workshop', 'tower', 'academy'] as const) {
+      expect(footprintIssues(resolveFootprint(revisedGridFootprint(kind)).cells)).toEqual([])
+    }
+    expect(cellCount(revisedGridFootprint('barracks'))).toBe(9)
+    expect(cellCount(revisedGridFootprint('workshop'))).toBe(9)
+    expect(cellCount(revisedGridFootprint('tower'))).toBe(11)
+    expect(cellCount(revisedGridFootprint('academy'))).toBe(9)
+  })
+
+  it('charges 5 gold to clear forest on v2 only', () => {
+    const v2 = fullMapDevelopmentConfig().territory
+    const v1 = fullMapV1DevelopmentConfig().territory
+    if (v2?.mode !== 'procedural' || v1?.mode !== 'procedural') throw new Error('Expected procedural configs')
+    const v2Clear = v2.terrain.forest.clearing
+    const v1Clear = v1.terrain.forest.clearing
+    expect(v2Clear.clearable && v2Clear.cost).toBe(5)
+    expect(v1Clear.clearable && v1Clear.cost).toBe(10)
   })
 
   it('rotates barracks and workshop outputs with their footprints', () => {
