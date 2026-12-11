@@ -94,8 +94,8 @@ describe('procedural unit attack ranges', () => {
 
   it('uses acquisition range wider than attack range before dealing ranged damage', () => {
     const { rules, battle } = duelBattle('archery', 'barracks', 6)
-    const archer = rules.config.units.archer
-    expect(archer.acquisitionRange).toBeGreaterThan(archer.attackRange)
+    const archer = rules.config.units.archer!
+    expect(archer.acquisitionRange!).toBeGreaterThan(archer.attackRange!)
     const result = resolvePreparedSiege(battle, { duration: 4, replay: true })
     const early = result.frames.slice(0, 20)
     const pursuing = early.some(
@@ -124,17 +124,65 @@ describe('procedural unit attack ranges', () => {
     expect(damaged(resolvePreparedSiege(swapped, { duration: 8 }), rockRules)).toBe(false)
   })
 
-  it('supports extended melee only with an occupied intermediate tile', () => {
-    const policy = {
+  it('supports extended melee across a vacant tile and blocks enemy intermediates', () => {
+    const open = {
       blocksTile: () => false,
-      unitOn: (x: number, y: number) => x === 1 && y === 0,
+      enemyOnIntermediate: () => false,
     }
     expect(
-      canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 2, policy),
+      canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 2, open),
     ).toBe(true)
     expect(
-      canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 1, policy),
+      canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 1, open),
     ).toBe(false)
+    const blocked = {
+      blocksTile: () => false,
+      enemyOnIntermediate: (x: number, y: number) => x === 1 && y === 0,
+    }
+    expect(
+      canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 2, blocked),
+    ).toBe(false)
+  })
+
+  it('keeps hunt acquisition local while still closing on distant foes over time', () => {
+    const config = attackRangeGrassConfig(6, 14)
+    config.units.archer = { ...config.units.archer!, order: 'hunt', acquisitionRange: 4, attackRange: 4 }
+    const rules = prepareRules(config)
+    expect(rules.config.units.archer!.acquisitionRange).toBe(4)
+    const left = fixtureCity(12, 14)
+    const right = fixtureCity(13, 14)
+    placeFixture(left, rules, 'keep', 0, 4)
+    placeFixture(right, rules, 'keep', 0, 4)
+    placeFixture(left, rules, 'archery', 7, 4)
+    placeFixture(right, rules, 'barracks', 7, 4)
+    const result = resolvePreparedSiege(prepared(left, right, rules), { duration: 20, replay: true })
+    const guardHp = rules.config.units.guard.hp
+    const damagedLater = result.frames
+      .slice(15)
+      .flatMap((frame) => frame.enemy.units)
+      .some((unit) => unit.kind === 'guard' && unit.hp < guardHp)
+    const damagedImmediately = result.frames
+      .slice(0, 3)
+      .flatMap((frame) => frame.enemy.units)
+      .some((unit) => unit.kind === 'guard' && unit.hp < guardHp)
+    expect(damagedLater).toBe(true)
+    expect(damagedImmediately).toBe(false)
+  })
+
+  it('chooses a visible alternative when the nearest foe is obstructed', () => {
+    const config = attackRangeGrassConfig(2, 14)
+    config.buildings.barracks = { ...config.buildings.barracks!, interval: 0.4 }
+    const rules = prepareRules(config)
+    const left = fixtureCity(12, 14, (x, y) => (x === 10 && y === 4 ? 'rock' : 'grass'))
+    const right = fixtureCity(13, 14)
+    placeFixture(left, rules, 'keep', 0, 4)
+    placeFixture(right, rules, 'keep', 0, 4)
+    placeFixture(left, rules, 'archery', 7, 4)
+    placeFixture(right, rules, 'barracks', 7, 4)
+    placeFixture(right, rules, 'barracks', 7, 7)
+    const result = resolvePreparedSiege(prepared(left, right, rules), { duration: 10, replay: true })
+    const damagedGuards = result.frames.flatMap((frame) => frame.enemy.units.filter((u) => u.kind === 'guard'))
+    expect(damagedGuards.some((u) => u.hp < rules.config.units.guard.hp)).toBe(true)
   })
 
   it('allows catapult siege damage without melee contact slots', () => {

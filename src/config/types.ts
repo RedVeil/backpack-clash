@@ -24,9 +24,10 @@ export type UnitConfig = {
   readonly order: UnitOrder
   readonly peelToUnits: boolean
   readonly attackBuildings: boolean
-  readonly attackRange: number
-  readonly acquisitionRange: number
-  readonly attackKind: UnitAttackKind
+  /** Required when `combatRules` is `procedural-combat:unit-attack-ranges-v1`. Omitted in historical documents. */
+  readonly attackRange?: number
+  readonly acquisitionRange?: number
+  readonly attackKind?: UnitAttackKind
   readonly label: string
 }
 

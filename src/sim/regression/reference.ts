@@ -40,16 +40,16 @@ export const regressionReference: RegressionReference = {
             "tick": 456
           },
           {
-            "id": "rival-wall-5",
-            "side": 1,
-            "kind": "wall",
-            "tick": 554
-          },
-          {
             "id": "rival-wall-7",
             "side": 1,
             "kind": "wall",
-            "tick": 561
+            "tick": 543
+          },
+          {
+            "id": "rival-wall-5",
+            "side": 1,
+            "kind": "wall",
+            "tick": 574
           },
           {
             "id": "keep",
@@ -593,8 +593,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 2203806889,
-                "reachable": 1910
+                "checksum": 2531750591,
+                "reachable": 1916
               },
               {
                 "kind": "rush",
@@ -686,21 +686,21 @@ export const regressionReference: RegressionReference = {
             "rebuiltAfterDeaths": true,
             "playerUnits": 10,
             "enemyUnits": 7,
-            "unitChecksum": 2920209555,
+            "unitChecksum": 1506383005,
             "marks": [
               {
                 "side": 0,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 46.5,
+                "x": 49.5,
                 "y": 3.5,
-                "hp": 45,
+                "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 47,
+                "nextX": 50,
                 "nextY": 3,
-                "dist": 11
+                "dist": 8
               },
               {
                 "side": 1,
@@ -721,14 +721,14 @@ export const regressionReference: RegressionReference = {
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 47.5,
+                "x": 50.5,
                 "y": 6.5,
                 "hp": 55,
-                "intent": "march",
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 48,
+                "nextX": 51,
                 "nextY": 6,
-                "dist": 7
+                "dist": 4
               },
               {
                 "side": 1,
@@ -749,14 +749,14 @@ export const regressionReference: RegressionReference = {
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 46.5,
+                "x": 49.5,
                 "y": 4.5,
-                "hp": 25,
+                "hp": 45,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 47,
+                "nextX": 50,
                 "nextY": 4,
-                "dist": 10
+                "dist": 7
               },
               {
                 "side": 1,
@@ -777,14 +777,14 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 46.5,
+                "x": 51.5,
                 "y": 5.5,
-                "hp": 45,
+                "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 47,
+                "nextX": 52,
                 "nextY": 5,
-                "dist": 9
+                "dist": 4
               },
               {
                 "side": 1,
@@ -861,27 +861,27 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 46.5,
+                "x": 51.5,
                 "y": 6.5,
-                "hp": 55,
-                "intent": "march",
+                "hp": 35,
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 47,
+                "nextX": 52,
                 "nextY": 6,
-                "dist": 8
+                "dist": 3
               },
               {
                 "side": 0,
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 48.5,
-                "y": 6.5,
+                "x": 49.5,
+                "y": 5.5,
                 "hp": 35,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 49,
-                "nextY": 6,
+                "nextX": 50,
+                "nextY": 5,
                 "dist": 6
               },
               {
@@ -889,8 +889,8 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 48.5,
-                "y": 3.5,
+                "x": 51.5,
+                "y": 4.5,
                 "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
@@ -903,7 +903,7 @@ export const regressionReference: RegressionReference = {
         ],
         "replay": {
           "frames": 635,
-          "digest": "0ebfffe5"
+          "digest": "511c6581"
         }
       }
     },
@@ -914,17 +914,17 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "loss",
         "endReason": "keeps",
-        "ticks": 807,
-        "duration": 40.35,
-        "playerKeepDestroyedAt": 40.35,
+        "ticks": 905,
+        "duration": 45.25,
+        "playerKeepDestroyedAt": 45.25,
         "enemyKeepDestroyedAt": null,
-        "playerKeepTick": 807,
+        "playerKeepTick": 905,
         "enemyKeepTick": null,
         "loot": 0,
-        "playerEndGold": 58,
-        "enemyEndGold": 46,
-        "playerSpawned": 26,
-        "enemySpawned": 39,
+        "playerEndGold": 50,
+        "enemyEndGold": 40,
+        "playerSpawned": 30,
+        "enemySpawned": 45,
         "playerDestroyedIds": [
           "keep",
           "farm"
@@ -941,7 +941,7 @@ export const regressionReference: RegressionReference = {
             "id": "keep",
             "side": 0,
             "kind": "keep",
-            "tick": 807
+            "tick": 905
           }
         ],
         "samples": [
@@ -1335,13 +1335,41 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 6,
+            "playerUnits": 7,
             "enemyUnits": 12,
-            "unitChecksum": 2710261007,
+            "unitChecksum": 4026816796,
             "marks": [
+              {
+                "side": 0,
+                "index": 0,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 2.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 2,
+                "dist": 25
+              },
               {
                 "side": 1,
                 "index": 0,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 2.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 2,
+                "dist": 25
+              },
+              {
+                "side": 1,
+                "index": 1,
                 "kind": "guard",
                 "order": "smash",
                 "x": 21.5,
@@ -1355,124 +1383,40 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 35.5,
-                "y": 12.5,
-                "hp": 25,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 34,
-                "nextY": 12,
-                "dist": 22
-              },
-              {
-                "side": 1,
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 33.5,
-                "y": 11.5,
-                "hp": 15,
+                "x": 19.5,
+                "y": 12.5,
+                "hp": 35,
                 "intent": "march",
                 "flow": "smash",
-                "nextX": 32,
-                "nextY": 11,
-                "dist": 20
-              },
-              {
-                "side": 0,
-                "index": 0,
-                "kind": "guard",
-                "order": "smash",
-                "x": 32.5,
-                "y": 4.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 33,
-                "nextY": 4,
-                "dist": 24
+                "nextX": 18,
+                "nextY": 12,
+                "dist": 6
               },
               {
                 "side": 0,
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
-                "y": 14.5,
+                "x": 33.5,
+                "y": 4.5,
                 "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 13,
-                "nextY": 14,
-                "dist": 45
-              },
-              {
-                "side": 1,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 34.5,
-                "y": 3.5,
-                "hp": 35,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 33,
-                "nextY": 3,
-                "dist": 24
-              },
-              {
-                "side": 1,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 32.5,
-                "y": 11.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 31,
-                "nextY": 11,
-                "dist": 19
-              },
-              {
-                "side": 1,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 13.5,
-                "y": 16.5,
-                "hp": 25,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 13,
-                "nextY": 15,
-                "dist": 3
+                "nextX": 34,
+                "nextY": 4,
+                "dist": 23
               },
               {
                 "side": 0,
                 "index": 2,
-                "kind": "guard",
-                "order": "smash",
-                "x": 33.5,
-                "y": 3.5,
-                "hp": 35,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 34,
-                "nextY": 3,
-                "dist": 24
-              },
-              {
-                "side": 0,
-                "index": 3,
                 "kind": "guard",
                 "order": "smash",
                 "x": 11.5,
                 "y": 15.5,
-                "hp": 35,
+                "hp": 25,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 12,
@@ -1481,35 +1425,105 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 6,
+                "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 35.5,
-                "y": 2.5,
-                "hp": 55,
+                "x": 34.5,
+                "y": 4.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 4,
+                "dist": 25
+              },
+              {
+                "side": 1,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 17.5,
+                "y": 11.5,
+                "hp": 21,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": 16,
+                "nextY": 11,
+                "dist": 4
+              },
+              {
+                "side": 1,
+                "index": 5,
+                "kind": "guard",
+                "order": "smash",
+                "x": 13.5,
+                "y": 15.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 13,
+                "nextY": 14,
+                "dist": 2
+              },
+              {
+                "side": 0,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 3.5,
+                "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 34,
-                "nextY": 2,
-                "dist": 26
+                "nextY": 3,
+                "dist": 24
+              },
+              {
+                "side": 0,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 11.5,
+                "y": 14.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 12,
+                "nextY": 14,
+                "dist": 46
+              },
+              {
+                "side": 1,
+                "index": 6,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 3.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 3,
+                "dist": 24
               },
               {
                 "side": 1,
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 35.5,
+                "x": 25.5,
                 "y": 11.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
-                "nextX": 34,
+                "nextX": 24,
                 "nextY": 11,
-                "dist": 22
+                "dist": 12
               },
               {
                 "side": 0,
-                "index": 4,
+                "index": 5,
                 "kind": "guard",
                 "order": "smash",
                 "x": 21.5,
@@ -1523,7 +1537,7 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 5,
+                "index": 6,
                 "kind": "guard",
                 "order": "smash",
                 "x": 10.5,
@@ -1538,7 +1552,7 @@ export const regressionReference: RegressionReference = {
             ]
           },
           {
-            "tick": 807,
+            "tick": 905,
             "directed": [
               {
                 "kind": "smash",
@@ -1549,8 +1563,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 1035178237,
-                "reachable": 1871
+                "checksum": 2674237060,
+                "reachable": 1869
               },
               {
                 "kind": "rush",
@@ -1640,10 +1654,24 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": true,
-            "playerUnits": 7,
-            "enemyUnits": 21,
-            "unitChecksum": 1685036795,
+            "playerUnits": 9,
+            "enemyUnits": 19,
+            "unitChecksum": 1350592129,
             "marks": [
+              {
+                "side": 0,
+                "index": 0,
+                "kind": "guard",
+                "order": "smash",
+                "x": 45.5,
+                "y": 2.5,
+                "hp": 35,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": 46,
+                "nextY": 2,
+                "dist": 13
+              },
               {
                 "side": 1,
                 "index": 0,
@@ -1651,7 +1679,7 @@ export const regressionReference: RegressionReference = {
                 "order": "smash",
                 "x": 14.5,
                 "y": 12.5,
-                "hp": 25,
+                "hp": 35,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -1664,8 +1692,8 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 14.5,
-                "y": 13.5,
-                "hp": 1,
+                "y": 11.5,
+                "hp": 21,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -1678,8 +1706,8 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 14.5,
-                "y": 11.5,
-                "hp": 41,
+                "y": 10.5,
+                "hp": 13,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -1691,9 +1719,9 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 35.5,
-                "y": 2.5,
-                "hp": 5,
+                "x": 14.5,
+                "y": 9.5,
+                "hp": 13,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -1705,7 +1733,49 @@ export const regressionReference: RegressionReference = {
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 14.5,
+                "x": 13.5,
+                "y": 14.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 1,
+                "index": 5,
+                "kind": "guard",
+                "order": "smash",
+                "x": 13.5,
+                "y": 15.5,
+                "hp": 45,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 1,
+                "kind": "guard",
+                "order": "smash",
+                "x": 46.5,
+                "y": 3.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 47,
+                "nextY": 3,
+                "dist": 11
+              },
+              {
+                "side": 1,
+                "index": 6,
+                "kind": "guard",
+                "order": "smash",
+                "x": 15.5,
                 "y": 10.5,
                 "hp": 27,
                 "intent": "march",
@@ -1716,12 +1786,12 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 5,
+                "index": 7,
                 "kind": "guard",
                 "order": "smash",
                 "x": 15.5,
-                "y": 12.5,
-                "hp": 41,
+                "y": 11.5,
+                "hp": 27,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -1729,69 +1799,41 @@ export const regressionReference: RegressionReference = {
                 "dist": -1
               },
               {
-                "side": 1,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 13.5,
-                "y": 15.5,
-                "hp": 5,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 1,
-                "index": 7,
-                "kind": "guard",
-                "order": "smash",
-                "x": 34.5,
-                "y": 2.5,
-                "hp": 5,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 0,
-                "index": 0,
-                "kind": "guard",
-                "order": "smash",
-                "x": 11.5,
-                "y": 15.5,
-                "hp": 5,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 12,
-                "nextY": 15,
-                "dist": 47
-              },
-              {
-                "side": 0,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 32.5,
-                "y": 3.5,
-                "hp": 45,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 33,
-                "nextY": 3,
-                "dist": 25
-              },
-              {
                 "side": 0,
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
+                "x": 46.5,
+                "y": 4.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 47,
+                "nextY": 4,
+                "dist": 10
+              },
+              {
+                "side": 0,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 46.5,
+                "y": 5.5,
+                "hp": 31,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 47,
+                "nextY": 5,
+                "dist": 9
+              },
+              {
+                "side": 0,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
                 "x": 11.5,
                 "y": 14.5,
-                "hp": 55,
+                "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 12,
@@ -1800,66 +1842,52 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 32.5,
-                "y": 4.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 33,
-                "nextY": 4,
-                "dist": 24
-              },
-              {
-                "side": 0,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 10.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 11,
-                "nextY": 14,
-                "dist": 47
-              },
-              {
-                "side": 0,
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 16.5,
+                "x": 33.5,
                 "y": 3.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
-                "nextX": 17,
+                "nextX": 34,
                 "nextY": 3,
-                "dist": 41
+                "dist": 24
               },
               {
                 "side": 0,
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 9.5,
-                "y": 14.5,
+                "x": 10.5,
+                "y": 15.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 11,
+                "nextY": 15,
+                "dist": 48
+              },
+              {
+                "side": 0,
+                "index": 7,
+                "kind": "guard",
+                "order": "smash",
+                "x": 6.5,
+                "y": 3.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
-                "nextX": 10,
-                "nextY": 14,
-                "dist": 48
+                "nextX": 7,
+                "nextY": 3,
+                "dist": 51
               }
             ]
           }
         ],
         "replay": {
-          "frames": 808,
-          "digest": "4683e04b"
+          "frames": 906,
+          "digest": "553b4312"
         }
       }
     },
@@ -1870,21 +1898,23 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "win",
         "endReason": "keeps",
-        "ticks": 1424,
-        "duration": 71.2,
+        "ticks": 1047,
+        "duration": 52.35,
         "playerKeepDestroyedAt": null,
-        "enemyKeepDestroyedAt": 71.2,
+        "enemyKeepDestroyedAt": 52.35,
         "playerKeepTick": null,
-        "enemyKeepTick": 1424,
+        "enemyKeepTick": 1047,
         "loot": 10,
-        "playerEndGold": 310,
-        "enemyEndGold": 0,
-        "playerSpawned": 112,
-        "enemySpawned": 98,
+        "playerEndGold": 292,
+        "enemyEndGold": 22,
+        "playerSpawned": 82,
+        "enemySpawned": 75,
         "playerDestroyedIds": [
+          "farm-1",
           "farm-2",
           "wall-4",
-          "wall-5"
+          "wall-5",
+          "wall-6"
         ],
         "enemyDestroyedIds": [
           "rival-keep-1",
@@ -1893,40 +1923,52 @@ export const regressionReference: RegressionReference = {
         ],
         "deaths": [
           {
-            "id": "wall-5",
-            "side": 0,
-            "kind": "wall",
-            "tick": 931
-          },
-          {
             "id": "rival-barracks-6",
             "side": 1,
             "kind": "barracks",
-            "tick": 983
+            "tick": 719
+          },
+          {
+            "id": "wall-6",
+            "side": 0,
+            "kind": "wall",
+            "tick": 754
+          },
+          {
+            "id": "wall-5",
+            "side": 0,
+            "kind": "wall",
+            "tick": 773
           },
           {
             "id": "rival-barracks-7",
             "side": 1,
             "kind": "barracks",
-            "tick": 1027
+            "tick": 794
           },
           {
             "id": "wall-4",
             "side": 0,
             "kind": "wall",
-            "tick": 1096
+            "tick": 805
           },
           {
             "id": "farm-2",
             "side": 0,
             "kind": "farm",
-            "tick": 1274
+            "tick": 911
+          },
+          {
+            "id": "farm-1",
+            "side": 0,
+            "kind": "farm",
+            "tick": 1018
           },
           {
             "id": "rival-keep-1",
             "side": 1,
             "kind": "keep",
-            "tick": 1424
+            "tick": 1047
           }
         ],
         "samples": [
@@ -2390,44 +2432,156 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 22,
-            "enemyUnits": 20,
-            "unitChecksum": 3204965390,
+            "playerUnits": 20,
+            "enemyUnits": 16,
+            "unitChecksum": 2978867272,
             "marks": [
+              {
+                "side": 0,
+                "index": 0,
+                "kind": "guard",
+                "order": "smash",
+                "x": 36.5,
+                "y": 4.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 37,
+                "nextY": 4,
+                "dist": 20
+              },
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
                 "x": 30.5,
-                "y": 13.5,
-                "hp": 31,
+                "y": 14.5,
+                "hp": 35,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 30,
+                "nextX": 29,
                 "nextY": 14,
-                "dist": 19
+                "dist": 18
               },
               {
                 "side": 1,
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 31.5,
+                "x": 30.5,
+                "y": 12.5,
+                "hp": 11,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 30,
+                "nextY": 13,
+                "dist": 20
+              },
+              {
+                "side": 1,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 30.5,
+                "y": 15.5,
+                "hp": 45,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 29,
+                "nextY": 15,
+                "dist": 19
+              },
+              {
+                "side": 0,
+                "index": 1,
+                "kind": "guard",
+                "order": "smash",
+                "x": 29.5,
                 "y": 14.5,
                 "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 30,
                 "nextY": 14,
-                "dist": 19
+                "dist": 26
+              },
+              {
+                "side": 1,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 30.5,
+                "y": 17.5,
+                "hp": 15,
+                "intent": "assault",
+                "flow": "smash",
+                "nextX": 30,
+                "nextY": 16,
+                "dist": 21
               },
               {
                 "side": 0,
-                "index": 0,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 38.5,
+                "y": 6.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 39,
+                "nextY": 6,
+                "dist": 16
+              },
+              {
+                "side": 0,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 27.5,
+                "y": 13.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 27,
+                "nextY": 14,
+                "dist": 29
+              },
+              {
+                "side": 0,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 27.5,
+                "y": 14.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 28,
+                "nextY": 14,
+                "dist": 28
+              },
+              {
+                "side": 1,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 30.5,
+                "y": 20.5,
+                "hp": 55,
+                "intent": "assault",
+                "flow": "smash",
+                "nextX": 30,
+                "nextY": 19,
+                "dist": 24
+              },
+              {
+                "side": 0,
+                "index": 5,
                 "kind": "archer",
                 "order": "hunt",
-                "x": 27.5,
+                "x": 26.5,
                 "y": 20.5,
                 "hp": 35,
                 "intent": "engage",
@@ -2438,237 +2592,125 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 1,
+                "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 35.5,
-                "y": 4.5,
+                "x": 36.5,
+                "y": 5.5,
                 "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 36,
-                "nextY": 4,
-                "dist": 21
-              },
-              {
-                "side": 1,
-                "index": 2,
-                "kind": "guard",
-                "order": "smash",
-                "x": 32.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 31,
-                "nextY": 14,
-                "dist": 20
-              },
-              {
-                "side": 1,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 31.5,
-                "y": 13.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 30,
-                "nextY": 13,
-                "dist": 20
-              },
-              {
-                "side": 1,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 30.5,
-                "y": 17.5,
-                "hp": 55,
-                "intent": "assault",
-                "flow": "smash",
-                "nextX": 30,
-                "nextY": 16,
-                "dist": 21
-              },
-              {
-                "side": 0,
-                "index": 2,
-                "kind": "archer",
-                "order": "hunt",
-                "x": 26.5,
-                "y": 22.5,
-                "hp": 35,
-                "intent": "engage",
-                "flow": null,
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 0,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 34.5,
-                "y": 5.5,
-                "hp": 35,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 35,
+                "nextX": 37,
                 "nextY": 5,
-                "dist": 21
+                "dist": 19
               },
               {
                 "side": 0,
-                "index": 4,
+                "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 28.5,
+                "x": 26.5,
                 "y": 14.5,
                 "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 29,
+                "nextX": 27,
                 "nextY": 14,
-                "dist": 27
+                "dist": 29
               },
               {
-                "side": 0,
+                "side": 1,
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
                 "x": 28.5,
                 "y": 15.5,
-                "hp": 55,
+                "hp": 45,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 29,
+                "nextX": 27,
                 "nextY": 15,
-                "dist": 28
-              },
-              {
-                "side": 0,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 27.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 28,
-                "nextY": 14,
-                "dist": 28
-              },
-              {
-                "side": 1,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 34.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 33,
-                "nextY": 14,
-                "dist": 22
+                "dist": 17
               },
               {
                 "side": 1,
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 33.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 32,
-                "nextY": 14,
-                "dist": 21
-              },
-              {
-                "side": 1,
-                "index": 7,
-                "kind": "guard",
-                "order": "smash",
-                "x": 30.5,
-                "y": 18.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 30,
-                "nextY": 17,
-                "dist": 22
-              },
-              {
-                "side": 0,
-                "index": 7,
-                "kind": "archer",
-                "order": "hunt",
-                "x": 27.5,
-                "y": 21.5,
+                "x": 31.5,
+                "y": 15.5,
                 "hp": 35,
                 "intent": "engage",
-                "flow": null,
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
+                "flow": "smash",
+                "nextX": 30,
+                "nextY": 15,
+                "dist": 20
+              },
+              {
+                "side": 1,
+                "index": 7,
+                "kind": "guard",
+                "order": "smash",
+                "x": 31.5,
+                "y": 16.5,
+                "hp": 45,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 30,
+                "nextY": 16,
+                "dist": 21
               }
             ]
           },
           {
-            "tick": 1424,
+            "tick": 1047,
             "directed": [
               {
                 "kind": "smash",
                 "side": 0,
-                "checksum": 2528320607,
-                "reachable": 1683
+                "checksum": 3996685918,
+                "reachable": 1696
               },
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 597355875,
+                "checksum": 619194768,
                 "reachable": 1864
               },
               {
                 "kind": "rush",
                 "side": 0,
-                "checksum": 3223825223,
-                "reachable": 1572
+                "checksum": 149063971,
+                "reachable": 1592
               },
               {
                 "kind": "rush",
                 "side": 1,
-                "checksum": 358096089,
-                "reachable": 1572
+                "checksum": 625134601,
+                "reachable": 1592
               },
               {
                 "kind": "loot",
                 "side": 0,
-                "checksum": 3716527755,
-                "reachable": 1684
+                "checksum": 3284351207,
+                "reachable": 1704
               },
               {
                 "kind": "loot",
                 "side": 1,
-                "checksum": 2090109880,
+                "checksum": 2128550403,
                 "reachable": 1864
               },
               {
                 "kind": "siege",
                 "side": 0,
-                "checksum": 3300279175,
-                "reachable": 1684
+                "checksum": 2429113723,
+                "reachable": 1704
               },
               {
                 "kind": "siege",
                 "side": 1,
-                "checksum": 1854686208,
+                "checksum": 4177078931,
                 "reachable": 1864
               }
             ],
@@ -2682,7 +2724,7 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 4072434861,
+                "checksum": 3936731294,
                 "reachable": 1928
               },
               {
@@ -2694,70 +2736,98 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "rush",
                 "side": 1,
-                "checksum": 2776491639,
-                "reachable": 1636
+                "checksum": 2096976887,
+                "reachable": 1656
               },
               {
                 "kind": "loot",
                 "side": 0,
-                "checksum": 3549991566,
-                "reachable": 1684
+                "checksum": 1461064754,
+                "reachable": 1704
               },
               {
                 "kind": "loot",
                 "side": 1,
-                "checksum": 2245397058,
+                "checksum": 4242732881,
                 "reachable": 1928
               },
               {
                 "kind": "siege",
                 "side": 0,
-                "checksum": 3549991566,
-                "reachable": 1684
+                "checksum": 1461064754,
+                "reachable": 1704
               },
               {
                 "kind": "siege",
                 "side": 1,
-                "checksum": 4083144704,
+                "checksum": 2110570131,
                 "reachable": 1928
               }
             ],
             "rebuiltAfterDeaths": true,
-            "playerUnits": 58,
-            "enemyUnits": 36,
-            "unitChecksum": 1055082048,
+            "playerUnits": 43,
+            "enemyUnits": 8,
+            "unitChecksum": 4246055554,
             "marks": [
-              {
-                "side": 1,
-                "index": 0,
-                "kind": "guard",
-                "order": "smash",
-                "x": 26.5,
-                "y": 16.5,
-                "hp": 47,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 25,
-                "nextY": 16,
-                "dist": 16
-              },
-              {
-                "side": 1,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 24.5,
-                "y": 20.5,
-                "hp": 7,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 24,
-                "nextY": 19,
-                "dist": 18
-              },
               {
                 "side": 0,
                 "index": 0,
+                "kind": "guard",
+                "order": "smash",
+                "x": 53.5,
+                "y": 15.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 1,
+                "kind": "guard",
+                "order": "smash",
+                "x": 53.5,
+                "y": 7.5,
+                "hp": 15,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 53.5,
+                "y": 6.5,
+                "hp": 45,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 53.5,
+                "y": 14.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 4,
                 "kind": "guard",
                 "order": "smash",
                 "x": 53.5,
@@ -2771,98 +2841,14 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 1,
+                "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 23.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 0,
-                "index": 2,
-                "kind": "guard",
-                "order": "smash",
-                "x": 21.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 0,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 20.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 0,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 23.5,
-                "y": 15.5,
-                "hp": 25,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 1,
-                "index": 2,
-                "kind": "guard",
-                "order": "smash",
-                "x": 25.5,
-                "y": 14.5,
-                "hp": 17,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 24,
-                "nextY": 14,
-                "dist": 13
-              },
-              {
-                "side": 1,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 25.5,
+                "x": 54.5,
                 "y": 15.5,
                 "hp": 35,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 24,
-                "nextY": 15,
-                "dist": 14
-              },
-              {
-                "side": 0,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 19.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
                 "dist": -1
@@ -2872,7 +2858,7 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 22.5,
+                "x": 52.5,
                 "y": 15.5,
                 "hp": 55,
                 "intent": "engage",
@@ -2886,10 +2872,10 @@ export const regressionReference: RegressionReference = {
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 21.5,
-                "y": 15.5,
+                "x": 54.5,
+                "y": 14.5,
                 "hp": 55,
-                "intent": "march",
+                "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -2897,66 +2883,122 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
+                "index": 0,
+                "kind": "guard",
+                "order": "smash",
+                "x": 20.5,
+                "y": 20.5,
+                "hp": 55,
+                "intent": "assault",
+                "flow": "smash",
+                "nextX": 20,
+                "nextY": 19,
+                "dist": 14
+              },
+              {
+                "side": 1,
+                "index": 1,
+                "kind": "guard",
+                "order": "smash",
+                "x": 21.5,
+                "y": 19.5,
+                "hp": 9,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 20,
+                "nextY": 19,
+                "dist": 14
+              },
+              {
+                "side": 1,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 41.5,
+                "y": 19.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 40,
+                "nextY": 19,
+                "dist": 34
+              },
+              {
+                "side": 1,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 53.5,
+                "y": 17.5,
+                "hp": 31,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 52,
+                "nextY": 17,
+                "dist": 44
+              },
+              {
+                "side": 1,
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 28.5,
-                "y": 14.5,
-                "hp": 55,
+                "x": 51.5,
+                "y": 19.5,
+                "hp": 39,
                 "intent": "march",
                 "flow": "smash",
-                "nextX": 27,
-                "nextY": 14,
-                "dist": 16
+                "nextX": 50,
+                "nextY": 19,
+                "dist": 44
               },
               {
                 "side": 1,
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 27.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
+                "x": 58.5,
+                "y": 3.5,
+                "hp": 45,
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 26,
-                "nextY": 14,
-                "dist": 15
+                "nextX": 57,
+                "nextY": 3,
+                "dist": 48
               },
               {
                 "side": 1,
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 30.5,
+                "x": 57.5,
                 "y": 14.5,
                 "hp": 55,
-                "intent": "march",
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 29,
+                "nextX": 56,
                 "nextY": 14,
-                "dist": 18
+                "dist": 45
               },
               {
                 "side": 1,
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 29.5,
-                "y": 14.5,
-                "hp": 55,
+                "x": 54.5,
+                "y": 19.5,
+                "hp": 47,
                 "intent": "march",
                 "flow": "smash",
-                "nextX": 28,
-                "nextY": 14,
-                "dist": 17
+                "nextX": 53,
+                "nextY": 19,
+                "dist": 47
               }
             ]
           }
         ],
         "replay": {
-          "frames": 1425,
-          "digest": "73cd715f"
+          "frames": 1048,
+          "digest": "29213fd0"
         }
       }
     },
@@ -3442,9 +3484,9 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 23,
-            "enemyUnits": 23,
-            "unitChecksum": 2434374651,
+            "playerUnits": 24,
+            "enemyUnits": 24,
+            "unitChecksum": 1867887253,
             "marks": [
               {
                 "side": 0,
@@ -3452,13 +3494,13 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 32.5,
-                "y": 14.5,
+                "y": 11.5,
                 "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
-                "nextY": 14,
-                "dist": 23
+                "nextY": 11,
+                "dist": 26
               },
               {
                 "side": 0,
@@ -3466,27 +3508,55 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 33.5,
-                "y": 15.5,
-                "hp": 25,
+                "y": 16.5,
+                "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 34,
-                "nextY": 15,
-                "dist": 23
+                "nextY": 16,
+                "dist": 24
               },
               {
                 "side": 0,
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
+                "x": 33.5,
+                "y": 9.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 9,
+                "dist": 27
+              },
+              {
+                "side": 0,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 30.5,
+                "y": 12.5,
+                "hp": 25,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": 31,
+                "nextY": 12,
+                "dist": 27
+              },
+              {
+                "side": 0,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
                 "x": 32.5,
-                "y": 15.5,
-                "hp": 55,
+                "y": 16.5,
+                "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
-                "nextY": 15,
-                "dist": 24
+                "nextY": 16,
+                "dist": 25
               },
               {
                 "side": 1,
@@ -3494,13 +3564,13 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 35.5,
-                "y": 14.5,
+                "y": 11.5,
                 "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 34,
-                "nextY": 14,
-                "dist": 23
+                "nextY": 11,
+                "dist": 26
               },
               {
                 "side": 1,
@@ -3508,8 +3578,92 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 34.5,
-                "y": 15.5,
+                "y": 16.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 16,
+                "dist": 24
+              },
+              {
+                "side": 1,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 9.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 9,
+                "dist": 27
+              },
+              {
+                "side": 1,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 37.5,
+                "y": 12.5,
                 "hp": 25,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": 36,
+                "nextY": 12,
+                "dist": 27
+              },
+              {
+                "side": 1,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 35.5,
+                "y": 16.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 16,
+                "dist": 25
+              },
+              {
+                "side": 0,
+                "index": 5,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 15.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 15,
+                "dist": 23
+              },
+              {
+                "side": 0,
+                "index": 6,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 13.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 13,
+                "dist": 23
+              },
+              {
+                "side": 1,
+                "index": 5,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 15.5,
+                "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
@@ -3518,157 +3672,45 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 2,
+                "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 35.5,
-                "y": 15.5,
-                "hp": 55,
+                "x": 34.5,
+                "y": 13.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 13,
+                "dist": 23
+              },
+              {
+                "side": 0,
+                "index": 7,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 12.5,
+                "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 34,
-                "nextY": 15,
+                "nextY": 12,
                 "dist": 24
               },
               {
-                "side": 0,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 29.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 30,
-                "nextY": 14,
-                "dist": 26
-              },
-              {
-                "side": 0,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 30.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 31,
-                "nextY": 14,
-                "dist": 25
-              },
-              {
-                "side": 0,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 31.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 32,
-                "nextY": 15,
-                "dist": 25
-              },
-              {
-                "side": 0,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 30.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 31,
-                "nextY": 15,
-                "dist": 26
-              },
-              {
-                "side": 0,
-                "index": 7,
-                "kind": "guard",
-                "order": "smash",
-                "x": 29.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 30,
-                "nextY": 15,
-                "dist": 27
-              },
-              {
-                "side": 1,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 38.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 37,
-                "nextY": 14,
-                "dist": 26
-              },
-              {
-                "side": 1,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 37.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 36,
-                "nextY": 14,
-                "dist": 25
-              },
-              {
-                "side": 1,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 36.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 35,
-                "nextY": 15,
-                "dist": 25
-              },
-              {
-                "side": 1,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 37.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 36,
-                "nextY": 15,
-                "dist": 26
-              },
-              {
                 "side": 1,
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 38.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "march",
+                "x": 34.5,
+                "y": 12.5,
+                "hp": 5,
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 37,
-                "nextY": 15,
-                "dist": 27
+                "nextX": 33,
+                "nextY": 12,
+                "dist": 24
               }
             ]
           },
@@ -3775,65 +3817,51 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 88,
-            "enemyUnits": 88,
-            "unitChecksum": 1997304148,
+            "playerUnits": 54,
+            "enemyUnits": 54,
+            "unitChecksum": 964261405,
             "marks": [
               {
                 "side": 0,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 21.5,
-                "y": 13.5,
+                "x": 33.5,
+                "y": 18.5,
                 "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 21,
-                "nextY": 14,
-                "dist": 35
-              },
-              {
-                "side": 0,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 33.5,
-                "y": 16.5,
-                "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 34,
-                "nextY": 16,
-                "dist": 24
-              },
-              {
-                "side": 0,
-                "index": 2,
-                "kind": "guard",
-                "order": "smash",
-                "x": 33.5,
-                "y": 14.5,
-                "hp": 5,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 34,
-                "nextY": 14,
-                "dist": 22
+                "nextY": 18,
+                "dist": 26
               },
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 46.5,
-                "y": 13.5,
+                "x": 34.5,
+                "y": 18.5,
                 "hp": 55,
-                "intent": "march",
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 46,
-                "nextY": 14,
-                "dist": 35
+                "nextX": 33,
+                "nextY": 18,
+                "dist": 26
+              },
+              {
+                "side": 0,
+                "index": 1,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 11.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 11,
+                "dist": 25
               },
               {
                 "side": 1,
@@ -3841,13 +3869,27 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 34.5,
-                "y": 16.5,
-                "hp": 5,
+                "y": 11.5,
+                "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
-                "nextY": 16,
-                "dist": 24
+                "nextY": 11,
+                "dist": 25
+              },
+              {
+                "side": 0,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 15.5,
+                "hp": 45,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 15,
+                "dist": 23
               },
               {
                 "side": 1,
@@ -3855,8 +3897,134 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 34.5,
+                "y": 15.5,
+                "hp": 45,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 15,
+                "dist": 23
+              },
+              {
+                "side": 0,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 12.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 12,
+                "dist": 24
+              },
+              {
+                "side": 1,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 12.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 12,
+                "dist": 24
+              },
+              {
+                "side": 0,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 32.5,
+                "y": 13.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 13,
+                "dist": 24
+              },
+              {
+                "side": 0,
+                "index": 5,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 16.5,
+                "hp": 45,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 16,
+                "dist": 24
+              },
+              {
+                "side": 1,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 35.5,
+                "y": 13.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 13,
+                "dist": 24
+              },
+              {
+                "side": 1,
+                "index": 5,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 16.5,
+                "hp": 45,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 16,
+                "dist": 24
+              },
+              {
+                "side": 0,
+                "index": 6,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
                 "y": 14.5,
-                "hp": 5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 14,
+                "dist": 22
+              },
+              {
+                "side": 0,
+                "index": 7,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 17.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 17,
+                "dist": 25
+              },
+              {
+                "side": 1,
+                "index": 6,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 14.5,
+                "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
@@ -3864,151 +4032,25 @@ export const regressionReference: RegressionReference = {
                 "dist": 22
               },
               {
-                "side": 0,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 21.5,
-                "y": 12.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 21,
-                "nextY": 13,
-                "dist": 36
-              },
-              {
-                "side": 0,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 19.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 20,
-                "nextY": 14,
-                "dist": 36
-              },
-              {
-                "side": 0,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 20.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 21,
-                "nextY": 14,
-                "dist": 35
-              },
-              {
-                "side": 0,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 21.5,
-                "y": 16.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 21,
-                "nextY": 15,
-                "dist": 36
-              },
-              {
-                "side": 0,
-                "index": 7,
-                "kind": "guard",
-                "order": "smash",
-                "x": 21.5,
-                "y": 17.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 21,
-                "nextY": 16,
-                "dist": 37
-              },
-              {
-                "side": 1,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 46.5,
-                "y": 12.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 46,
-                "nextY": 13,
-                "dist": 36
-              },
-              {
-                "side": 1,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 48.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 47,
-                "nextY": 14,
-                "dist": 36
-              },
-              {
-                "side": 1,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 47.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 46,
-                "nextY": 14,
-                "dist": 35
-              },
-              {
-                "side": 1,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 46.5,
-                "y": 16.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 46,
-                "nextY": 15,
-                "dist": 36
-              },
-              {
                 "side": 1,
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 46.5,
+                "x": 34.5,
                 "y": 17.5,
-                "hp": 55,
-                "intent": "march",
+                "hp": 15,
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 46,
-                "nextY": 16,
-                "dist": 37
+                "nextX": 33,
+                "nextY": 17,
+                "dist": 25
               }
             ]
           }
         ],
         "replay": {
           "frames": 1501,
-          "digest": "ab7f4dda"
+          "digest": "a3ed689f"
         }
       }
     },
@@ -4786,22 +4828,23 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "win",
         "endReason": "keeps",
-        "ticks": 834,
-        "duration": 41.7,
+        "ticks": 777,
+        "duration": 38.85,
         "playerKeepDestroyedAt": null,
-        "enemyKeepDestroyedAt": 41.7,
+        "enemyKeepDestroyedAt": 38.85,
         "playerKeepTick": null,
-        "enemyKeepTick": 834,
-        "loot": 32,
-        "playerEndGold": 222,
-        "enemyEndGold": 502,
-        "playerSpawned": 39,
-        "enemySpawned": 26,
+        "enemyKeepTick": 777,
+        "loot": 40,
+        "playerEndGold": 228,
+        "enemyEndGold": 456,
+        "playerSpawned": 36,
+        "enemySpawned": 24,
         "playerDestroyedIds": [],
         "enemyDestroyedIds": [
           "e-keep",
           "e-farm-3",
           "e-farm-4",
+          "e-market-1",
           "e-market-2",
           "e-market-3"
         ],
@@ -4816,25 +4859,31 @@ export const regressionReference: RegressionReference = {
             "id": "e-farm-4",
             "side": 1,
             "kind": "farm",
-            "tick": 418
+            "tick": 438
           },
           {
             "id": "e-farm-3",
             "side": 1,
             "kind": "farm",
-            "tick": 545
+            "tick": 507
           },
           {
             "id": "e-market-2",
             "side": 1,
             "kind": "market",
-            "tick": 712
+            "tick": 656
+          },
+          {
+            "id": "e-market-1",
+            "side": 1,
+            "kind": "market",
+            "tick": 689
           },
           {
             "id": "e-keep",
             "side": 1,
             "kind": "keep",
-            "tick": 834
+            "tick": 777
           }
         ],
         "samples": [
@@ -5228,13 +5277,27 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 13,
-            "enemyUnits": 7,
-            "unitChecksum": 3238435711,
+            "playerUnits": 14,
+            "enemyUnits": 5,
+            "unitChecksum": 2502031693,
             "marks": [
               {
                 "side": 0,
                 "index": 0,
+                "kind": "guard",
+                "order": "smash",
+                "x": 32.5,
+                "y": 5.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 5,
+                "dist": 23
+              },
+              {
+                "side": 0,
+                "index": 1,
                 "kind": "guard",
                 "order": "smash",
                 "x": 47.5,
@@ -5248,21 +5311,21 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 1,
+                "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 34.5,
+                "x": 37.5,
                 "y": 13.5,
                 "hp": 15,
-                "intent": "engage",
+                "intent": "march",
                 "flow": "smash",
-                "nextX": 35,
+                "nextX": 38,
                 "nextY": 13,
-                "dist": 22
+                "dist": 19
               },
               {
                 "side": 0,
-                "index": 2,
+                "index": 3,
                 "kind": "guard",
                 "order": "smash",
                 "x": 47.5,
@@ -5290,13 +5353,13 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 3,
+                "index": 4,
                 "kind": "guard",
                 "order": "smash",
                 "x": 47.5,
                 "y": 18.5,
                 "hp": 55,
-                "intent": "engage",
+                "intent": "assault",
                 "flow": "smash",
                 "nextX": 47,
                 "nextY": 17,
@@ -5304,82 +5367,12 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 32.5,
-                "y": 4.5,
-                "hp": 25,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 33,
-                "nextY": 4,
-                "dist": 24
-              },
-              {
-                "side": 0,
                 "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 34.5,
-                "y": 12.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 35,
-                "nextY": 12,
-                "dist": 21
-              },
-              {
-                "side": 0,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 47.5,
-                "y": 17.5,
-                "hp": 25,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 48,
-                "nextY": 17,
-                "dist": 11
-              },
-              {
-                "side": 1,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 35.5,
-                "y": 6.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 34,
-                "nextY": 6,
-                "dist": 22
-              },
-              {
-                "side": 1,
-                "index": 2,
-                "kind": "guard",
-                "order": "smash",
-                "x": 36.5,
-                "y": 14.5,
-                "hp": 25,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 35,
-                "nextY": 14,
-                "dist": 24
-              },
-              {
-                "side": 0,
-                "index": 7,
                 "kind": "guard",
                 "order": "smash",
                 "x": 32.5,
                 "y": 3.5,
-                "hp": 55,
+                "hp": 35,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
@@ -5387,13 +5380,55 @@ export const regressionReference: RegressionReference = {
                 "dist": 25
               },
               {
+                "side": 0,
+                "index": 6,
+                "kind": "guard",
+                "order": "smash",
+                "x": 36.5,
+                "y": 14.5,
+                "hp": 15,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": 37,
+                "nextY": 14,
+                "dist": 21
+              },
+              {
+                "side": 0,
+                "index": 7,
+                "kind": "guard",
+                "order": "smash",
+                "x": 49.5,
+                "y": 17.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 50,
+                "nextY": 17,
+                "dist": 9
+              },
+              {
                 "side": 1,
-                "index": 3,
+                "index": 1,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
+                "y": 4.5,
+                "hp": 15,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 32,
+                "nextY": 4,
+                "dist": 22
+              },
+              {
+                "side": 1,
+                "index": 2,
                 "kind": "guard",
                 "order": "smash",
                 "x": 34.5,
                 "y": 4.5,
-                "hp": 25,
+                "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
@@ -5402,21 +5437,7 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 49.5,
-                "y": 17.5,
-                "hp": 35,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 48,
-                "nextY": 17,
-                "dist": 40
-              },
-              {
-                "side": 1,
-                "index": 5,
+                "index": 3,
                 "kind": "guard",
                 "order": "smash",
                 "x": 47.5,
@@ -5430,70 +5451,70 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 6,
+                "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 49.5,
-                "y": 16.5,
+                "x": 51.5,
+                "y": 17.5,
                 "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 48,
-                "nextY": 16,
-                "dist": 39
+                "nextX": 50,
+                "nextY": 17,
+                "dist": 42
               }
             ]
           },
           {
-            "tick": 834,
+            "tick": 777,
             "directed": [
               {
                 "kind": "smash",
                 "side": 0,
-                "checksum": 3312590262,
+                "checksum": 166350572,
                 "reachable": 1904
               },
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 1041427796,
-                "reachable": 1848
+                "checksum": 2470371968,
+                "reachable": 1864
               },
               {
                 "kind": "rush",
                 "side": 0,
-                "checksum": 2059110783,
-                "reachable": 1776
+                "checksum": 228282715,
+                "reachable": 1792
               },
               {
                 "kind": "rush",
                 "side": 1,
-                "checksum": 1068472595,
-                "reachable": 1776
+                "checksum": 832626711,
+                "reachable": 1792
               },
               {
                 "kind": "loot",
                 "side": 0,
-                "checksum": 3219167496,
+                "checksum": 3705427815,
                 "reachable": 1904
               },
               {
                 "kind": "loot",
                 "side": 1,
-                "checksum": 890352772,
-                "reachable": 1848
+                "checksum": 3149839644,
+                "reachable": 1864
               },
               {
                 "kind": "siege",
                 "side": 0,
-                "checksum": 561260756,
+                "checksum": 2506984139,
                 "reachable": 1904
               },
               {
                 "kind": "siege",
                 "side": 1,
-                "checksum": 399337303,
-                "reachable": 1848
+                "checksum": 1752829523,
+                "reachable": 1864
               }
             ],
             "settled": [
@@ -5506,8 +5527,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 86751308,
-                "reachable": 1912
+                "checksum": 2460036248,
+                "reachable": 1928
               },
               {
                 "kind": "rush",
@@ -5518,47 +5539,47 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "rush",
                 "side": 1,
-                "checksum": 3111388219,
-                "reachable": 1840
+                "checksum": 2476282559,
+                "reachable": 1856
               },
               {
                 "kind": "loot",
                 "side": 0,
-                "checksum": 3053304511,
+                "checksum": 1814599808,
                 "reachable": 1904
               },
               {
                 "kind": "loot",
                 "side": 1,
-                "checksum": 3407870740,
-                "reachable": 1912
+                "checksum": 1260408572,
+                "reachable": 1928
               },
               {
                 "kind": "siege",
                 "side": 0,
-                "checksum": 3053304511,
+                "checksum": 1814599808,
                 "reachable": 1904
               },
               {
                 "kind": "siege",
                 "side": 1,
-                "checksum": 3101798991,
-                "reachable": 1912
+                "checksum": 99159083,
+                "reachable": 1928
               }
             ],
             "rebuiltAfterDeaths": true,
-            "playerUnits": 24,
-            "enemyUnits": 8,
-            "unitChecksum": 1935664901,
+            "playerUnits": 28,
+            "enemyUnits": 1,
+            "unitChecksum": 75595323,
             "marks": [
               {
                 "side": 0,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 53.5,
-                "y": 15.5,
-                "hp": 35,
+                "x": 56.5,
+                "y": 14.5,
+                "hp": 55,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -5570,8 +5591,8 @@ export const regressionReference: RegressionReference = {
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 52.5,
-                "y": 13.5,
+                "x": 53.5,
+                "y": 11.5,
                 "hp": 15,
                 "intent": "march",
                 "flow": "smash",
@@ -5584,9 +5605,9 @@ export const regressionReference: RegressionReference = {
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 57.5,
+                "x": 54.5,
                 "y": 14.5,
-                "hp": 35,
+                "hp": 55,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -5598,10 +5619,10 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 53.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
+                "x": 47.5,
+                "y": 3.5,
+                "hp": 25,
+                "intent": "assault",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -5612,9 +5633,9 @@ export const regressionReference: RegressionReference = {
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 53.5,
-                "y": 11.5,
-                "hp": 55,
+                "x": 57.5,
+                "y": 16.5,
+                "hp": 15,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -5628,7 +5649,7 @@ export const regressionReference: RegressionReference = {
                 "order": "smash",
                 "x": 55.5,
                 "y": 14.5,
-                "hp": 5,
+                "hp": 35,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -5641,8 +5662,8 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 52.5,
-                "y": 14.5,
-                "hp": 25,
+                "y": 11.5,
+                "hp": 55,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -5655,8 +5676,8 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 56.5,
-                "y": 14.5,
-                "hp": 25,
+                "y": 17.5,
+                "hp": 5,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -5668,119 +5689,21 @@ export const regressionReference: RegressionReference = {
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 16.5,
+                "x": 51.5,
                 "y": 4.5,
-                "hp": 15,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 15,
-                "nextY": 4,
-                "dist": 5
-              },
-              {
-                "side": 1,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 16.5,
-                "y": 5.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 15,
-                "nextY": 5,
-                "dist": 4
-              },
-              {
-                "side": 1,
-                "index": 2,
-                "kind": "guard",
-                "order": "smash",
-                "x": 14.5,
-                "y": 5.5,
                 "hp": 45,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 13,
-                "nextY": 5,
-                "dist": 2
-              },
-              {
-                "side": 1,
-                "index": 3,
-                "kind": "guard",
-                "order": "smash",
-                "x": 15.5,
-                "y": 5.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 14,
-                "nextY": 5,
-                "dist": 3
-              },
-              {
-                "side": 1,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 15.5,
-                "y": 6.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 14,
-                "nextY": 6,
-                "dist": 2
-              },
-              {
-                "side": 1,
-                "index": 5,
-                "kind": "guard",
-                "order": "smash",
-                "x": 56.5,
-                "y": 19.5,
-                "hp": 5,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 55,
-                "nextY": 19,
-                "dist": 49
-              },
-              {
-                "side": 1,
-                "index": 6,
-                "kind": "guard",
-                "order": "smash",
-                "x": 40.5,
-                "y": 4.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 39,
+                "nextX": 50,
                 "nextY": 4,
-                "dist": 29
-              },
-              {
-                "side": 1,
-                "index": 7,
-                "kind": "guard",
-                "order": "smash",
-                "x": 56.5,
-                "y": 18.5,
-                "hp": 25,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 55,
-                "nextY": 18,
-                "dist": 48
+                "dist": 40
               }
             ]
           }
         ],
         "replay": {
-          "frames": 835,
-          "digest": "fb7891e3"
+          "frames": 778,
+          "digest": "8e7b6daf"
         }
       }
     },
@@ -5791,17 +5714,17 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "loss",
         "endReason": "keeps",
-        "ticks": 1072,
-        "duration": 53.6,
-        "playerKeepDestroyedAt": 53.6,
+        "ticks": 765,
+        "duration": 38.25,
+        "playerKeepDestroyedAt": 38.25,
         "enemyKeepDestroyedAt": null,
-        "playerKeepTick": 1072,
+        "playerKeepTick": 765,
         "enemyKeepTick": null,
         "loot": 0,
-        "playerEndGold": 116,
-        "enemyEndGold": 144,
-        "playerSpawned": 17,
-        "enemySpawned": 17,
+        "playerEndGold": 126,
+        "enemyEndGold": 130,
+        "playerSpawned": 12,
+        "enemySpawned": 12,
         "playerDestroyedIds": [
           "keep"
         ],
@@ -5811,7 +5734,7 @@ export const regressionReference: RegressionReference = {
             "id": "keep",
             "side": 0,
             "kind": "keep",
-            "tick": 1072
+            "tick": 765
           }
         ],
         "samples": [
@@ -6072,8 +5995,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 3143748340,
-                "reachable": 1919
+                "checksum": 2190819392,
+                "reachable": 1918
               },
               {
                 "kind": "rush",
@@ -6122,8 +6045,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 3143748340,
-                "reachable": 1919
+                "checksum": 2190819392,
+                "reachable": 1918
               },
               {
                 "kind": "rush",
@@ -6164,45 +6087,31 @@ export const regressionReference: RegressionReference = {
             ],
             "rebuiltAfterDeaths": false,
             "playerUnits": 1,
-            "enemyUnits": 5,
-            "unitChecksum": 3325865621,
+            "enemyUnits": 6,
+            "unitChecksum": 2362478591,
             "marks": [
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
+                "x": 11.5,
                 "y": 15.5,
-                "hp": 5,
+                "hp": 25,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 11,
-                "nextY": 15,
-                "dist": 3
+                "nextY": 14,
+                "dist": 2
               },
               {
                 "side": 1,
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
-                "y": 15.5,
-                "hp": 45,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": 13,
-                "nextY": 14,
-                "dist": 2
-              },
-              {
-                "side": 1,
-                "index": 2,
-                "kind": "guard",
-                "order": "smash",
                 "x": 12.5,
                 "y": 14.5,
-                "hp": 45,
+                "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
@@ -6211,7 +6120,35 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 12.5,
+                "y": 15.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 11,
+                "nextY": 15,
+                "dist": 3
+              },
+              {
+                "side": 1,
                 "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 13.5,
+                "y": 14.5,
+                "hp": 35,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 1,
+                "index": 4,
                 "kind": "guard",
                 "order": "smash",
                 "x": 21.5,
@@ -6228,18 +6165,18 @@ export const regressionReference: RegressionReference = {
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 10.5,
+                "x": 11.5,
                 "y": 14.5,
-                "hp": 45,
+                "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 11,
+                "nextX": 12,
                 "nextY": 14,
-                "dist": 45
+                "dist": 44
               },
               {
                 "side": 1,
-                "index": 4,
+                "index": 5,
                 "kind": "guard",
                 "order": "smash",
                 "x": 48.5,
@@ -6254,7 +6191,7 @@ export const regressionReference: RegressionReference = {
             ]
           },
           {
-            "tick": 1072,
+            "tick": 765,
             "directed": [
               {
                 "kind": "smash",
@@ -6265,8 +6202,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 780523784,
-                "reachable": 1917
+                "checksum": 835472552,
+                "reachable": 1918
               },
               {
                 "kind": "rush",
@@ -6356,18 +6293,18 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": true,
-            "playerUnits": 2,
-            "enemyUnits": 9,
-            "unitChecksum": 2914726453,
+            "playerUnits": 1,
+            "enemyUnits": 11,
+            "unitChecksum": 1593654597,
             "marks": [
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
+                "x": 11.5,
                 "y": 14.5,
-                "hp": 45,
+                "hp": 25,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -6381,7 +6318,7 @@ export const regressionReference: RegressionReference = {
                 "order": "smash",
                 "x": 12.5,
                 "y": 14.5,
-                "hp": 5,
+                "hp": 15,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -6393,9 +6330,9 @@ export const regressionReference: RegressionReference = {
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 14.5,
-                "y": 13.5,
-                "hp": 55,
+                "x": 10.5,
+                "y": 14.5,
+                "hp": 25,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -6407,10 +6344,10 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 11.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "engage",
+                "x": 13.5,
+                "y": 14.5,
+                "hp": 35,
+                "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -6421,10 +6358,10 @@ export const regressionReference: RegressionReference = {
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 10.5,
-                "y": 15.5,
+                "x": 9.5,
+                "y": 14.5,
                 "hp": 25,
-                "intent": "engage",
+                "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -6435,10 +6372,10 @@ export const regressionReference: RegressionReference = {
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 10.5,
+                "x": 8.5,
                 "y": 14.5,
-                "hp": 45,
-                "intent": "engage",
+                "hp": 15,
+                "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -6449,10 +6386,24 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 10.5,
-                "y": 16.5,
-                "hp": 55,
+                "x": 6.5,
+                "y": 15.5,
+                "hp": 25,
                 "intent": "engage",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 1,
+                "index": 7,
+                "kind": "guard",
+                "order": "smash",
+                "x": 7.5,
+                "y": 14.5,
+                "hp": 25,
+                "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -6463,49 +6414,21 @@ export const regressionReference: RegressionReference = {
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 8.5,
-                "y": 14.5,
-                "hp": 5,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 9,
-                "nextY": 14,
-                "dist": 47
-              },
-              {
-                "side": 1,
-                "index": 7,
-                "kind": "guard",
-                "order": "smash",
-                "x": 15.5,
-                "y": 19.5,
-                "hp": 55,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 0,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 8.5,
+                "x": 4.5,
                 "y": 15.5,
-                "hp": 25,
+                "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 9,
+                "nextX": 5,
                 "nextY": 15,
-                "dist": 48
+                "dist": 52
               }
             ]
           }
         ],
         "replay": {
-          "frames": 1073,
-          "digest": "0a9880f2"
+          "frames": 766,
+          "digest": "e86ff9f3"
         }
       }
     },
@@ -6516,11 +6439,11 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "loss",
         "endReason": "keeps",
-        "ticks": 747,
-        "duration": 37.35,
-        "playerKeepDestroyedAt": 37.35,
+        "ticks": 727,
+        "duration": 36.35,
+        "playerKeepDestroyedAt": 36.35,
         "enemyKeepDestroyedAt": null,
-        "playerKeepTick": 747,
+        "playerKeepTick": 727,
         "enemyKeepTick": null,
         "loot": 0,
         "playerEndGold": 130,
@@ -6536,7 +6459,7 @@ export const regressionReference: RegressionReference = {
             "id": "keep",
             "side": 0,
             "kind": "keep",
-            "tick": 747
+            "tick": 727
           }
         ],
         "samples": [
@@ -6797,8 +6720,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 133460723,
-                "reachable": 1919
+                "checksum": 3478827484,
+                "reachable": 1917
               },
               {
                 "kind": "rush",
@@ -6847,8 +6770,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 133460723,
-                "reachable": 1919
+                "checksum": 3478827484,
+                "reachable": 1917
               },
               {
                 "kind": "rush",
@@ -6888,23 +6811,23 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 1,
+            "playerUnits": 3,
             "enemyUnits": 6,
-            "unitChecksum": 4087744927,
+            "unitChecksum": 1370006533,
             "marks": [
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
-                "y": 16.5,
-                "hp": 31,
-                "intent": "engage",
+                "x": 13.5,
+                "y": 14.5,
+                "hp": 55,
+                "intent": "assault",
                 "flow": "smash",
-                "nextX": 12,
-                "nextY": 15,
-                "dist": 3
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
               },
               {
                 "side": 1,
@@ -6912,22 +6835,36 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 12.5,
-                "y": 15.5,
-                "hp": 15,
-                "intent": "engage",
+                "y": 14.5,
+                "hp": 55,
+                "intent": "assault",
                 "flow": "smash",
-                "nextX": 12,
-                "nextY": 14,
-                "dist": 2
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 0,
+                "kind": "archer",
+                "order": "hunt",
+                "x": 59.5,
+                "y": 19.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": null,
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
               },
               {
                 "side": 1,
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
+                "x": 11.5,
                 "y": 14.5,
-                "hp": 47,
+                "hp": 55,
                 "intent": "assault",
                 "flow": "smash",
                 "nextX": -1,
@@ -6939,35 +6876,49 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
-                "y": 16.5,
-                "hp": 55,
+                "x": 14.5,
+                "y": 17.5,
+                "hp": 47,
                 "intent": "march",
                 "flow": "smash",
-                "nextX": 12,
+                "nextX": 14,
                 "nextY": 16,
-                "dist": 4
+                "dist": 5
+              },
+              {
+                "side": 0,
+                "index": 1,
+                "kind": "archer",
+                "order": "hunt",
+                "x": 54.5,
+                "y": 15.5,
+                "hp": 11,
+                "intent": "engage",
+                "flow": null,
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
               },
               {
                 "side": 1,
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 21.5,
-                "y": 19.5,
-                "hp": 55,
-                "intent": "march",
+                "x": 58.5,
+                "y": 20.5,
+                "hp": 39,
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 20,
-                "nextY": 19,
-                "dist": 14
+                "nextX": 57,
+                "nextY": 20,
+                "dist": 52
               },
               {
                 "side": 0,
-                "index": 0,
+                "index": 2,
                 "kind": "archer",
                 "order": "hunt",
-                "x": 10.5,
+                "x": 25.5,
                 "y": 15.5,
                 "hp": 15,
                 "intent": "engage",
@@ -6981,19 +6932,19 @@ export const regressionReference: RegressionReference = {
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 48.5,
-                "y": 19.5,
-                "hp": 55,
-                "intent": "march",
+                "x": 61.5,
+                "y": 20.5,
+                "hp": 47,
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": 47,
-                "nextY": 19,
-                "dist": 41
+                "nextX": 60,
+                "nextY": 20,
+                "dist": 55
               }
             ]
           },
           {
-            "tick": 747,
+            "tick": 727,
             "directed": [
               {
                 "kind": "smash",
@@ -7004,8 +6955,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 835472552,
-                "reachable": 1918
+                "checksum": 3387715710,
+                "reachable": 1917
               },
               {
                 "kind": "rush",
@@ -7095,19 +7046,19 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": true,
-            "playerUnits": 1,
+            "playerUnits": 2,
             "enemyUnits": 12,
-            "unitChecksum": 1597616146,
+            "unitChecksum": 203942323,
             "marks": [
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 11.5,
+                "x": 13.5,
                 "y": 14.5,
-                "hp": 31,
-                "intent": "march",
+                "hp": 55,
+                "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -7120,8 +7071,8 @@ export const regressionReference: RegressionReference = {
                 "order": "smash",
                 "x": 12.5,
                 "y": 14.5,
-                "hp": 15,
-                "intent": "march",
+                "hp": 55,
+                "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -7132,9 +7083,9 @@ export const regressionReference: RegressionReference = {
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
-                "y": 14.5,
-                "hp": 47,
+                "x": 11.5,
+                "y": 15.5,
+                "hp": 55,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -7146,10 +7097,10 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 8.5,
-                "y": 14.5,
-                "hp": 55,
-                "intent": "march",
+                "x": 14.5,
+                "y": 15.5,
+                "hp": 47,
+                "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -7160,10 +7111,10 @@ export const regressionReference: RegressionReference = {
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 9.5,
+                "x": 14.5,
                 "y": 14.5,
-                "hp": 15,
-                "intent": "march",
+                "hp": 39,
+                "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -7176,7 +7127,7 @@ export const regressionReference: RegressionReference = {
                 "order": "smash",
                 "x": 10.5,
                 "y": 14.5,
-                "hp": 55,
+                "hp": 39,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -7188,7 +7139,7 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 7.5,
+                "x": 9.5,
                 "y": 14.5,
                 "hp": 55,
                 "intent": "march",
@@ -7202,9 +7153,9 @@ export const regressionReference: RegressionReference = {
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 6.5,
-                "y": 14.5,
-                "hp": 39,
+                "x": 12.5,
+                "y": 15.5,
+                "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
@@ -7216,8 +7167,22 @@ export const regressionReference: RegressionReference = {
                 "index": 0,
                 "kind": "archer",
                 "order": "hunt",
-                "x": 4.5,
-                "y": 15.5,
+                "x": 54.5,
+                "y": 19.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": null,
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 1,
+                "kind": "archer",
+                "order": "hunt",
+                "x": 14.5,
+                "y": 16.5,
                 "hp": 5,
                 "intent": "engage",
                 "flow": null,
@@ -7229,8 +7194,8 @@ export const regressionReference: RegressionReference = {
           }
         ],
         "replay": {
-          "frames": 748,
-          "digest": "7235743b"
+          "frames": 728,
+          "digest": "a89b2fa8"
         }
       }
     },
@@ -7241,17 +7206,17 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "loss",
         "endReason": "keeps",
-        "ticks": 1039,
-        "duration": 51.95,
-        "playerKeepDestroyedAt": 51.95,
+        "ticks": 776,
+        "duration": 38.800000000000004,
+        "playerKeepDestroyedAt": 38.800000000000004,
         "enemyKeepDestroyedAt": null,
-        "playerKeepTick": 1039,
+        "playerKeepTick": 776,
         "enemyKeepTick": null,
         "loot": 0,
-        "playerEndGold": 126,
-        "enemyEndGold": 138,
-        "playerSpawned": 12,
-        "enemySpawned": 17,
+        "playerEndGold": 132,
+        "enemyEndGold": 130,
+        "playerSpawned": 9,
+        "enemySpawned": 12,
         "playerDestroyedIds": [
           "keep"
         ],
@@ -7261,7 +7226,7 @@ export const regressionReference: RegressionReference = {
             "id": "keep",
             "side": 0,
             "kind": "keep",
-            "tick": 1039
+            "tick": 776
           }
         ],
         "samples": [
@@ -7508,8 +7473,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 133460723,
-                "reachable": 1919
+                "checksum": 3478827484,
+                "reachable": 1917
               },
               {
                 "kind": "rush",
@@ -7558,8 +7523,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 133460723,
-                "reachable": 1919
+                "checksum": 3478827484,
+                "reachable": 1917
               },
               {
                 "kind": "rush",
@@ -7599,16 +7564,16 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 1,
+            "playerUnits": 0,
             "enemyUnits": 5,
-            "unitChecksum": 1677991025,
+            "unitChecksum": 2810840097,
             "marks": [
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
+                "x": 11.5,
                 "y": 14.5,
                 "hp": 55,
                 "intent": "assault",
@@ -7622,28 +7587,28 @@ export const regressionReference: RegressionReference = {
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 11.5,
+                "x": 12.5,
                 "y": 14.5,
-                "hp": 11,
-                "intent": "engage",
+                "hp": 33,
+                "intent": "assault",
                 "flow": "smash",
-                "nextX": 11,
-                "nextY": 13,
-                "dist": 1
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
               },
               {
                 "side": 1,
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 11.5,
-                "y": 15.5,
+                "x": 13.5,
+                "y": 14.5,
                 "hp": 44,
-                "intent": "engage",
+                "intent": "assault",
                 "flow": "smash",
-                "nextX": 11,
-                "nextY": 14,
-                "dist": 2
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
               },
               {
                 "side": 1,
@@ -7658,20 +7623,6 @@ export const regressionReference: RegressionReference = {
                 "nextX": 20,
                 "nextY": 19,
                 "dist": 14
-              },
-              {
-                "side": 0,
-                "index": 0,
-                "kind": "lightCav",
-                "order": "rush",
-                "x": 9.5,
-                "y": 14.5,
-                "hp": 15,
-                "intent": "engage",
-                "flow": "rush",
-                "nextX": 10,
-                "nextY": 14,
-                "dist": 46
               },
               {
                 "side": 1,
@@ -7690,7 +7641,7 @@ export const regressionReference: RegressionReference = {
             ]
           },
           {
-            "tick": 1039,
+            "tick": 776,
             "directed": [
               {
                 "kind": "smash",
@@ -7701,8 +7652,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 1674407140,
-                "reachable": 1916
+                "checksum": 112288274,
+                "reachable": 1920
               },
               {
                 "kind": "rush",
@@ -7792,18 +7743,18 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": true,
-            "playerUnits": 0,
+            "playerUnits": 1,
             "enemyUnits": 10,
-            "unitChecksum": 771890431,
+            "unitChecksum": 1148966768,
             "marks": [
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
+                "x": 11.5,
                 "y": 14.5,
-                "hp": 55,
+                "hp": 33,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -7815,9 +7766,9 @@ export const regressionReference: RegressionReference = {
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 11.5,
+                "x": 13.5,
                 "y": 14.5,
-                "hp": 11,
+                "hp": 44,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -7829,8 +7780,8 @@ export const regressionReference: RegressionReference = {
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
-                "y": 14.5,
+                "x": 14.5,
+                "y": 13.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
@@ -7843,9 +7794,9 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 10.5,
+                "x": 12.5,
                 "y": 14.5,
-                "hp": 22,
+                "hp": 33,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -7857,7 +7808,7 @@ export const regressionReference: RegressionReference = {
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 9.5,
+                "x": 10.5,
                 "y": 14.5,
                 "hp": 44,
                 "intent": "march",
@@ -7871,9 +7822,9 @@ export const regressionReference: RegressionReference = {
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 11.5,
-                "y": 15.5,
-                "hp": 55,
+                "x": 9.5,
+                "y": 14.5,
+                "hp": 22,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -7885,10 +7836,10 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
-                "y": 15.5,
-                "hp": 55,
-                "intent": "march",
+                "x": 8.5,
+                "y": 14.5,
+                "hp": 11,
+                "intent": "engage",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -7900,20 +7851,34 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 14.5,
-                "y": 13.5,
+                "y": 12.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
                 "dist": -1
+              },
+              {
+                "side": 0,
+                "index": 0,
+                "kind": "lightCav",
+                "order": "rush",
+                "x": 6.5,
+                "y": 15.5,
+                "hp": 25,
+                "intent": "engage",
+                "flow": "rush",
+                "nextX": 7,
+                "nextY": 15,
+                "dist": 50
               }
             ]
           }
         ],
         "replay": {
-          "frames": 1040,
-          "digest": "dd9d6e09"
+          "frames": 777,
+          "digest": "8493d9fe"
         }
       }
     },
@@ -7924,17 +7889,17 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "loss",
         "endReason": "keeps",
-        "ticks": 892,
-        "duration": 44.6,
-        "playerKeepDestroyedAt": 44.6,
+        "ticks": 952,
+        "duration": 47.6,
+        "playerKeepDestroyedAt": 47.6,
         "enemyKeepDestroyedAt": null,
-        "playerKeepTick": 892,
+        "playerKeepTick": 952,
         "enemyKeepTick": null,
         "loot": 0,
-        "playerEndGold": 124,
-        "enemyEndGold": 138,
-        "playerSpawned": 13,
-        "enemySpawned": 14,
+        "playerEndGold": 122,
+        "enemyEndGold": 136,
+        "playerSpawned": 14,
+        "enemySpawned": 15,
         "playerDestroyedIds": [
           "keep"
         ],
@@ -7944,7 +7909,7 @@ export const regressionReference: RegressionReference = {
             "id": "keep",
             "side": 0,
             "kind": "keep",
-            "tick": 892
+            "tick": 952
           }
         ],
         "samples": [
@@ -8205,8 +8170,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 133460723,
-                "reachable": 1919
+                "checksum": 112288274,
+                "reachable": 1920
               },
               {
                 "kind": "rush",
@@ -8255,8 +8220,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 133460723,
-                "reachable": 1919
+                "checksum": 112288274,
+                "reachable": 1920
               },
               {
                 "kind": "rush",
@@ -8298,7 +8263,7 @@ export const regressionReference: RegressionReference = {
             "rebuiltAfterDeaths": false,
             "playerUnits": 2,
             "enemyUnits": 5,
-            "unitChecksum": 1632284469,
+            "unitChecksum": 3094982271,
             "marks": [
               {
                 "side": 1,
@@ -8306,41 +8271,55 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 12.5,
-                "y": 18.5,
-                "hp": 1,
+                "y": 17.5,
+                "hp": 28,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 12,
-                "nextY": 17,
-                "dist": 5
+                "nextY": 16,
+                "dist": 4
               },
               {
                 "side": 1,
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 13.5,
-                "y": 14.5,
-                "hp": 46,
-                "intent": "assault",
+                "x": 14.5,
+                "y": 16.5,
+                "hp": 1,
+                "intent": "engage",
                 "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
+                "nextX": 13,
+                "nextY": 16,
+                "dist": 4
               },
               {
                 "side": 1,
                 "index": 2,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
-                "y": 17.5,
-                "hp": 37,
+                "x": 13.5,
+                "y": 16.5,
+                "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 12,
-                "nextY": 16,
-                "dist": 4
+                "nextX": 13,
+                "nextY": 15,
+                "dist": 3
+              },
+              {
+                "side": 0,
+                "index": 0,
+                "kind": "raider",
+                "order": "loot",
+                "x": 12.5,
+                "y": 15.5,
+                "hp": 10,
+                "intent": "engage",
+                "flow": "loot",
+                "nextX": 13,
+                "nextY": 15,
+                "dist": 39
               },
               {
                 "side": 1,
@@ -8355,20 +8334,6 @@ export const regressionReference: RegressionReference = {
                 "nextX": 20,
                 "nextY": 19,
                 "dist": 14
-              },
-              {
-                "side": 0,
-                "index": 0,
-                "kind": "raider",
-                "order": "loot",
-                "x": 10.5,
-                "y": 17.5,
-                "hp": 10,
-                "intent": "engage",
-                "flow": "loot",
-                "nextX": 11,
-                "nextY": 17,
-                "dist": 39
               },
               {
                 "side": 1,
@@ -8389,19 +8354,19 @@ export const regressionReference: RegressionReference = {
                 "index": 1,
                 "kind": "raider",
                 "order": "loot",
-                "x": 10.5,
-                "y": 16.5,
+                "x": 11.5,
+                "y": 15.5,
                 "hp": 40,
                 "intent": "engage",
                 "flow": "loot",
-                "nextX": 11,
-                "nextY": 16,
+                "nextX": 12,
+                "nextY": 15,
                 "dist": 40
               }
             ]
           },
           {
-            "tick": 892,
+            "tick": 952,
             "directed": [
               {
                 "kind": "smash",
@@ -8412,8 +8377,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 2190819392,
-                "reachable": 1918
+                "checksum": 112288274,
+                "reachable": 1920
               },
               {
                 "kind": "rush",
@@ -8503,9 +8468,9 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": true,
-            "playerUnits": 1,
+            "playerUnits": 0,
             "enemyUnits": 10,
-            "unitChecksum": 367967664,
+            "unitChecksum": 1177468436,
             "marks": [
               {
                 "side": 1,
@@ -8514,7 +8479,7 @@ export const regressionReference: RegressionReference = {
                 "order": "smash",
                 "x": 13.5,
                 "y": 14.5,
-                "hp": 46,
+                "hp": 1,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -8524,20 +8489,6 @@ export const regressionReference: RegressionReference = {
               {
                 "side": 1,
                 "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 11.5,
-                "y": 14.5,
-                "hp": 28,
-                "intent": "march",
-                "flow": "smash",
-                "nextX": -1,
-                "nextY": -1,
-                "dist": -1
-              },
-              {
-                "side": 1,
-                "index": 2,
                 "kind": "guard",
                 "order": "smash",
                 "x": 14.5,
@@ -8551,12 +8502,26 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 3,
+                "index": 2,
                 "kind": "guard",
                 "order": "smash",
                 "x": 10.5,
                 "y": 14.5,
-                "hp": 1,
+                "hp": 55,
+                "intent": "march",
+                "flow": "smash",
+                "nextX": -1,
+                "nextY": -1,
+                "dist": -1
+              },
+              {
+                "side": 1,
+                "index": 3,
+                "kind": "guard",
+                "order": "smash",
+                "x": 11.5,
+                "y": 14.5,
+                "hp": 10,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -8568,8 +8533,8 @@ export const regressionReference: RegressionReference = {
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
-                "y": 14.5,
+                "x": 8.5,
+                "y": 15.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
@@ -8582,10 +8547,10 @@ export const regressionReference: RegressionReference = {
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 9.5,
+                "x": 12.5,
                 "y": 14.5,
-                "hp": 19,
-                "intent": "engage",
+                "hp": 55,
+                "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
@@ -8596,9 +8561,9 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 11.5,
-                "y": 15.5,
-                "hp": 55,
+                "x": 9.5,
+                "y": 14.5,
+                "hp": 37,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
@@ -8610,35 +8575,21 @@ export const regressionReference: RegressionReference = {
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
-                "y": 15.5,
-                "hp": 55,
+                "x": 8.5,
+                "y": 17.5,
+                "hp": 37,
                 "intent": "march",
                 "flow": "smash",
                 "nextX": -1,
                 "nextY": -1,
                 "dist": -1
-              },
-              {
-                "side": 0,
-                "index": 0,
-                "kind": "raider",
-                "order": "loot",
-                "x": 7.5,
-                "y": 15.5,
-                "hp": 20,
-                "intent": "engage",
-                "flow": "loot",
-                "nextX": 8,
-                "nextY": 15,
-                "dist": 44
               }
             ]
           }
         ],
         "replay": {
-          "frames": 893,
-          "digest": "ee9305e6"
+          "frames": 953,
+          "digest": "65683eff"
         }
       }
     },
@@ -8649,15 +8600,15 @@ export const regressionReference: RegressionReference = {
       "behavior": {
         "outcome": "loss",
         "endReason": "keeps",
-        "ticks": 716,
-        "duration": 35.800000000000004,
-        "playerKeepDestroyedAt": 35.800000000000004,
+        "ticks": 712,
+        "duration": 35.6,
+        "playerKeepDestroyedAt": 35.6,
         "enemyKeepDestroyedAt": null,
-        "playerKeepTick": 716,
+        "playerKeepTick": 712,
         "enemyKeepTick": null,
         "loot": 8,
         "playerEndGold": 135,
-        "enemyEndGold": 126,
+        "enemyEndGold": 120,
         "playerSpawned": 5,
         "enemySpawned": 11,
         "playerDestroyedIds": [
@@ -8671,13 +8622,13 @@ export const regressionReference: RegressionReference = {
             "id": "e-farm",
             "side": 1,
             "kind": "farm",
-            "tick": 664
+            "tick": 584
           },
           {
             "id": "keep",
             "side": 0,
             "kind": "keep",
-            "tick": 716
+            "tick": 712
           }
         ],
         "samples": [
@@ -9017,7 +8968,7 @@ export const regressionReference: RegressionReference = {
             "rebuiltAfterDeaths": false,
             "playerUnits": 3,
             "enemyUnits": 6,
-            "unitChecksum": 4178147476,
+            "unitChecksum": 1647547309,
             "marks": [
               {
                 "side": 1,
@@ -9040,7 +8991,7 @@ export const regressionReference: RegressionReference = {
                 "order": "siege",
                 "x": 46.5,
                 "y": 19.5,
-                "hp": 6,
+                "hp": 26,
                 "intent": "assault",
                 "flow": "siege",
                 "nextX": 46,
@@ -9082,7 +9033,7 @@ export const regressionReference: RegressionReference = {
                 "order": "siege",
                 "x": 46.5,
                 "y": 18.5,
-                "hp": 46,
+                "hp": 36,
                 "intent": "march",
                 "flow": "siege",
                 "nextX": 46,
@@ -9095,20 +9046,6 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 48.5,
-                "y": 19.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 47,
-                "nextY": 19,
-                "dist": 41
-              },
-              {
-                "side": 1,
-                "index": 4,
-                "kind": "guard",
-                "order": "smash",
-                "x": 48.5,
                 "y": 18.5,
                 "hp": 55,
                 "intent": "engage",
@@ -9116,6 +9053,20 @@ export const regressionReference: RegressionReference = {
                 "nextX": 47,
                 "nextY": 18,
                 "dist": 40
+              },
+              {
+                "side": 1,
+                "index": 4,
+                "kind": "guard",
+                "order": "smash",
+                "x": 48.5,
+                "y": 17.5,
+                "hp": 55,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 47,
+                "nextY": 17,
+                "dist": 39
               },
               {
                 "side": 0,
@@ -9136,19 +9087,19 @@ export const regressionReference: RegressionReference = {
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 49.5,
-                "y": 18.5,
+                "x": 48.5,
+                "y": 19.5,
                 "hp": 55,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 48,
-                "nextY": 18,
+                "nextX": 47,
+                "nextY": 19,
                 "dist": 41
               }
             ]
           },
           {
-            "tick": 716,
+            "tick": 712,
             "directed": [
               {
                 "kind": "smash",
@@ -9159,8 +9110,8 @@ export const regressionReference: RegressionReference = {
               {
                 "kind": "smash",
                 "side": 1,
-                "checksum": 1656530453,
-                "reachable": 1934
+                "checksum": 3225951437,
+                "reachable": 1935
               },
               {
                 "kind": "rush",
@@ -9252,7 +9203,7 @@ export const regressionReference: RegressionReference = {
             "rebuiltAfterDeaths": true,
             "playerUnits": 1,
             "enemyUnits": 11,
-            "unitChecksum": 2238377066,
+            "unitChecksum": 3485017235,
             "marks": [
               {
                 "side": 1,
@@ -9273,7 +9224,7 @@ export const regressionReference: RegressionReference = {
                 "index": 1,
                 "kind": "guard",
                 "order": "smash",
-                "x": 8.5,
+                "x": 12.5,
                 "y": 14.5,
                 "hp": 55,
                 "intent": "march",
@@ -9301,7 +9252,7 @@ export const regressionReference: RegressionReference = {
                 "index": 3,
                 "kind": "guard",
                 "order": "smash",
-                "x": 12.5,
+                "x": 9.5,
                 "y": 14.5,
                 "hp": 55,
                 "intent": "march",
@@ -9315,7 +9266,7 @@ export const regressionReference: RegressionReference = {
                 "index": 4,
                 "kind": "guard",
                 "order": "smash",
-                "x": 9.5,
+                "x": 8.5,
                 "y": 14.5,
                 "hp": 55,
                 "intent": "march",
@@ -9329,8 +9280,8 @@ export const regressionReference: RegressionReference = {
                 "index": 5,
                 "kind": "guard",
                 "order": "smash",
-                "x": 14.5,
-                "y": 13.5,
+                "x": 10.5,
+                "y": 14.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
@@ -9343,8 +9294,8 @@ export const regressionReference: RegressionReference = {
                 "index": 6,
                 "kind": "guard",
                 "order": "smash",
-                "x": 10.5,
-                "y": 14.5,
+                "x": 14.5,
+                "y": 13.5,
                 "hp": 55,
                 "intent": "march",
                 "flow": "smash",
@@ -9357,7 +9308,7 @@ export const regressionReference: RegressionReference = {
                 "index": 7,
                 "kind": "guard",
                 "order": "smash",
-                "x": 7.5,
+                "x": 14.5,
                 "y": 14.5,
                 "hp": 55,
                 "intent": "march",
@@ -9371,21 +9322,21 @@ export const regressionReference: RegressionReference = {
                 "index": 0,
                 "kind": "ram",
                 "order": "siege",
-                "x": 40.5,
-                "y": 16.5,
+                "x": 39.5,
+                "y": 15.5,
                 "hp": 20,
                 "intent": "march",
                 "flow": "siege",
-                "nextX": 41,
-                "nextY": 16,
+                "nextX": 40,
+                "nextY": 15,
                 "dist": 15
               }
             ]
           }
         ],
         "replay": {
-          "frames": 717,
-          "digest": "05b14842"
+          "frames": 713,
+          "digest": "3f142962"
         }
       }
     },
@@ -10357,37 +10308,37 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 3,
-            "enemyUnits": 3,
-            "unitChecksum": 433205657,
+            "playerUnits": 4,
+            "enemyUnits": 4,
+            "unitChecksum": 3474829119,
             "marks": [
               {
                 "side": 0,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 32.5,
-                "y": 4.5,
-                "hp": 55,
+                "x": 33.5,
+                "y": 2.5,
+                "hp": 25,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 33,
-                "nextY": 4,
-                "dist": 24
+                "nextX": 34,
+                "nextY": 2,
+                "dist": 25
               },
               {
                 "side": 1,
                 "index": 0,
                 "kind": "guard",
                 "order": "smash",
-                "x": 35.5,
-                "y": 4.5,
-                "hp": 55,
+                "x": 34.5,
+                "y": 2.5,
+                "hp": 25,
                 "intent": "engage",
                 "flow": "smash",
-                "nextX": 34,
-                "nextY": 4,
-                "dist": 24
+                "nextX": 33,
+                "nextY": 2,
+                "dist": 25
               },
               {
                 "side": 0,
@@ -10395,8 +10346,36 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 33.5,
+                "y": 4.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 34,
+                "nextY": 4,
+                "dist": 23
+              },
+              {
+                "side": 1,
+                "index": 1,
+                "kind": "guard",
+                "order": "smash",
+                "x": 34.5,
+                "y": 4.5,
+                "hp": 5,
+                "intent": "engage",
+                "flow": "smash",
+                "nextX": 33,
+                "nextY": 4,
+                "dist": 23
+              },
+              {
+                "side": 0,
+                "index": 2,
+                "kind": "guard",
+                "order": "smash",
+                "x": 33.5,
                 "y": 3.5,
-                "hp": 35,
+                "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 34,
@@ -10405,12 +10384,12 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 1,
+                "index": 2,
                 "kind": "guard",
                 "order": "smash",
                 "x": 34.5,
                 "y": 3.5,
-                "hp": 35,
+                "hp": 5,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
@@ -10419,7 +10398,7 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 0,
-                "index": 2,
+                "index": 3,
                 "kind": "guard",
                 "order": "smash",
                 "x": 21.5,
@@ -10433,7 +10412,7 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 2,
+                "index": 3,
                 "kind": "guard",
                 "order": "smash",
                 "x": 46.5,
@@ -10550,9 +10529,9 @@ export const regressionReference: RegressionReference = {
               }
             ],
             "rebuiltAfterDeaths": false,
-            "playerUnits": 3,
-            "enemyUnits": 3,
-            "unitChecksum": 4280980112,
+            "playerUnits": 2,
+            "enemyUnits": 2,
+            "unitChecksum": 3737401502,
             "marks": [
               {
                 "side": 0,
@@ -10560,13 +10539,13 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 33.5,
-                "y": 3.5,
+                "y": 2.5,
                 "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 34,
-                "nextY": 3,
-                "dist": 24
+                "nextY": 2,
+                "dist": 25
               },
               {
                 "side": 1,
@@ -10574,45 +10553,17 @@ export const regressionReference: RegressionReference = {
                 "kind": "guard",
                 "order": "smash",
                 "x": 34.5,
-                "y": 3.5,
+                "y": 2.5,
                 "hp": 15,
                 "intent": "engage",
                 "flow": "smash",
                 "nextX": 33,
-                "nextY": 3,
-                "dist": 24
+                "nextY": 2,
+                "dist": 25
               },
               {
                 "side": 0,
                 "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 32.5,
-                "y": 4.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 33,
-                "nextY": 4,
-                "dist": 24
-              },
-              {
-                "side": 1,
-                "index": 1,
-                "kind": "guard",
-                "order": "smash",
-                "x": 35.5,
-                "y": 4.5,
-                "hp": 55,
-                "intent": "engage",
-                "flow": "smash",
-                "nextX": 34,
-                "nextY": 4,
-                "dist": 24
-              },
-              {
-                "side": 0,
-                "index": 2,
                 "kind": "guard",
                 "order": "smash",
                 "x": 30.5,
@@ -10626,7 +10577,7 @@ export const regressionReference: RegressionReference = {
               },
               {
                 "side": 1,
-                "index": 2,
+                "index": 1,
                 "kind": "guard",
                 "order": "smash",
                 "x": 37.5,
@@ -10643,7 +10594,7 @@ export const regressionReference: RegressionReference = {
         ],
         "replay": {
           "frames": 1501,
-          "digest": "b5ca2237"
+          "digest": "d03b8427"
         }
       }
     }

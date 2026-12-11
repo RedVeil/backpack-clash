@@ -35,14 +35,18 @@ export function minSquaredCellDistance(
 export type MeleeFootprintPolicy = Readonly<{
   /** Hard obstruction: impassable terrain or a building tile. */
   readonly blocksTile: (x: number, y: number) => boolean
-  /** Any unit currently standing on the tile. */
-  readonly unitOn: (x: number, y: number) => boolean
+  /**
+   * Living enemy unit on a strictly intermediate tile blocks extended reach.
+   * Friendly units do not block, so pikemen may strike from behind allied infantry.
+   */
+  readonly enemyOnIntermediate: (x: number, y: number) => boolean
 }>
 
 /**
  * Whether one attacker cell may strike one target cell at melee range.
- * Range 1 is orthogonal adjacency only. Longer reach requires a cardinal line.
- * Intermediate tiles must be occupied by a unit and must not be hard-blocked.
+ * Range 1 is orthogonal adjacency only and cannot cross a vacant tile.
+ * Extended reach uses a cardinal line: vacant intermediates are allowed,
+ * but hard tiles and intervening enemies block the swing.
  */
 export function canMeleeStrikePair(
   from: LogicalCell,
@@ -65,7 +69,7 @@ export function canMeleeStrikePair(
     x += sx
     y += sy
     if (policy.blocksTile(x, y)) return false
-    if (!policy.unitOn(x, y)) return false
+    if (policy.enemyOnIntermediate(x, y)) return false
   }
   return true
 }

@@ -7,6 +7,7 @@ import {
   checkRangedEligibility,
   checkRangedTerrain,
   findRangedBuildingTarget,
+  findRangedBuildingTargetInRange,
   PROVISIONAL_FOREST_POLICY,
   RAY_SUBTILES_PER_TILE,
   rangedCellCenter,
@@ -160,6 +161,25 @@ describe('building sight', () => {
     const changed = battlefield.withNeutralTerrain([{ index: battlefield.indexOf(point(4, 3))!, terrain: 'forest' }])
     if (!changed.ok) throw new Error(changed.message)
     expect(findRangedBuildingTarget(changed.battlefield, shot.origin, liveTarget, terrainRules, source)).toBeUndefined()
+
+    const nearObstructed = findRangedBuildingTargetInRange(
+      battlefield,
+      { x: 0.5, y: 2.5, cell: point(0, 2) },
+      liveTarget,
+      6,
+      terrainRules,
+      source,
+    )
+    expect(nearObstructed?.cell).toEqual(point(4, 3))
+    const beyondRange = findRangedBuildingTargetInRange(
+      battlefield,
+      { x: 0.5, y: 2.5, cell: point(0, 2) },
+      liveTarget,
+      2,
+      terrainRules,
+      source,
+    )
+    expect(beyondRange).toBeUndefined()
 
     expect(checkRangedBuildings(battlefield, ray(3, 3, 4, 3), rules))
       .toMatchObject({ reason: 'building', role: 'target', building: { side: 1 } })

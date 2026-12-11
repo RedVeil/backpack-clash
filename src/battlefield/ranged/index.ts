@@ -117,3 +117,25 @@ export function findRangedBuildingTarget(
   return rangedFootprintEndpoints(building.cells, building.side).find(target =>
     checkRangedEligibility(battlefield, { origin, target }, terrainRules, rules).eligible)
 }
+
+/** Visible occupied cell that is also within inclusive squared Euclidean attack range. */
+export function findRangedBuildingTargetInRange(
+  battlefield: Battlefield,
+  origin: RangedEndpoint,
+  building: RangedBuildingIdentity & Readonly<{ alive: boolean; cells: readonly Readonly<Coord>[] }>,
+  attackRange: number,
+  terrainRules: RangedTerrainRules,
+  buildingRules: RangedBuildingRules,
+): RangedEndpoint | undefined {
+  if (!building.alive || !origin.cell) return undefined
+  const maxSq = attackRange * attackRange
+  const rules = { ...buildingRules, targetBuilding: building }
+  return rangedFootprintEndpoints(building.cells, building.side).find((target) => {
+    const cell = target.cell
+    if (!cell) return false
+    const dx = cell.x - origin.cell!.x
+    const dy = cell.y - origin.cell!.y
+    if (dx * dx + dy * dy > maxSq) return false
+    return checkRangedEligibility(battlefield, { origin, target }, terrainRules, rules).eligible
+  })
+}

@@ -8,6 +8,7 @@ import {
   scarCutPercent,
   spawnBatchSize,
 } from '../sim/catalog'
+import { resolveUnitAttackFields } from '../sim/unitAttackFields'
 import type { SimRules } from '../sim/rules'
 import type { UnitIntent } from '../sim/types'
 
@@ -51,10 +52,11 @@ export function unitTooltip(
   target: string,
 ): string {
   const spec = requireUnit(rules, kind)
+  const combat = resolveUnitAttackFields(rules, spec, spec.role)
   const lines = [
     `<strong>${spec.label}</strong>`,
     `${orderName(spec.order)} · ${roleName(spec.role)}`,
-    `Attack ${spec.attackRange} (${spec.attackKind}) · Aggro ${spec.acquisitionRange} · Peel ${spec.peelToUnits ? 'on' : 'off'} · Buildings ${spec.attackBuildings ? 'on' : 'off'}`,
+    `Attack ${combat.attackRange} (${combat.attackKind}) · Aggro ${combat.acquisitionRange} · Peel ${spec.peelToUnits ? 'on' : 'off'} · Buildings ${spec.attackBuildings ? 'on' : 'off'}`,
     `HP ${Math.max(0, Math.round(hp))}/${spec.hp}`,
     `DMG ${spec.damage} · ${spec.interval}s · Spd ${spec.speed}`,
   ]

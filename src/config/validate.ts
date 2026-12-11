@@ -4,6 +4,7 @@ import type { Footprint } from '../geometry/footprint'
 import { isPlainObject } from '../snapshot/canonical'
 import type { ConfigIssue } from './errors'
 import { CONFIG_LIMITS, FLOW_INT32_MAX, FLOW_UNREACHABLE, MAX_SIM_TICKS, OPEN_TILE_COST } from './limits'
+import { territoryRequiresUnitAttackFields, unitAttackFieldsDeclared, unitAttackFieldsPartial } from './unitAttackValidation'
 import { validateTerritorySection } from './validateTerritory'
 import { HEADQUARTERS_KIND, WALL_KIND } from './version'
 
@@ -157,7 +158,7 @@ export function validateConfig(value: unknown): readonly ConfigIssue[] {
   const origin = readOrigin(value, issues)
   readShop(value, issues)
   const fight = readFight(value, issues)
-  const units = readUnits(value, issues)
+  const units = readUnits(value, issues, territoryRequiresUnitAttackFields(value.territory))
   const schema2 = Object.prototype.hasOwnProperty.call(value, 'territory')
   const buildings = readBuildings(value, issues, grid, schema2)
   const upgrades = readUpgrades(value, issues)
@@ -562,7 +563,11 @@ function checkTickCount(issues: ConfigIssue[], duration: number, tick: number): 
   })
 }
 
-function readUnits(record: Record<string, unknown>, issues: ConfigIssue[]): ReadonlySet<string> | null {
+function readUnits(
+  record: Record<string, unknown>,
+  issues: ConfigIssue[],
+  requireAttackFields: boolean,
+): ReadonlySet<string> | null {
   const value = requireObject(record, 'units', issues)
   if (!value) return null
   const ids = new Set<string>()
@@ -597,21 +602,31 @@ function readUnits(record: Record<string, unknown>, issues: ConfigIssue[]): Read
     requireEnum(spec, 'order', issues, UNIT_ORDERS, path)
     requireBoolean(spec, 'peelToUnits', issues, path)
     requireBoolean(spec, 'attackBuildings', issues, path)
-    requireEnum(spec, 'attackKind', issues, UNIT_ATTACK_KINDS, path)
-    requireNumber(
-      spec,
-      'attackRange',
-      issues,
-      { integer: true, min: CONFIG_LIMITS.reach.min + 1, max: CONFIG_LIMITS.distance.max },
-      path,
-    )
-    requireNumber(
-      spec,
-      'acquisitionRange',
-      issues,
-      { exclusiveMin: true, min: CONFIG_LIMITS.distance.minExclusive, max: CONFIG_LIMITS.distance.max },
-      path,
-    )
+    if (unitAttackFieldsPartial(spec)) {
+      issues.push({
+        code: 'contradiction',
+        path,
+        message: `${path} must declare attackKind, attackRange and acquisitionRange together or omit all three.`,
+      })
+    }
+    const declareAttack = requireAttackFields || unitAttackFieldsDeclared(spec)
+    if (declareAttack) {
+      requireEnum(spec, 'attackKind', issues, UNIT_ATTACK_KINDS, path)
+      requireNumber(
+        spec,
+        'attackRange',
+        issues,
+        { integer: true, min: CONFIG_LIMITS.reach.min + 1, max: CONFIG_LIMITS.distance.max },
+        path,
+      )
+      requireNumber(
+        spec,
+        'acquisitionRange',
+        issues,
+        { exclusiveMin: true, min: CONFIG_LIMITS.distance.minExclusive, max: CONFIG_LIMITS.distance.max },
+        path,
+      )
+    }
     requireLabel(spec, 'label', issues, path)
   }
   return ids

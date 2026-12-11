@@ -27,12 +27,28 @@ Fingerprints include these fields. The shipped `balance.ts` values below are pro
 
 Development entry point: `unitAttackRangesDevelopmentConfig()` in `src/config/proceduralDev.ts`.
 
+## Historical configuration
+
+Documents without `attackKind`, `attackRange` and `acquisitionRange` remain valid unless `combatRules` is `procedural-combat:unit-attack-ranges-v1`. The three fields must appear together or not at all. Serialization never injects defaults into stored bodies.
+
+When those fields are omitted and the versioned rules are not active, the resolver uses legacy defaults at runtime only: melee reach 1 and peel radius from `engageRange` / `rangedEngageRange` by role. Fingerprints of historical bodies are unchanged.
+
+## Hunt versus acquisition
+
+| Layer | Radius | LOS |
+|---|---|---|
+| Hunt strategic target | Full battlefield diagonal | Optional (hunt ignores building LOS for pursuit) |
+| Local acquisition / peel | `acquisitionRange` | Required for non-hunt peel; hunt uses acquisition for strikes and peel checks |
+
+Hunt units still march toward globally visible foes, but they only strike or peel using enemies inside `acquisitionRange`. Slot assignment uses the same local acquisition radius, not the full map.
+
 ## Geometry
 
-Helpers live in `src/battlefield/attack/`. Footprints are arrays of occupied cells; single-cell units pass one cell. The resolver does not allocate new footprint buffers per tick.
+Helpers live in `src/battlefield/attack/`. Footprints are arrays of occupied cells; single-cell units pass one cell. The battle grid reuses a single occupancy view object in combat hot paths.
 
-- Melee: minimum Manhattan pair must admit a cardinal segment with every strictly intermediate tile occupied by a living unit and no hard obstruction tile (buildings, impassable terrain).
-- Ranged: minimum squared cell distance must be within `attackRange`, then prepared battles reuse `checkRangedEligibility` from `src/battlefield/ranged/`. Building damage picks a visible footprint cell via `findRangedBuildingTarget`.
+- Melee range 1: orthogonal adjacency only.
+- Extended melee: cardinal line across vacant intermediates; hard tiles and intervening **enemy** units block; friendly units do not block (pikemen may strike from behind allied infantry).
+- Ranged: each candidate **occupied** footprint cell must satisfy both squared distance within `attackRange` and `checkRangedEligibility`. `findRangedBuildingTargetInRange` enforces both during planning and resolution. Siege-role units prefer buildings with lower siege-flow distance before breaking distance ties.
 
 ## Playback
 

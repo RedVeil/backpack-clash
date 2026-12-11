@@ -4,11 +4,12 @@ import {
   withinRangedAttackDistance,
   type LogicalCell,
 } from '../battlefield/attack'
-import { findRangedBuildingTarget, type RangedEndpoint } from '../battlefield/ranged'
+import { findRangedBuildingTargetInRange, type RangedEndpoint } from '../battlefield/ranged'
 import { unitAttackRangesCombatEnabled } from './battleMode'
 import type { SimRules } from './rules'
 import { requireUnit } from './catalog'
 import type { UnitKind } from '../balance'
+import { resolveUnitAttackFields } from './unitAttackFields'
 
 export type UnitCombatStats = Readonly<{
   attackRange: number
@@ -18,21 +19,17 @@ export type UnitCombatStats = Readonly<{
 
 export function unitCombatStats(rules: SimRules, kind: UnitKind): UnitCombatStats {
   const spec = requireUnit(rules, kind)
-  return {
-    attackRange: spec.attackRange,
-    acquisitionRange: spec.acquisitionRange,
-    attackKind: spec.attackKind,
-  }
+  return resolveUnitAttackFields(rules, spec, spec.role)
 }
 
 export type UnitOccupancyView = Readonly<{
   readonly cellsOf: (unit: { readonly cell: LogicalCell }) => readonly LogicalCell[]
   readonly buildingBlocksTile: (x: number, y: number) => boolean
-  readonly unitOn: (x: number, y: number) => boolean
+  readonly enemyOnIntermediate: (attackerSide: 0 | 1, x: number, y: number) => boolean
 }>
 
 export function canUnitDamageUnit(
-  attacker: { readonly cell: LogicalCell; readonly kind: UnitKind },
+  attacker: { readonly cell: LogicalCell; readonly kind: UnitKind; readonly side: 0 | 1 },
   target: { readonly cell: LogicalCell },
   rules: SimRules,
   view: UnitOccupancyView,
@@ -44,7 +41,7 @@ export function canUnitDamageUnit(
   if (stats.attackKind === 'melee') {
     return canMeleeStrikeFootprints(from, to, stats.attackRange, {
       blocksTile: view.buildingBlocksTile,
-      unitOn: view.unitOn,
+      enemyOnIntermediate: (x, y) => view.enemyOnIntermediate(attacker.side, x, y),
     })
   }
   if (!withinRangedAttackDistance(from, to, stats.attackRange)) return false
@@ -72,11 +69,19 @@ export type RangedBuildingStrike = Readonly<{
 }>
 
 export function findRangedUnitBuildingStrike(
-  battlefield: Parameters<typeof findRangedBuildingTarget>[0],
+  battlefield: Parameters<typeof findRangedBuildingTargetInRange>[0],
   origin: RangedEndpoint,
   building: RangedBuildingStrike['building'],
-  terrainRules: Parameters<typeof findRangedBuildingTarget>[3],
-  buildingRules: Parameters<typeof findRangedBuildingTarget>[4],
+  attackRange: number,
+  terrainRules: Parameters<typeof findRangedBuildingTargetInRange>[4],
+  buildingRules: Parameters<typeof findRangedBuildingTargetInRange>[5],
 ): RangedEndpoint | undefined {
-  return findRangedBuildingTarget(battlefield, origin, building, terrainRules, buildingRules)
+  return findRangedBuildingTargetInRange(
+    battlefield,
+    origin,
+    building,
+    attackRange,
+    terrainRules,
+    buildingRules,
+  )
 }

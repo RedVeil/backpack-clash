@@ -2,6 +2,7 @@ import type { ProceduralBattle } from '../sim/battlePreparation'
 import Phaser from 'phaser'
 import type { UnitKind } from '../balance'
 import { requireBuilding, requireUnit, scarCutPercent } from '../sim/catalog'
+import { resolveUnitAttackFields } from '../sim/unitAttackFields'
 import { pressContinue, type FightSession } from './fightContinue'
 import { exportFailureMessage } from '../recording/messages'
 import { downloadSnapshotLibrary } from './snapshotLibrary'
@@ -249,12 +250,13 @@ export class FightScene extends Phaser.Scene {
     this.syncHover(frame)
     if (this.hover) {
       const spec = requireUnit(this.run.rules, this.hover.kind)
+      const combat = resolveUnitAttackFields(this.run.rules, spec, spec.role)
       drawAggroRing(
         this.graphics,
         this.hover.x,
         this.hover.y,
         this.hover.side === 0 ? 0xe07a5f : 0x7dce7a,
-        spec.acquisitionRange,
+        combat.acquisitionRange,
       )
     }
     this.labels.sync(labels)

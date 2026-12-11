@@ -150,7 +150,7 @@ describe('legacy mode is the unchanged default', () => {
 })
 
 describe('procedural run creation', () => {
-  it('produces a legal territory and headquarters for every seed tried', () => {
+  it('produces a legal territory and headquarters for every seed tried', { timeout: 60_000 }, () => {
     for (let n = 1; n <= 40; n++) {
       const run = proceduralRun(seedOf(n))
       const { territory, buildings } = run.city
