@@ -27,6 +27,8 @@ export {
   REVISED_KEEP, revisedGridBuildings, revisedGridDevelopmentConfig, revisedGridFootprint,
 } from './revisedGridCatalogue'
 export {
+  applyCompactUnitAttackRanges,
+  stripUnitAttackFields,
   fullMapDevelopmentConfig,
   fullMapV1DevelopmentConfig,
   fullMapV2CombatDevelopmentConfig,

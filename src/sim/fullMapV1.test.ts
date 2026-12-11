@@ -18,8 +18,7 @@ import { replayBattle } from '../recording/replay'
 import { RULES_VERSION } from '../snapshot'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 
-// Balance includes optional unit attack fields; combat still uses FULL_MAP_COMBAT_RULES (no E06.1 opt-in).
-const V1_FINGERPRINT = 'da1768c9c8b84fd71152bec735b826ccacec221d12b06da74ab2d1f10254a7cc'
+const V1_FINGERPRINT = '10be74501e7be244dda7054c6e6b8695d00a522fe9f1d39ddfbe8328db7a5ab9'
 
 const config = fullMapV1DevelopmentConfig()
 const rules = prepareRules(config)

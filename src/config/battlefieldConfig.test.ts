@@ -13,8 +13,8 @@ describe('battlefield configuration', () => {
   it.each([
     [balance, 1, '7cfc439dde1141a920e650e37091775bf1abac40cffa6f15aef7ffd598738450'],
     [compactDevelopmentConfig(), 2, '8224d8808764381cad00ea4bc66dd18f8d21d860b1248470911cd84756d1e57d'],
-    [proceduralDevelopmentConfig(), 2, '20cd37895027c3b342cb2b41df1295edef3cf7a394cf3f370471b7d7e756016c'],
-    [smallStartDevelopmentConfig(), 2, '1333f4fb9d21d9c4efc2060da30a5a81af0c7a67a7681d4adae67455675f3f01'],
+    [proceduralDevelopmentConfig(), 2, 'd2b82d81756291bbc7c7fb32a7a7ad9c002f0519611fbc1a94f8a5fdaf036635'],
+    [smallStartDevelopmentConfig(), 2, '2cf291a3b460d62670050c7f93964dfc51e9a1939e431b1f15018151355cc4d0'],
   ])('round-trips a historical document with its original schema and fingerprint', (input, version, fingerprint) => {
     const before = loadConfig(input)
     const text = serializeConfig(before)

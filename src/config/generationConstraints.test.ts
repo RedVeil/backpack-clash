@@ -11,6 +11,7 @@ import {
   proceduralDevelopmentConfig,
   serializeConfig,
   smallStartDevelopmentConfig,
+  stripUnitAttackFields,
   validateConfig,
 } from '.'
 import type { GameConfig, ProceduralTerritoryConfig } from '.'
@@ -33,7 +34,7 @@ function section(config: GameConfig): ProceduralTerritoryConfig {
 describe('existing configurations are untouched by the E02.2b parameters', () => {
   it('keeps the fingerprint of the integration development document', () => {
     expect(configFingerprint(loadConfig(proceduralDevelopmentConfig()))).toBe(
-      '20cd37895027c3b342cb2b41df1295edef3cf7a394cf3f370471b7d7e756016c',
+      'd2b82d81756291bbc7c7fb32a7a7ad9c002f0519611fbc1a94f8a5fdaf036635',
     )
   })
 
@@ -78,7 +79,7 @@ describe('small-start development configuration', () => {
     const config = smallStartDevelopmentConfig()
     expect(config.buildings).toEqual(compactDevelopmentConfig().buildings)
     expect(config.buildings.keep).toMatchObject({ shape: 'rect', w: SMALL_START_KEEP.w, h: SMALL_START_KEEP.h })
-    expect(config.units).toEqual(balance.units)
+    expect(config.units).toEqual(stripUnitAttackFields(balance).units)
     expect(config.buildings.keep).not.toEqual(balance.buildings.keep)
   })
 

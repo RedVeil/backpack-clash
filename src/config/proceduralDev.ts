@@ -11,6 +11,34 @@ import {
 } from './battlefieldRules'
 import type { UnitKind } from '../balance'
 import { balance } from '../balance'
+const UNIT_ATTACK_FIELD_KEYS = ['attackKind', 'attackRange', 'acquisitionRange'] as const
+
+/** Remove E06.1 fields so historical development documents keep pre-E06.1 fingerprints. */
+export function stripUnitAttackFields(config: GameConfig): GameConfig {
+  const units = Object.fromEntries(
+    Object.entries(config.units).map(([id, unit]) => {
+      const loose = { ...unit } as Record<string, unknown>
+      for (const key of UNIT_ATTACK_FIELD_KEYS) delete loose[key]
+      return [id, loose as UnitConfig]
+    }),
+  ) as GameConfig['units']
+  return { ...config, units }
+}
+
+type UnitAttackPatch = Pick<UnitConfig, 'attackKind' | 'attackRange' | 'acquisitionRange'>
+
+function applyUnitAttackPatches(
+  body: GameConfig,
+  patches: Partial<Record<UnitKind, UnitAttackPatch>>,
+): GameConfig {
+  const units = Object.fromEntries(
+    Object.entries(body.units).map(([id, unit]) => {
+      const patch = patches[id as UnitKind]
+      return patch ? [id, { ...unit, ...patch }] : [id, unit]
+    }),
+  ) as GameConfig['units']
+  return { ...body, units }
+}
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 import { compactBuildings, COMPACT_KEEP } from './compactCatalogue'
 import { revisedGridBuildings, REVISED_KEEP } from './revisedGridCatalogue'
@@ -250,7 +278,7 @@ function withTerritory(
       ...(options.rerollCost !== undefined ? { reroll: { cost: options.rerollCost } } : {}),
     },
   }
-  const body = structuredClone(balance) as unknown as GameConfig
+  const body = stripUnitAttackFields(structuredClone(balance) as unknown as GameConfig)
   return { ...body, startGold: options.startGold ?? body.startGold, buildings: buildings ?? body.buildings, territory }
 }
 
@@ -350,31 +378,47 @@ export function fullMapV1DevelopmentConfig(): GameConfig {
   })
 }
 
+/** Compact-grid E06.1 regression values (14×14 full-map v1 dev). */
+const COMPACT_UNIT_ATTACK: Partial<Record<UnitKind, UnitAttackPatch>> = {
+  guard: { attackKind: 'melee', attackRange: 1, acquisitionRange: 3 },
+  raider: { attackKind: 'melee', attackRange: 1, acquisitionRange: 3 },
+  pikeman: { attackKind: 'melee', attackRange: 2, acquisitionRange: 3 },
+  skirmisher: { attackKind: 'ranged', attackRange: 2, acquisitionRange: 3 },
+  archer: { attackKind: 'ranged', attackRange: 4, acquisitionRange: 7 },
+  crossbow: { attackKind: 'ranged', attackRange: 5, acquisitionRange: 7 },
+  longbow: { attackKind: 'ranged', attackRange: 6, acquisitionRange: 7 },
+  lightCav: { attackKind: 'melee', attackRange: 1, acquisitionRange: 3 },
+  heavyCav: { attackKind: 'melee', attackRange: 1, acquisitionRange: 3 },
+  horseArcher: { attackKind: 'ranged', attackRange: 4, acquisitionRange: 7 },
+  ram: { attackKind: 'melee', attackRange: 1, acquisitionRange: 3 },
+  catapult: { attackKind: 'ranged', attackRange: 9, acquisitionRange: 7 },
+  ballista: { attackKind: 'ranged', attackRange: 8, acquisitionRange: 7 },
+}
+
 /** Provisional 21×21 fine-grid unit reach for E06.1 on the revised catalogue. */
-const FINE_GRID_UNIT_ATTACK: Partial<Record<UnitKind, Pick<UnitConfig, 'attackRange' | 'acquisitionRange'>>> = {
-  guard: { attackRange: 1, acquisitionRange: 5 },
-  raider: { attackRange: 1, acquisitionRange: 5 },
-  pikeman: { attackRange: 2, acquisitionRange: 5 },
-  skirmisher: { attackRange: 3, acquisitionRange: 5 },
-  archer: { attackRange: 6, acquisitionRange: 11 },
-  crossbow: { attackRange: 8, acquisitionRange: 12 },
-  longbow: { attackRange: 9, acquisitionRange: 13 },
-  lightCav: { attackRange: 1, acquisitionRange: 5 },
-  heavyCav: { attackRange: 1, acquisitionRange: 5 },
-  horseArcher: { attackRange: 6, acquisitionRange: 11 },
-  ram: { attackRange: 1, acquisitionRange: 5 },
-  catapult: { attackRange: 14, acquisitionRange: 17 },
-  ballista: { attackRange: 12, acquisitionRange: 15 },
+const FINE_GRID_UNIT_ATTACK: Partial<Record<UnitKind, UnitAttackPatch>> = {
+  guard: { attackKind: 'melee', attackRange: 1, acquisitionRange: 5 },
+  raider: { attackKind: 'melee', attackRange: 1, acquisitionRange: 5 },
+  pikeman: { attackKind: 'melee', attackRange: 2, acquisitionRange: 5 },
+  skirmisher: { attackKind: 'ranged', attackRange: 3, acquisitionRange: 5 },
+  archer: { attackKind: 'ranged', attackRange: 6, acquisitionRange: 11 },
+  crossbow: { attackKind: 'ranged', attackRange: 8, acquisitionRange: 12 },
+  longbow: { attackKind: 'ranged', attackRange: 9, acquisitionRange: 13 },
+  lightCav: { attackKind: 'melee', attackRange: 1, acquisitionRange: 5 },
+  heavyCav: { attackKind: 'melee', attackRange: 1, acquisitionRange: 5 },
+  horseArcher: { attackKind: 'ranged', attackRange: 6, acquisitionRange: 11 },
+  ram: { attackKind: 'melee', attackRange: 1, acquisitionRange: 5 },
+  catapult: { attackKind: 'ranged', attackRange: 14, acquisitionRange: 17 },
+  ballista: { attackKind: 'ranged', attackRange: 12, acquisitionRange: 15 },
+}
+
+/** Inject compact-grid E06.1 unit fields (isolated regression configs and grass fixtures). */
+export function applyCompactUnitAttackRanges(body: GameConfig): GameConfig {
+  return applyUnitAttackPatches(body, COMPACT_UNIT_ATTACK)
 }
 
 function applyFineGridUnitAttackRanges(body: GameConfig): GameConfig {
-  const units = Object.fromEntries(
-    Object.entries(body.units).map(([id, unit]) => {
-      const patch = FINE_GRID_UNIT_ATTACK[id as UnitKind]
-      return [id, patch ? { ...unit, ...patch } : unit]
-    }),
-  ) as GameConfig['units']
-  return { ...body, units }
+  return applyUnitAttackPatches(body, FINE_GRID_UNIT_ATTACK)
 }
 
 /** E02.9 revised-grid full map with E02.8-era combat (historical v2 benchmarks and replay). */
@@ -410,7 +454,7 @@ export function fullMapDevelopmentConfig(): GameConfig {
 
 /** Isolated E06.1 regression document on historical E02.8 full-map v1. */
 export function unitAttackRangesDevelopmentConfig(): GameConfig {
-  return attachFullMap(proceduralCombatDevelopmentConfig(), {
+  return applyCompactUnitAttackRanges(attachFullMap(proceduralCombatDevelopmentConfig(), {
     version: FULL_MAP_VERSION,
     combatRules: UNIT_ATTACK_RANGES_COMBAT_RULES,
     width: 14,
@@ -419,5 +463,5 @@ export function unitAttackRangesDevelopmentConfig(): GameConfig {
     pricing: { basePrice: 4, priceIncreaseInterval: 5, priceIncreaseAmount: 2 },
     landGroups: FULL_MAP_V1_LAND_GROUPS,
     neutralGroups: FULL_MAP_V1_NEUTRAL_GROUPS,
-  })
+  }))
 }

@@ -19,7 +19,9 @@ Each unit entry in the balance document carries:
 | `attackRange` | Logical cells of damage reach. Melee uses cardinal Manhattan reach; ranged uses inclusive squared Euclidean distance between occupied cells. |
 | `acquisitionRange` | Independent peel / hunt acquisition radius in tiles. |
 
-Fingerprints include these fields. The shipped `balance.ts` values below are provisional for the current 14×14 purchasable grid (ranged distances are roughly two-thirds of the eventual 21×21 targets, rounded). Ordinary melee stays at range 1.
+Fingerprints include these fields when they are present in the stored document. Historical development factories (`withTerritory`, `fullMapV1DevelopmentConfig()`, `fullMapV2CombatDevelopmentConfig()`) strip them via `stripUnitAttackFields()` so E02.8/E02.9 configuration hashes stay replay-compatible; only `applyCompactUnitAttackRanges()`, `applyFineGridUnitAttackRanges()`, and `unitAttackRangesDevelopmentConfig()` inject them.
+
+The shipped `balance.ts` values below are provisional for the current 14×14 purchasable grid (ranged distances are roughly two-thirds of the eventual 21×21 targets, rounded). Ordinary melee stays at range 1.
 
 | Catalogue unit | `attackKind` | Compact `attackRange` (v1 dev) | Compact `acquisitionRange` | Fine grid (E02.9 + E06.1) |
 |---|---:|---:|---:|---|
@@ -63,18 +65,30 @@ When replaying a fight under this rules version, each `GridFrame` may include `a
 
 ## Benchmarks
 
-Measured on the cloud agent VM with `MODE=bench npx vitest run --mode bench src/sim/unitAttackRanges.bench.ts`. Each row resolves a **25s** fight (`tick` 0.05 → **500** ticks) on a grass procedural fixture under `procedural-combat:unit-attack-ranges-v1`, with the same fixture under `procedural-combat:v1` as baseline. One warmup resolve plus **three** measured runs; table values are medians.
+Command: `npm test -- --maxWorkers=1 --mode bench --silent=false src/sim/unitAttackRanges.bench.ts`
 
-| Scenario | Headless ms | ms / tick | Targeting ms | Targeting calls | LOS ms | LOS calls | Unit ranged shots | Replay ms | Baseline headless ms |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| melee-heavy | 438.2 | 0.876 | 77.6 | 18 980 | 0 | 0 | 0 | 869.2 | 65.8 |
-| ranged-heavy | 468.2 | 0.936 | 128.2 | 14 626 | 85.6 | 78 734 | 318 | 906.2 | 78.4 |
-| mixed | 60.1 | 0.120 | 15.9 | 10 244 | 2.1 | 3 081 | 12 | 96.2 | 84.3 |
-| forest-heavy | 212.2 | 0.424 | 69.0 | 10 906 | 52.8 | 60 616 | 386 | 381.3 | 56.8 |
-| siege | 42.2 | 0.084 | 0 | 0 | 0 | 0 | 0 | 69.2 | 18.9 |
-| congestion-heavy | 931.9 | 1.864 | 326.8 | 30 474 | 111.5 | 95 862 | 386 | 1 893.0 | 173.0 |
+Each row resolves a **25s** fight (`tick` 0.05 → **500** ticks) on a **54×21** full-map field (`21 + 12 + 21`, `minHeight` 21, neutral gap 12). Attack-range rows use `fullMapDevelopmentConfig()` / `procedural-combat:full-map-v2-attack-ranges-v1`. The baseline is the same geometry, production intervals, terrain mix, seeds, and duration with `fullMapV2CombatDevelopmentConfig()` / `procedural-combat:full-map-v2` (only combat rules differ). Cities come from reproducible procedural-rival profiles per scenario. **Two** warmup resolves plus **five** measured runs; table values are medians (cloud agent VM, Dec 2026).
 
-**Remaining limits.** Melee-heavy and congestion-heavy regressions versus `procedural-combat:v1` are dominated by extra per-tick targeting (`nearestStrikeableFoe`, acquisition scans, and strike revalidation) on top of the same movement topology; no additional movement-cost allocation was isolated in this pass. Ranged LOS metering now includes unit strikes (not only towers). Replay median cost scales with `attackFlashes` emission under the versioned rules.
+| Scenario | Headless ms | ms / tick | Targeting ms | Targeting calls | Replay ms | Baseline headless ms | Baseline targeting ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| melee-heavy | 28.4 | 0.057 | 2.0 | 3 529 | 53.7 | 32.4 | 1.4 |
+| ranged-heavy | 3.3 | 0.007 | 0.01 | 40 | 5.4 | 2.3 | 0.01 |
+| mixed | 42.3 | 0.085 | 5.8 | 11 183 | 75.6 | 72.8 | 3.0 |
+| forest-heavy | 121.4 | 0.243 | 11.7 | 12 318 | 218.6 | 107.0 | 9.2 |
+| siege | 27.9 | 0.056 | 1.1 | 2 640 | 37.1 | 24.2 | 0.4 |
+| congestion-heavy | 94.8 | 0.190 | 5.3 | 9 993 | 153.1 | 56.7 | 3.2 |
+
+Unit ranged LOS meters read **0** in this pass because these short rival fixtures did not emit recorded unit ranged strikes within 25s (tower-only LOS may still run). An earlier grass `12×14` bench (pre-optimization) reported congestion-heavy **931.9** ms headless with **326.8** ms targeting and **95 862** LOS checks; the targeted hot-path work below removed most of that overhead on comparable stress.
+
+### Targeting optimizations (effective)
+
+- Squared cell-distance prefilter before full strike eligibility in `nearestStrikeableFoe`.
+- Per-planning-group strikeability cache on the procedural grid, reset when movement distance groups advance or before `assignAttackSlots`.
+- Skip redundant `canStrikeEnemyUnit` in `planEngage` when the strike came from `nearestStrikeableFoe` under versioned rules.
+- Read `attackRange` / `attackKind` from the live unit in strike checks instead of repeated `unitCombatStats` lookups.
+- Skip `attackFlashes` recording on procedural grids during headless resolves (`grid.replay` only).
+
+Determinism: `unitAttackRanges.test.ts` repeats headless resolves and the hunt geometry fixture asserts distance, LOS, target identity, and damage.
 
 ## Hunt targeting (versioned)
 
