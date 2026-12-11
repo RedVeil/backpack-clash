@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { UNIT_ATTACK_RANGES_COMBAT_RULES } from '../config'
 import { fixtureCity, grassConfig, placeFixture, prepared } from './bench/terrainScenarios'
+import { assertBattleMirror } from './bench/terrainSymmetry'
+import { canMeleeStrikeFootprints } from '../battlefield/attack'
 import { observePreparedSiege, resolvePreparedSiege } from './fight'
 import { prepareRules } from './rules'
 import type { TerrainKind } from '../territory'
@@ -83,6 +85,56 @@ describe('procedural unit attack ranges', () => {
     )
     expect(damaged(first)).toBe(false)
     expect(damaged(swapped)).toBe(false)
+  })
+
+  it('mirrors unit combat under side swap', () => {
+    const { battle } = duelBattle('archery', 'barracks', 4)
+    assertBattleMirror(battle, 'unit attack ranges duel', 8)
+  })
+
+  it('uses acquisition range wider than attack range before dealing ranged damage', () => {
+    const { rules, battle } = duelBattle('archery', 'barracks', 6)
+    const archer = rules.config.units.archer
+    expect(archer.acquisitionRange).toBeGreaterThan(archer.attackRange)
+    const result = resolvePreparedSiege(battle, { duration: 4, replay: true })
+    const early = result.frames.slice(0, 20)
+    const pursuing = early.some(
+      (frame) => frame.player.units.some((unit) => unit.kind === 'archer' && unit.intent === 'engage'),
+    )
+    const strikingLater = result.frames.some(
+      (frame) => frame.player.attacks?.some((attack) => attack.kind === 'ranged'),
+    )
+    expect(pursuing).toBe(true)
+    expect(strikingLater).toBe(true)
+  })
+
+  it('blocks ranged unit fire through rock in either side order', () => {
+    const damaged = (fight: ReturnType<typeof resolvePreparedSiege>, rules: ReturnType<typeof prepareRules>) => {
+      const hp = rules.config.units.guard.hp
+      return fight.frames.flatMap((frame) => frame.enemy.units).some((unit) => unit.kind === 'guard' && unit.hp < hp)
+    }
+    const { rules: rockRules, battle: rockBattle } = duelBattle(
+      'archery',
+      'barracks',
+      4,
+      (x, y) => (x === 11 && y === 4 ? 'rock' : 'grass'),
+    )
+    expect(damaged(resolvePreparedSiege(rockBattle, { duration: 8 }), rockRules)).toBe(false)
+    const swapped = prepared(rockBattle.cities[1], rockBattle.cities[0], rockRules)
+    expect(damaged(resolvePreparedSiege(swapped, { duration: 8 }), rockRules)).toBe(false)
+  })
+
+  it('supports extended melee only with an occupied intermediate tile', () => {
+    const policy = {
+      blocksTile: () => false,
+      unitOn: (x: number, y: number) => x === 1 && y === 0,
+    }
+    expect(
+      canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 2, policy),
+    ).toBe(true)
+    expect(
+      canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 1, policy),
+    ).toBe(false)
   })
 
   it('allows catapult siege damage without melee contact slots', () => {
