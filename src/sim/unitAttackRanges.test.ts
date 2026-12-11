@@ -169,6 +169,25 @@ describe('procedural unit attack ranges', () => {
     expect(damagedImmediately).toBe(false)
   })
 
+  it('lets a hunt archer damage a farther visible guard instead of a nearer obstructed one', () => {
+    const config = attackRangeGrassConfig(2, 14)
+    config.units.archer = { ...config.units.archer!, order: 'hunt' }
+    config.buildings.barracks = { ...config.buildings.barracks!, interval: 0.4 }
+    const rules = prepareRules(config)
+    const left = fixtureCity(12, 14, (x, y) => (x === 10 && y === 4 ? 'rock' : 'grass'))
+    const right = fixtureCity(13, 14)
+    placeFixture(left, rules, 'keep', 0, 4)
+    placeFixture(right, rules, 'keep', 0, 4)
+    placeFixture(left, rules, 'archery', 7, 4)
+    placeFixture(right, rules, 'barracks', 7, 4)
+    placeFixture(right, rules, 'barracks', 7, 7)
+    const guardHp = rules.config.units.guard.hp
+    const result = resolvePreparedSiege(prepared(left, right, rules), { duration: 12, replay: true })
+    const guards = result.frames.flatMap((frame) => frame.enemy.units.filter((u) => u.kind === 'guard'))
+    expect(guards.some((u) => u.hp < guardHp)).toBe(true)
+    expect(result.frames.some((frame) => frame.player.attacks?.some((a) => a.kind === 'ranged'))).toBe(true)
+  })
+
   it('chooses a visible alternative when the nearest foe is obstructed', () => {
     const config = attackRangeGrassConfig(2, 14)
     config.buildings.barracks = { ...config.buildings.barracks!, interval: 0.4 }
@@ -183,6 +202,30 @@ describe('procedural unit attack ranges', () => {
     const result = resolvePreparedSiege(prepared(left, right, rules), { duration: 10, replay: true })
     const damagedGuards = result.frames.flatMap((frame) => frame.enemy.units.filter((u) => u.kind === 'guard'))
     expect(damagedGuards.some((u) => u.hp < rules.config.units.guard.hp)).toBe(true)
+  })
+
+  it('mirrors equal-distance ranged building target ties', () => {
+    const config = attackRangeGrassConfig(4, 14)
+    const wall = config.buildings.wall!
+    config.buildings.wall = {
+      ...wall,
+      shape: 'cells',
+      cells: [{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 0, y: 2 }],
+    }
+    delete (config.buildings.wall as { w?: number }).w
+    delete (config.buildings.wall as { h?: number }).h
+    config.buildings.archery = { ...config.buildings.archery!, interval: 0.4 }
+    const rules = prepareRules(config)
+    const left = fixtureCity(12, 14)
+    const right = fixtureCity(13, 14)
+    placeFixture(left, rules, 'keep', 0, 4)
+    placeFixture(right, rules, 'keep', 0, 4)
+    placeFixture(left, rules, 'archery', 6, 5)
+    placeFixture(right, rules, 'wall', 8, 4)
+    const battle = prepared(left, right, rules)
+    assertBattleMirror(battle, 'equal-distance wall strike', 12)
+    const dmg = resolvePreparedSiege(battle, { duration: 12, replay: true })
+    expect(dmg.frames.some((frame) => (frame.player.attacks?.length ?? 0) > 0)).toBe(true)
   })
 
   it('allows catapult siege damage without melee contact slots', () => {

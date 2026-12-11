@@ -40,7 +40,7 @@ When those fields are omitted and the versioned rules are not active, the resolv
 | Hunt strategic target | Full battlefield diagonal | Optional (hunt ignores building LOS for pursuit) |
 | Local acquisition / peel | `acquisitionRange` | Required for non-hunt peel; hunt uses acquisition for strikes and peel checks |
 
-Hunt units still march toward globally visible foes, but they only strike or peel using enemies inside `acquisitionRange`. Slot assignment uses the same local acquisition radius, not the full map.
+Hunt units march toward globally visible foes when they cannot strike yet. Immediate attacks use strike eligibility, not acquisition radius alone. Slot/peel checks still use local `acquisitionRange`.
 
 ## Geometry
 
@@ -53,6 +53,25 @@ Helpers live in `src/battlefield/attack/`. Footprints are arrays of occupied cel
 ## Playback
 
 When replaying a fight under this rules version, each `GridFrame` may include `attacks` with short melee or ranged segment indicators. Visuals are not simulation inputs.
+
+## Benchmarks
+
+Measured on the cloud agent VM with `npx vitest run --mode bench src/sim/unitAttackRanges.bench.ts`. Each row resolves a **25s** fight (`tick` 0.05 → **500** ticks) on a grass procedural fixture under `procedural-combat:unit-attack-ranges-v1`, with the same fixture under `procedural-combat:v1` as baseline. Times are wall-clock milliseconds from `performance.now()`.
+
+| Scenario | Headless ms | ms / tick | Targeting ms | Targeting calls | LOS ms | LOS calls | Ranged shots | Replay ms | Baseline headless ms | Baseline ms / tick |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| melee-heavy | 372.3 | 0.745 | 24.8 | 18 980 | 0* | 0* | 0 | 485.8 | 118.1 | 0.236 |
+| ranged-heavy | 185.2 | 0.370 | 10.3 | 14 626 | 0* | 0* | 0 | 200.0 | 321.0 | 0.642 |
+| mixed | 162.4 | 0.325 | 4.5 | 11 861 | 0* | 0* | 0 | 157.5 | 147.6 | 0.295 |
+| forest-heavy | 75.3 | 0.151 | 6.1 | 10 906 | 0* | 0* | 0 | 103.3 | 94.9 | 0.190 |
+| siege | 40.7 | 0.081 | 0 | 0 | 0* | 0* | 0 | 71.2 | 36.2 | 0.072 |
+| congestion-heavy | 278.4 | 0.557 | 37.1 | 29 564 | 0* | 0* | 0 | 503.3 | 494.6 | 0.989 |
+
+\*LOS milliseconds and call counts come from the ranged audit meter (`observation.meter.ranged`). These short fixtures reported **zero** tower-style ranged shots in the meter, so LOS accounting stayed at 0 even though unit ranged strikes still consult terrain/building LOS. Use longer siege or tower-heavy fixtures for non-zero LOS meter totals.
+
+## Hunt targeting (versioned)
+
+Immediate strikes use `nearestStrikeableFoe`, which applies full ranged/melee damage rules (including procedural LOS). Hunt pursuit prefers visible foes within `acquisitionRange` (also using ranged terrain LOS for ranged units), then falls back to the full-map hunt radius without LOS. A nearer obstructed enemy therefore does not block movement toward a farther visible target or a legal ranged shot when range and LOS allow it.
 
 ## E02.9 integration
 

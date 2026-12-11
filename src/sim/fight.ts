@@ -1523,6 +1523,21 @@ export function mirroredSightMismatch(player: City, enemy: City, rules: SimRules
 }
 
 /** True if no building tiles sit between the two cells (endpoints may touch buildings). */
+function unitTargetSightClear(grid: Grid, unit: Unit, other: Unit): boolean {
+  if (
+    unitAttackRangesCombatEnabled(grid.rules)
+    && grid.mode === 'procedural'
+    && unit.attackKind === 'ranged'
+  ) {
+    const origin: RangedEndpoint = { x: unit.cell.x + 0.5, y: unit.cell.y + 0.5, cell: unit.cell }
+    const target: RangedEndpoint = { x: other.cell.x + 0.5, y: other.cell.y + 0.5, cell: other.cell }
+    return rangedUnitSightClear(grid, unit.side, origin, target)
+  }
+  const from = tileOf(unit)
+  const to = tileOf(other)
+  return hasLineOfSight(grid, from.x, from.y, to.x, to.y)
+}
+
 function hasLineOfSight(grid: Grid, ax: number, ay: number, bx: number, by: number): boolean {
   let x0 = ax
   let y0 = ay
@@ -1550,24 +1565,48 @@ function hasLineOfSight(grid: Grid, ax: number, ay: number, bx: number, by: numb
 }
 
 function nearestFoe(grid: Grid, unit: Unit, range: number, requireLos = true): Unit | null {
-  const from = tileOf(unit)
   const versioned = unitAttackRangesCombatEnabled(grid.rules)
   let best: Unit | null = null
   let bestDist = versioned ? Number.POSITIVE_INFINITY : range
   for (const other of grid.units) {
     if (other.side === unit.side || other.hp <= 0) continue
     const dist = Math.hypot(unit.x - other.x, unit.y - other.y)
-    if (dist > range) continue
-    if (requireLos) {
-      const to = tileOf(other)
-      if (!hasLineOfSight(grid, from.x, from.y, to.x, to.y)) continue
-    }
     if (versioned) {
-      if (dist < bestDist) {
+      if (dist > range) continue
+    } else if (dist > bestDist) {
+      continue
+    }
+    if (requireLos && !unitTargetSightClear(grid, unit, other)) continue
+    if (versioned) {
+      const otherCell = tileOf(other)
+      const better = best === null
+        || dist < bestDist
+        || (dist === bestDist && compareRangedPosition(unit.side, otherCell, tileOf(best)) < 0)
+      if (better) {
         best = other
         bestDist = dist
       }
     } else {
+      best = other
+      bestDist = dist
+    }
+  }
+  return best
+}
+
+/** Versioned combat: nearest enemy the attacker can damage right now (range + LOS when ranged). */
+function nearestStrikeableFoe(grid: Grid, unit: Unit): Unit | null {
+  let best: Unit | null = null
+  let bestDist = Number.POSITIVE_INFINITY
+  for (const other of grid.units) {
+    if (other.side === unit.side || other.hp <= 0) continue
+    if (!canStrikeEnemyUnit(grid, unit, other)) continue
+    const dist = Math.hypot(unit.x - other.x, unit.y - other.y)
+    const otherCell = tileOf(other)
+    const better = best === null
+      || dist < bestDist
+      || (dist === bestDist && compareRangedPosition(unit.side, otherCell, tileOf(best)) < 0)
+    if (better) {
       best = other
       bestDist = dist
     }
@@ -1742,12 +1781,15 @@ function planEngage(grid: Grid, unit: Unit, probe: Probe | null): UnitPlan | nul
   let foe: Unit | null
   let strikeFoe: Unit | null = null
   if (unitAttackRangesCombatEnabled(grid.rules)) {
-    const localRange = acquisitionRangeOf(grid, unit)
-    const localFoe = nearestFoe(grid, unit, localRange, unit.order !== 'hunt')
-    foe = localFoe ?? (unit.order === 'hunt'
-      ? nearestFoe(grid, unit, huntStrategicRange(grid), false)
-      : null)
-    strikeFoe = localFoe
+    strikeFoe = nearestStrikeableFoe(grid, unit)
+    if (strikeFoe) {
+      foe = strikeFoe
+    } else if (unit.order === 'hunt') {
+      foe = nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+        ?? nearestFoe(grid, unit, huntStrategicRange(grid), false)
+    } else {
+      foe = nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+    }
   } else {
     const range = acquisitionRangeOf(grid, unit)
     foe = unit.order === 'hunt'
@@ -1936,7 +1978,13 @@ function assignAttackSlots(grid: Grid): Map<Unit, AttackSlot> {
   for (const unit of ordered) {
     if (unit.hp <= 0) continue
     if (!canAssaultBuildings(grid, unit)) continue
-    if (shouldSeekUnits(unit) && nearestFoe(grid, unit, acquisitionRangeOf(grid, unit))) continue
+    if (shouldSeekUnits(unit)) {
+      const peelFoe = unit.order === 'hunt' && unitAttackRangesCombatEnabled(grid.rules)
+        ? nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+          ?? nearestFoe(grid, unit, huntStrategicRange(grid), false)
+        : nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), unit.order !== 'hunt')
+      if (peelFoe) continue
+    }
     if (unitAttackRangesCombatEnabled(grid.rules) && hasRangedBuildingStrike(grid, unit)) continue
     const building = contactBuilding(grid, unit)
     if (!building) continue
@@ -1993,6 +2041,64 @@ function adjacentToBuilding(unit: Unit, building: SimBuilding): boolean {
     if (Math.abs(cell.x - x) + Math.abs(cell.y - y) === 1) return true
   }
   return false
+}
+
+function rangedBuildingStrikeEndpointStillLegal(
+  grid: TerrainGrid,
+  unit: Unit,
+  building: SimBuilding,
+  attackRange: number,
+  endpoint: RangedEndpoint,
+): boolean {
+  if (!building.alive || !endpoint.cell) return false
+  const cell = endpoint.cell
+  if (!building.cells.some((entry) => entry.x === cell.x && entry.y === cell.y)) return false
+  const origin: RangedEndpoint = {
+    x: unit.cell.x + 0.5,
+    y: unit.cell.y + 0.5,
+    cell: unit.cell,
+  }
+  const dx = cell.x - unit.cell.x
+  const dy = cell.y - unit.cell.y
+  if (dx * dx + dy * dy > attackRange * attackRange) return false
+  return checkRangedEligibility(
+    grid.battlefield,
+    { origin, target: endpoint },
+    grid.rangedTerrain,
+    {
+      buildingAt: grid.buildingAt,
+      shooterSide: unit.side,
+      shootOverFriendlyWalls: false,
+      targetBuilding: { side: building.side, id: building.id },
+    },
+  ).eligible
+}
+
+function resolveRangedBuildingStrikeEndpoint(
+  grid: TerrainGrid,
+  unit: Unit,
+  building: SimBuilding,
+  attackRange: number,
+  planned: RangedEndpoint | null,
+): RangedEndpoint | undefined {
+  const buildingRules = {
+    buildingAt: grid.buildingAt,
+    shooterSide: unit.side,
+    shootOverFriendlyWalls: false,
+  }
+  const target = { id: building.id, side: building.side, alive: building.alive, cells: building.cells }
+  const origin: RangedEndpoint = { x: unit.cell.x + 0.5, y: unit.cell.y + 0.5, cell: unit.cell }
+  if (planned && rangedBuildingStrikeEndpointStillLegal(grid, unit, building, attackRange, planned)) {
+    return planned
+  }
+  return findRangedBuildingTargetInRange(
+    grid.battlefield,
+    origin,
+    target,
+    attackRange,
+    grid.rangedTerrain,
+    buildingRules,
+  )
 }
 
 function idlePlan(unit: Unit): UnitPlan {
@@ -2211,20 +2317,16 @@ function applyPlans(grid: Grid, plans: readonly UnitPlan[]): boolean {
       && grid.mode === 'procedural'
       && !plan.buildingNeedsAdjacent
     ) {
-      const origin: RangedEndpoint = {
-        x: plan.unit.cell.x + 0.5,
-        y: plan.unit.cell.y + 0.5,
-        cell: plan.unit.cell,
-      }
-      const endpoint = plan.strikeBuildingEndpoint ?? findRangedBuildingTargetInRange(
-        grid.battlefield,
-        origin,
-        { id: building.id, side: building.side, alive: building.alive, cells: building.cells },
-        unitCombatStats(grid.rules, plan.unit.kind).attackRange,
-        grid.rangedTerrain,
-        { buildingAt: grid.buildingAt, shooterSide: plan.unit.side, shootOverFriendlyWalls: false },
+      const attackRange = unitCombatStats(grid.rules, plan.unit.kind).attackRange
+      const endpoint = resolveRangedBuildingStrikeEndpoint(
+        grid,
+        plan.unit,
+        building,
+        attackRange,
+        plan.strikeBuildingEndpoint,
       )
-      if (!endpoint || !expendShot(plan.unit, grid.rules.tick)) continue
+      if (!endpoint) continue
+      if (!expendShot(plan.unit, grid.rules.tick)) continue
       buildingDamage.push({ target: building, damage: plan.unit.damage })
       recordAttackFlash(grid, plan.unit, endpoint.x, endpoint.y, 'ranged')
       continue
@@ -2356,12 +2458,19 @@ function emptyTrace(unit: Unit): Trace {
 /** Same priority as the tick: seek units, else attack slot, else flow field. */
 function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace {
   if (shouldSeekUnits(unit)) {
-    const foe = unitAttackRangesCombatEnabled(grid.rules)
-      ? nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), unit.order !== 'hunt')
-        ?? (unit.order === 'hunt' ? nearestFoe(grid, unit, huntStrategicRange(grid), false) : null)
-      : (unit.order === 'hunt'
+    let foe: Unit | null = null
+    if (unitAttackRangesCombatEnabled(grid.rules)) {
+      const strike = nearestStrikeableFoe(grid, unit)
+      if (strike) foe = strike
+      else if (unit.order === 'hunt') {
+        foe = nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+          ?? nearestFoe(grid, unit, huntStrategicRange(grid), false)
+      } else foe = nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+    } else {
+      foe = unit.order === 'hunt'
         ? nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), false)
-        : nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true))
+        : nearestFoe(grid, unit, acquisitionRangeOf(grid, unit), true)
+    }
     if (foe) {
       return {
         intent: 'engage',
@@ -2626,4 +2735,18 @@ function fillUnits(grid: Grid, sample: TickSample) {
   sample.enemyUnits = enemyUnits
   sample.unitChecksum = checksum >>> 0
   sample.marks = marks
+}
+
+/** Narrow exports for regression tests of legacy target selection. */
+export function nearestFoeForRegression(
+  grid: Grid,
+  unit: Unit,
+  range: number,
+  requireLos = true,
+): Unit | null {
+  return nearestFoe(grid, unit, range, requireLos)
+}
+
+export function createLegacyTargetingGrid(rules: SimRules = shippedRules()): LegacyGrid {
+  return makeGrid([], rules)
 }

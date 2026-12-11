@@ -1,22 +1,22 @@
 import { writeFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { UNIT_ATTACK_RANGES_COMBAT_RULES } from '../config'
+import { UNIT_ATTACK_RANGES_COMBAT_RULES, type SupportedCombatRules } from '../config'
 import { fixtureCity, grassConfig, placeFixture, prepared } from './bench/terrainScenarios'
 import { observePreparedSiege, resolvePreparedSiege } from './fight'
 import { prepareRules, type SimRules } from './rules'
 import type { TerrainKind } from '../territory'
-import type { PreparedBattle } from './battlePreparation'
+import type { ProceduralBattle } from './battlePreparation'
 
 type Scenario = Readonly<{
   id: string
-  combatRules: string
+  combatRules: SupportedCombatRules
   minHeight: number
   gap: number
   terrainAt?: (x: number, y: number) => TerrainKind
   setup: (rules: SimRules, left: ReturnType<typeof fixtureCity>, right: ReturnType<typeof fixtureCity>) => void
 }>
 
-function withCombatRules(config: ReturnType<typeof grassConfig>, combatRules: string) {
+function withCombatRules(config: ReturnType<typeof grassConfig>, combatRules: SupportedCombatRules) {
   const territory = config.territory
   if (territory?.mode !== 'procedural' || !territory.battlefield) throw new Error('Expected procedural battle settings.')
   return {
@@ -28,7 +28,7 @@ function withCombatRules(config: ReturnType<typeof grassConfig>, combatRules: st
   }
 }
 
-function buildScenario(definition: Scenario): PreparedBattle {
+function buildScenario(definition: Scenario): ProceduralBattle {
   const config = withCombatRules(grassConfig(definition.gap, definition.minHeight), definition.combatRules)
   config.buildings.archery = { ...config.buildings.archery!, interval: 0.5 }
   config.buildings.barracks = { ...config.buildings.barracks!, interval: 0.5 }
@@ -120,7 +120,7 @@ const SCENARIOS: Scenario[] = [
   },
 ]
 
-function measure(field: PreparedBattle, duration: number) {
+function measure(field: ProceduralBattle, duration: number) {
   const ticks = Math.round(duration / field.rules.tick)
   const headlessStarted = performance.now()
   resolvePreparedSiege(field)
@@ -151,7 +151,11 @@ it.skipIf(import.meta.env.MODE !== 'bench')(
     for (const scenario of SCENARIOS) {
       const field = buildScenario(scenario)
       const current = measure(field, 25)
-      const baselineField = buildScenario({ ...scenario, combatRules: 'procedural-combat:v1', id: `${scenario.id}-v1` })
+      const baselineField = buildScenario({
+        ...scenario,
+        combatRules: 'procedural-combat:v1',
+        id: `${scenario.id}-v1`,
+      })
       const baseline = measure(baselineField, 25)
       rows.push({
         scenario: scenario.id,
