@@ -1618,7 +1618,14 @@ function nearestStrikeableFoe(grid: Grid, unit: Unit): Unit | null {
   if (!unitAttackRangesCombatEnabled(grid.rules)) return null
   const unitIndex = grid.units.indexOf(unit)
   if (grid.mode === 'procedural' && unitIndex >= 0 && grid.targetingCache?.has(unitIndex)) {
-    return grid.targetingCache.get(unitIndex) ?? null
+    const cached = grid.targetingCache.get(unitIndex) ?? null
+    if (cached === null || cached.hp <= 0) return null
+    if (minSquaredCellDistance([unit.cell], [cached.cell]) > squaredAttackRangeLimit(unit.attackRange)) {
+      return null
+    }
+    const view = combatOccupancyFor(grid)
+    if (!canStrikeLivingUnit(grid, unit, cached, view)) return null
+    return cached
   }
   const view = combatOccupancyFor(grid)
   const rangeSq = squaredAttackRangeLimit(unit.attackRange)
@@ -2853,4 +2860,8 @@ export function applyPlansForRegression(grid: Grid, plans: readonly UnitPlan[]):
 
 export function canStrikeEnemyUnitForRegression(grid: Grid, unit: Unit, foe: Unit): boolean {
   return canStrikeEnemyUnit(grid, unit, foe)
+}
+
+export function resetTargetingCacheForRegression(grid: Grid): void {
+  resetTargetingCache(grid)
 }

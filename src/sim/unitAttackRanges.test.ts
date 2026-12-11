@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { applyCompactUnitAttackRanges, UNIT_ATTACK_RANGES_COMBAT_RULES } from '../config'
-import { minSquaredCellDistance, squaredAttackRangeLimit, withinRangedAttackDistance } from '../battlefield/attack'
+import {
+  canMeleeStrikeFootprints,
+  minSquaredCellDistance,
+  squaredAttackRangeLimit,
+  withinRangedAttackDistance,
+} from '../battlefield/attack'
 import { fixtureCity, grassConfig, placeFixture, prepared } from './bench/terrainScenarios'
 import { assertBattleMirror } from './bench/terrainSymmetry'
 import type { UnitKind, UnitOrder, UnitRole } from '../balance'
@@ -87,16 +92,112 @@ describe('procedural unit attack ranges', () => {
     expect(result.frames.some((frame) => frame.player.attacks?.some((attack) => attack.kind === 'ranged'))).toBe(true)
   })
 
-  it('respects forest obstruction for ranged shots in either side order', () => {
-    const left = (x: number, y: number) => (x === 10 && y === 6 ? 'forest' : 'grass')
-    const { rules, battle } = duelBattle('archery', 'archery', 4, left)
-    const result = resolvePreparedSiege(battle, { duration: 18, replay: true })
-    const mirrored = resolvePreparedSiege({ ...battle, cities: [battle.cities[1], battle.cities[0]] }, { duration: 18, replay: true })
-    const anyRanged = (frames: typeof result.frames) =>
-      frames.some((frame) => (frame.player.attacks?.length ?? 0) + (frame.enemy.attacks?.length ?? 0) > 0)
-    expect(anyRanged(result.frames)).toBe(true)
-    expect(anyRanged(mirrored.frames)).toBe(true)
-    expect(rules.config.units.archer.attackRange).toBeDefined()
+  it('blocks ranged strikes through forest and rock on explicit field positions', () => {
+    const blockY = 5
+    const archerX = 8
+    const guardX = 12
+    const blockX = 10
+    const assertTerrainBlocks = (terrain: 'forest' | 'rock') => {
+      const config = attackRangeGrassConfig(4, 10)
+      const rules = prepareRules(config)
+      const left = fixtureCity(12, 10, (x, y) => (x === blockX && y === blockY ? terrain : 'grass'))
+      const right = fixtureCity(13, 10)
+      placeFixture(left, rules, 'keep', 0, 4)
+      placeFixture(right, rules, 'keep', 0, 4)
+      const grid = createPreparedTargetingGrid(prepared(left, right, rules))
+      const archerSpec = rules.config.units.archer!
+      const guardSpec = rules.config.units.guard
+      const archer = {
+        side: 0 as const,
+        kind: 'archer' as UnitKind,
+        role: 'ranged' as UnitRole,
+        order: 'smash' as UnitOrder,
+        peelToUnits: true,
+        attackBuildings: true,
+        attackRange: archerSpec.attackRange!,
+        acquisitionRange: archerSpec.acquisitionRange!,
+        attackKind: 'ranged' as const,
+        cell: { x: archerX, y: blockY },
+        x: archerX + 0.5,
+        y: blockY + 0.5,
+        hp: archerSpec.hp,
+        cooldown: 0,
+        speed: archerSpec.speed,
+        damage: archerSpec.damage,
+        interval: archerSpec.interval,
+        moveAcc: 0,
+      }
+      const guard = {
+        side: 1 as const,
+        kind: 'guard' as UnitKind,
+        role: 'hq' as UnitRole,
+        order: 'smash' as UnitOrder,
+        peelToUnits: true,
+        attackBuildings: true,
+        attackRange: 1,
+        acquisitionRange: 3,
+        attackKind: 'melee' as const,
+        cell: { x: guardX, y: blockY },
+        x: guardX + 0.5,
+        y: blockY + 0.5,
+        hp: guardSpec.hp,
+        cooldown: 0,
+        speed: guardSpec.speed,
+        damage: guardSpec.damage,
+        interval: guardSpec.interval,
+        moveAcc: 0,
+      }
+      grid.units.push(archer, guard)
+      grid.unitOcc.fill(0)
+      grid.units.forEach((unit, index) => {
+        grid.unitOcc[unit.cell.y * grid.geometry.width + unit.cell.x] = index + 1
+      })
+      expect(withinRangedAttackDistance([archer.cell], [guard.cell], archer.attackRange)).toBe(true)
+      expect(canStrikeEnemyUnitForRegression(grid, archer, guard)).toBe(false)
+      expect(planEngageForRegression(grid, archer)?.strikeUnit).not.toBe(guard)
+    }
+    assertTerrainBlocks('forest')
+    assertTerrainBlocks('rock')
+  })
+
+  it('mirrors unit combat under side swap', () => {
+    const { battle } = duelBattle('archery', 'barracks', 4)
+    assertBattleMirror(battle, 'unit attack ranges duel', 8)
+  })
+
+  it('uses acquisition range wider than attack range before dealing ranged damage', () => {
+    const { rules, battle } = duelBattle('archery', 'barracks', 6)
+    const archer = rules.config.units.archer!
+    expect(archer.acquisitionRange!).toBeGreaterThan(archer.attackRange!)
+    const result = resolvePreparedSiege(battle, { duration: 4, replay: true })
+    const early = result.frames.slice(0, 20)
+    const pursuing = early.some(
+      (frame) => frame.player.units.some((unit) => unit.kind === 'archer' && unit.intent === 'engage'),
+    )
+    const strikingLater = result.frames.some(
+      (frame) => frame.player.attacks?.some((attack) => attack.kind === 'ranged'),
+    )
+    expect(pursuing).toBe(true)
+    expect(strikingLater).toBe(true)
+  })
+
+  it('supports extended melee across a vacant tile and blocks enemy intermediates', () => {
+    const open = {
+      blocksTile: () => false,
+      enemyOnIntermediate: () => false,
+    }
+    expect(canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 2, open)).toBe(true)
+    expect(canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 1, open)).toBe(false)
+    const blockedByEnemy = {
+      blocksTile: () => false,
+      enemyOnIntermediate: (x: number, y: number) => x === 1 && y === 0,
+    }
+    expect(canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 2, blockedByEnemy)).toBe(false)
+    const blockedByTerrain = {
+      blocksTile: (x: number, y: number) => x === 1 && y === 0,
+      enemyOnIntermediate: () => false,
+    }
+    expect(canMeleeStrikeFootprints([{ x: 0, y: 0 }], [{ x: 2, y: 0 }], 2, blockedByTerrain)).toBe(false)
   })
 
   it('produces identical outcomes on repeated headless resolves', () => {
