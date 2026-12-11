@@ -1,6 +1,6 @@
 import { contentFingerprint, type BattlefieldRecord } from '../snapshot'
 import { terrainLetter } from '../snapshot/runs'
-import { BATTLEFIELD_STREAM_VERSION, FULL_MAP_BATTLEFIELD_VERSION, type ProceduralBattle } from '../sim/battlePreparation'
+import { BATTLEFIELD_STREAM_VERSION, fullMapBattlefieldVersion, type ProceduralBattle } from '../sim/battlePreparation'
 
 export function recordBattlefield(battle: ProceduralBattle): BattlefieldRecord {
   const { battlefield, width, height, neutral, buildings } = battle
@@ -18,7 +18,9 @@ export function recordBattlefield(battle: ProceduralBattle): BattlefieldRecord {
     width,
     height,
     separation: battlefield.neutral.w,
-    generator: battle.cities[0].territory.map ? FULL_MAP_BATTLEFIELD_VERSION : BATTLEFIELD_STREAM_VERSION,
+    generator: battle.cities[0].territory.map
+      ? fullMapBattlefieldVersion(battle.cities[0].territory.map.version)
+      : BATTLEFIELD_STREAM_VERSION,
     neutralGenerator: neutral.version,
     neutralSeed: neutral.seed,
     digest: contentFingerprint({ tiles, cities: battlefield.cities, neutral: battlefield.neutral, buildings }),

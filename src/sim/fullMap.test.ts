@@ -5,7 +5,7 @@ import { assertBattleMirror } from './bench/terrainSymmetry'
 import { fullMapDevelopmentConfig } from '../config'
 import { isTraversable, movementSpeedModifier, rangedBlocks } from '../terrain'
 import { isOrthogonallyConnected, ownedTiles } from '../territory'
-import { FULL_MAP_VERSION, MAP_DIRECTIONS, isPurchaseFrontier, mapTileAt, mapTiles } from '../territory/fullMap'
+import { FULL_MAP_VERSION_V2, MAP_DIRECTIONS, isPurchaseFrontier, mapTileAt, mapTiles } from '../territory/fullMap'
 import { generateFullMap } from '../territory/generate/fullMap'
 import { prepareBattle } from './battlePreparation'
 import { executeCommand, evaluateCommand } from './commands'
@@ -85,7 +85,7 @@ describe('persistent complete map', () => {
       const land = all.filter(tile => tile.state !== 'neutral')
       const neutral = all.filter(tile => tile.state === 'neutral')
       const own = ownedTiles(generated.territory)
-      if (own.length < 48 || own.length > 64 || !isOrthogonallyConnected(own)) throw new Error('Invalid start')
+      if (own.length < 108 || own.length > 144 || !isOrthogonallyConnected(own)) throw new Error('Invalid start')
       assertComposition(land, full.land)
       assertComposition(neutral, full.neutral)
       assertGroups(land, full.land.groups)
@@ -109,7 +109,7 @@ describe('persistent complete map', () => {
       const result = prepareBattle(left, right, rules, formatSeed(i + 1000))
       const code = result.ok ? 'compatible' : result.code
       stats[code] = (stats[code] ?? 0) + 1
-      if (result.ok && (result.context.width !== 36 || result.context.height !== 14)) throw new Error('Wrong fixed field dimensions')
+      if (result.ok && (result.context.width !== 54 || result.context.height !== 21)) throw new Error('Wrong fixed field dimensions')
       if (!result.ok && result.code === 'permanent-terrain-obstruction' && !result.connectivity?.routesFound) {
         throw new Error('The seam has no connection')
       }
@@ -153,23 +153,23 @@ describe('persistent complete map', () => {
       [-1, 1].some(x => [-1, 1].some(y => mapTileAt(map, { x: tile.x + x, y: tile.y + y })?.state === 'owned')))
     expect(diagonal).toBeDefined()
     expect(buy(run, diagonal!)).toMatchObject({ ok: false, code: 'not-adjacent' })
-    expect(buy(run, { x: 13, y: 0 })).toMatchObject({ ok: false, code: 'not-adjacent' })
+    expect(buy(run, { x: 20, y: 0 })).toMatchObject({ ok: false, code: 'not-adjacent' })
     expect(buy(run, tiles.find(tile => tile.state === 'neutral')!)).toMatchObject({ ok: false, code: 'neutral-tile' })
     expect(buy(run, tiles.find(tile => tile.state === 'owned')!)).toMatchObject({ ok: false, code: 'already-owned' })
     const legal = frontier(run)[0]
-    expect(buy({ ...run, city: { ...run.city, gold: 3 } }, legal)).toMatchObject({ ok: false, code: 'insufficient-gold' })
+    expect(buy({ ...run, city: { ...run.city, gold: 1 } }, legal)).toMatchObject({ ok: false, code: 'insufficient-gold' })
     for (const phase of ['committed', 'battle', 'settled'] as const) {
       expect(buy({ ...run, phase }, legal)).toMatchObject({ ok: false, code: 'wrong-phase' })
     }
     const gold = run.city.gold
-    for (let i = 0; i < 5; i++) {
-      const result = buy(run, frontier(run)[0], 4)
+    for (let i = 0; i < 12; i++) {
+      const result = buy(run, frontier(run)[0], 2)
       if (!result.ok) throw new Error(result.message)
       run = result.run
     }
-    expect(run.city.gold).toBe(gold - 20)
-    expect(landPrice(run)).toMatchObject({ acquired: 5, price: 6, remaining: 5 })
-    expect(buy(run, frontier(run)[0], 4)).toMatchObject({ ok: false, code: 'stale-price', run })
+    expect(run.city.gold).toBe(gold - 24)
+    expect(landPrice(run)).toMatchObject({ acquired: 12, price: 3, remaining: 12 })
+    expect(buy(run, frontier(run)[0], 2)).toMatchObject({ ok: false, code: 'stale-price', run })
     expect(run.city.territory.map?.terrain).toBe(map.terrain)
     expect(beginBuildPhase({ ...run, round: 2 }).city.territory.map).toBe(run.city.territory.map)
   })
@@ -183,7 +183,7 @@ describe('persistent complete map', () => {
     const result = buy(run, frontier(run)[0])
     if (!result.ok) throw new Error(result.message)
     expect(result.run.city.gold).toBe(run.city.gold)
-    expect(landPrice(result.run)).toMatchObject({ acquired: 1, price: 0, freeUnlocks: 1, remaining: 4 })
+    expect(landPrice(result.run)).toMatchObject({ acquired: 1, price: 0, freeUnlocks: 1, remaining: 11 })
   })
 
   it('keeps locked terrain in movement and ranged rules and reflects the seam exactly', () => {
@@ -302,6 +302,6 @@ describe('persistent complete map', () => {
     expect([left.width, left.height]).toEqual([right.width, right.height])
     expect(Array.from({ length: left.width * left.height }, (_, i) => left.terrainAtIndex(i)))
       .toEqual(Array.from({ length: right.width * right.height }, (_, i) => right.terrainAtIndex(i)))
-    expect(bought.run.city.territory.map?.version).toBe(FULL_MAP_VERSION)
+    expect(bought.run.city.territory.map?.version).toBe(FULL_MAP_VERSION_V2)
   })
 })

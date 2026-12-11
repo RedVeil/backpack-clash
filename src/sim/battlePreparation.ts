@@ -7,7 +7,8 @@ import {
   type NeutralTerrainGenerationResult, type NeutralTerrainParams, type RouteDiagnostics,
 } from '../battlefield/neutral'
 import { MovementCostOverflowError, validateBattlefieldMovement } from '../battlefield/movement'
-import { FULL_MAP_VERSION } from '../territory/fullMap'
+import { FULL_MAP_VERSION, FULL_MAP_VERSION_V2, type FullMapVersion } from '../territory/fullMap'
+import { FULL_MAP_COMBAT_RULES_V2 } from '../config/battlefieldRules'
 import { isTraversable } from '../terrain'
 import { coordKey, isLegacySquare, validateTerritory, type Rect } from '../territory'
 import { randomInt } from '../territory/generate/random'
@@ -23,6 +24,15 @@ import type { Cell, City } from './types'
 
 export const BATTLEFIELD_STREAM_VERSION = 'battlefield:v1' as const
 export const FULL_MAP_BATTLEFIELD_VERSION = 'battlefield:full-map-v1' as const
+export const FULL_MAP_BATTLEFIELD_VERSION_V2 = 'battlefield:full-map-v2' as const
+
+export function fullMapBattlefieldVersion(mapVersion: FullMapVersion): typeof FULL_MAP_BATTLEFIELD_VERSION | typeof FULL_MAP_BATTLEFIELD_VERSION_V2 {
+  return mapVersion === FULL_MAP_VERSION_V2 ? FULL_MAP_BATTLEFIELD_VERSION_V2 : FULL_MAP_BATTLEFIELD_VERSION
+}
+
+export function fullMapVersionForCombatRules(rulesVersion: string): FullMapVersion {
+  return rulesVersion === FULL_MAP_COMBAT_RULES_V2 ? FULL_MAP_VERSION_V2 : FULL_MAP_VERSION
+}
 
 export type { TacticalDeployment } from './battlePreparationRoutes'
 
@@ -50,7 +60,7 @@ export type DeploymentIssue = Readonly<{
 }>
 
 export type PreparedNeutralTerrain = Readonly<{
-  version: typeof NEUTRAL_TERRAIN_VERSION | typeof FULL_MAP_VERSION
+  version: typeof NEUTRAL_TERRAIN_VERSION | FullMapVersion
   seed: string
   params: NeutralTerrainParams
   attempts: number
@@ -225,7 +235,7 @@ export function prepareBattle(player: BattleCity, opponent: BattleCity, rules: S
       ...base(generated.battlefield),
       mode: 'procedural',
       neutral: {
-        version: fixed ? FULL_MAP_VERSION : NEUTRAL_TERRAIN_VERSION,
+        version: fixed ? (leftMap?.version ?? FULL_MAP_VERSION) : NEUTRAL_TERRAIN_VERSION,
         seed: fixed ? rng.seed : neutralRng.seed, params: procedural.neutral,
         attempts: generated.attempts, reservedTiles: generated.reservedTiles,
         composition: generated.composition, connectivity: generated.connectivity,

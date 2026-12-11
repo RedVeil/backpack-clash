@@ -1,9 +1,17 @@
-import { FULL_MAP_VERSION } from '../territory/fullMap'
-import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES, PROVISIONAL_PROCEDURAL_BATTLEFIELD } from './battlefieldRules'
+import {
+  FULL_MAP_VERSION, FULL_MAP_VERSION_V2,
+} from '../territory/fullMap'
+import {
+  FULL_MAP_COMBAT_RULES,
+  FULL_MAP_COMBAT_RULES_V2,
+  PROCEDURAL_COMBAT_RULES,
+  PROVISIONAL_PROCEDURAL_BATTLEFIELD,
+} from './battlefieldRules'
 import { balance } from '../balance'
 import { PROVISIONAL_TERRAIN_TABLE } from '../terrain/table'
 import { compactBuildings, COMPACT_KEEP } from './compactCatalogue'
-import type { GameConfig, MarketRefreshPolicy, TerritoryConfig } from './types'
+import { revisedGridBuildings, REVISED_KEEP } from './revisedGridCatalogue'
+import type { GameConfig, MarketRefreshPolicy, TerritoryConfig, UnitConfig } from './types'
 
 export type ProceduralDevOptions = {
   startGold?: number
@@ -61,33 +69,60 @@ export function proceduralDevelopmentConfig(options: ProceduralDevOptions = {}):
  */
 export const SMALL_START_KEEP = COMPACT_KEEP
 
+/** E02.9 revised-grid headquarters footprint (6×6). */
+export const REVISED_GRID_KEEP = REVISED_KEEP
+
+const SMALL_START_SHAPE = { minFillRatio: 0.7, maxFillRatio: 1, maxAspectRatio: 1.5, minThickness: 2 } as const
+const SMALL_START_TERRAIN_COMPOSITION = {
+  min: { grass: 0.45, forest: 0.05 },
+  max: { grass: 0.8, forest: 0.25, rock: 0.1, water: 0.1, fertile: 0.2, mineral: 0.1 },
+  groups: [{ kinds: ['rock', 'water'], max: 0.15 }],
+} as const
+
+function revisedTerrainTable() {
+  const table = structuredClone(PROVISIONAL_TERRAIN_TABLE)
+  table.forest.clearing = { clearable: true, cost: 15, becomes: 'grass' }
+  return table
+}
+
+/** ~1.5× fight distances and unit speeds for revised grid development documents. */
+function applyRevisedSpatialScalars(body: GameConfig): GameConfig {
+  const units = Object.fromEntries(
+    Object.entries(body.units).map(([id, unit]) => {
+      const u = unit as UnitConfig
+      return [id, { ...u, speed: Math.round(u.speed * 1.5 * 100) / 100 }]
+    }),
+  ) as GameConfig['units']
+  return {
+    ...body,
+    units,
+    fight: {
+      ...body.fight,
+      engageRange: 5,
+      rangedEngageRange: 11,
+      meleeRange: 3.75,
+      towerNeutralReach: 3,
+    },
+  }
+}
+
 /**
  * Representative small-start development configuration: a 48..64 tile start and
  * small acquired parcels, with the hard composition and construction-space
  * constraints of the E02.2b generator, and the compact building catalogue.
- *
- * PROVISIONAL. Every value is a test value, not a balance decision. Parcel
- * construction rectangles follow the approved tiers for this catalogue: a 1×2
- * from 4 tiles, a 2×2 from 6 tiles, and a 2×3 from 10 tiles. Each size uses the
- * one tier whose `minParcelTiles` is the greatest value not above that size.
- * The shipped 8×8 keep is not used; see the calibration note in CONFIG.md.
  */
 export function smallStartDevelopmentConfig(options: ProceduralDevOptions = {}): GameConfig {
   const config = withTerritory(options, {
     limits: { maxWidth: 24, maxHeight: 24, minAttachmentTiles: 3 },
     starting: {
       tileRange: { min: 48, max: 64 },
-      shape: { minFillRatio: 0.7, maxFillRatio: 1, maxAspectRatio: 1.5, minThickness: 2 },
+      shape: SMALL_START_SHAPE,
       buildable: { minTiles: 0, minRectWidth: SMALL_START_KEEP.w, minRectHeight: SMALL_START_KEEP.h, minFraction: 0.65 },
       terrain: {
         weights: { grass: 62, forest: 14, rock: 4, water: 4, fertile: 10, mineral: 6 },
         clustering: 0.6,
         weightJitter: 0.3,
-        composition: {
-          min: { grass: 0.45, forest: 0.05 },
-          max: { grass: 0.8, forest: 0.25, rock: 0.1, water: 0.1, fertile: 0.2, mineral: 0.1 },
-          groups: [{ kinds: ['rock', 'water'], max: 0.15 }],
-        },
+        composition: SMALL_START_TERRAIN_COMPOSITION,
       },
     },
     parcel: {
@@ -124,14 +159,82 @@ export function smallStartDevelopmentConfig(options: ProceduralDevOptions = {}):
   return config
 }
 
+function revisedSmallStartSections(): Parameters<typeof withTerritory>[1] {
+  return {
+    limits: { maxWidth: 32, maxHeight: 32, minAttachmentTiles: 3 },
+    starting: {
+      tileRange: { min: 108, max: 144 },
+      shape: SMALL_START_SHAPE,
+      buildable: { minTiles: 0, minRectWidth: REVISED_KEEP.w, minRectHeight: REVISED_KEEP.h, minFraction: 0.65 },
+      terrain: {
+        weights: { grass: 62, forest: 14, rock: 4, water: 4, fertile: 10, mineral: 6 },
+        clustering: 0.6,
+        weightJitter: 0.3,
+        composition: SMALL_START_TERRAIN_COMPOSITION,
+      },
+    },
+    parcel: {
+      minTiles: 6,
+      maxTiles: 24,
+      maxWidth: 8,
+      maxHeight: 8,
+      shape: {
+        weights: { rectangle: 3, elongated: 2, lShaped: 2, stepped: 3 },
+        compactMaxAspect: 2,
+        elongatedMinAspect: 2.5,
+        steppedMinFill: 0.6,
+      },
+      terrain: {
+        weights: { grass: 55, forest: 15, rock: 8, water: 8, fertile: 9, mineral: 5 },
+        clustering: 0.5,
+        weightJitter: 0.5,
+        composition: {
+          min: { grass: 0.4 },
+          max: { grass: 0.85, forest: 0.3, rock: 0.15, water: 0.15, fertile: 0.4, mineral: 0.25 },
+          groups: [{ kinds: ['rock', 'water'], max: 0.2 }],
+        },
+      },
+      buildable: {
+        minFraction: 0.6,
+        rects: [
+          { minParcelTiles: 6, width: 2, height: 3 },
+          { minParcelTiles: 9, width: 3, height: 3 },
+          { minParcelTiles: 12, width: 3, height: 4 },
+        ],
+      },
+    },
+  }
+}
+
+/** E02.9 procedural combat base: revised catalogue, starting range and scaled spatial params. */
+export function revisedGridCombatDevelopmentConfig(options: ProceduralDevOptions = {}): GameConfig {
+  const config = applyRevisedSpatialScalars(
+    withTerritory(options, revisedSmallStartSections(), revisedGridBuildings(), revisedTerrainTable()),
+  )
+  const territory = config.territory
+  if (territory?.mode !== 'procedural') throw new Error('The revised combat setup needs procedural territory.')
+  return {
+    ...config,
+    territory: {
+      ...territory,
+      battlefield: { ...PROVISIONAL_PROCEDURAL_BATTLEFIELD, combatRules: PROCEDURAL_COMBAT_RULES },
+    },
+  }
+}
+
 type GenerationSections = Pick<Extract<TerritoryConfig, { mode: 'procedural' }>, 'limits' | 'starting' | 'parcel'>
 
 /** The shared parts: terrain table, pricing and market are the same in every development configuration. */
-function withTerritory(options: ProceduralDevOptions, sections: GenerationSections, buildings?: GameConfig['buildings']): GameConfig {
+function withTerritory(
+  options: ProceduralDevOptions,
+  sections: GenerationSections,
+  buildings?: GameConfig['buildings'],
+  terrainTable = structuredClone(PROVISIONAL_TERRAIN_TABLE),
+): GameConfig {
   const territory: TerritoryConfig = {
     mode: 'procedural',
     ...sections,
-    terrain: structuredClone(PROVISIONAL_TERRAIN_TABLE),
+    terrain: terrainTable,
     pricing: {
       baseTilePrice: 2,
       terrainModifiers: { grass: 1, forest: 0.5, rock: 0.3, water: 0.3, fertile: 1.5, mineral: 1.5 },
@@ -148,7 +251,7 @@ function withTerritory(options: ProceduralDevOptions, sections: GenerationSectio
   return { ...body, startGold: options.startGold ?? body.startGold, buildings: buildings ?? body.buildings, territory }
 }
 
-/** Explicit compact development setup for the prepared combat lifecycle. */
+/** Explicit compact development setup for the prepared combat lifecycle (E02.7 parcel model). */
 export function proceduralCombatDevelopmentConfig(): GameConfig {
   const config = smallStartDevelopmentConfig()
   const territory = config.territory
@@ -162,36 +265,97 @@ export function proceduralCombatDevelopmentConfig(): GameConfig {
   }
 }
 
-/** E02.8 development settings. The parcel configuration remains available for historical fixtures. */
-export function fullMapDevelopmentConfig(): GameConfig {
-  const config = proceduralCombatDevelopmentConfig()
+const FULL_MAP_V1_LAND_GROUPS = {
+  forest: { min: 3, max: 8 }, rock: { min: 2, max: 5 }, water: { min: 2, max: 5 },
+  fertile: { min: 3, max: 8 }, mineral: { min: 2, max: 5 },
+} as const
+
+const FULL_MAP_V1_NEUTRAL_GROUPS = {
+  forest: { min: 3, max: 6 }, rock: { min: 2, max: 4 }, water: { min: 2, max: 5 },
+} as const
+
+const FULL_MAP_V2_LAND_GROUPS = {
+  forest: { min: 7, max: 18 }, rock: { min: 5, max: 11 }, water: { min: 5, max: 11 },
+  fertile: { min: 7, max: 18 }, mineral: { min: 5, max: 11 },
+} as const
+
+const FULL_MAP_V2_NEUTRAL_GROUPS = {
+  forest: { min: 7, max: 14 }, rock: { min: 5, max: 9 }, water: { min: 5, max: 11 },
+} as const
+
+function attachFullMap(
+  config: GameConfig,
+  section: {
+    version: typeof FULL_MAP_VERSION | typeof FULL_MAP_VERSION_V2
+    combatRules: typeof FULL_MAP_COMBAT_RULES | typeof FULL_MAP_COMBAT_RULES_V2
+    width: number
+    height: number
+    neutralWidth: number
+    pricing: Readonly<{ basePrice: number; priceIncreaseInterval: number; priceIncreaseAmount: number }>
+    landGroups: Readonly<Record<string, { readonly min: number; readonly max: number }>>
+    neutralGroups: Readonly<Record<string, { readonly min: number; readonly max: number }>>
+  },
+): GameConfig {
   const territory = config.territory
-  if (territory?.mode !== 'procedural' || !territory.battlefield) throw new Error('Full-map play needs procedural battle settings.')
+  if (territory?.mode !== 'procedural' || !territory.battlefield) {
+    throw new Error('Full-map play needs procedural battle settings.')
+  }
   return {
     ...config,
     territory: {
       ...territory,
-      battlefield: { ...territory.battlefield, combatRules: FULL_MAP_COMBAT_RULES },
+      battlefield: { ...territory.battlefield, combatRules: section.combatRules },
       fullMap: {
-        version: FULL_MAP_VERSION,
-        width: 14, height: 14, neutralWidth: 4, maxAttempts: 128,
+        version: section.version,
+        width: section.width,
+        height: section.height,
+        neutralWidth: section.neutralWidth,
+        maxAttempts: 128,
         land: {
           weights: territory.starting.terrain.weights,
           weightJitter: territory.starting.terrain.weightJitter,
           composition: territory.starting.terrain.composition,
-          groups: {
-            forest: { min: 3, max: 8 }, rock: { min: 2, max: 5 }, water: { min: 2, max: 5 },
-            fertile: { min: 3, max: 8 }, mineral: { min: 2, max: 5 },
-          },
+          groups: section.landGroups,
         },
         neutral: {
           weights: { grass: 75, forest: 15, rock: 5, water: 5 },
           composition: { min: { grass: 0.7, forest: 0.1 }, max: { grass: 0.8, forest: 0.2, rock: 0.1, water: 0.1 } },
-          groups: { forest: { min: 3, max: 6 }, rock: { min: 2, max: 4 }, water: { min: 2, max: 5 } },
+          groups: section.neutralGroups,
         },
-        pricing: { basePrice: 4, priceIncreaseInterval: 5, priceIncreaseAmount: 2 },
+        pricing: section.pricing,
         freeUnlocksPerReward: 0,
       },
     },
   }
+}
+
+/** Historical E02.8 full-map settings (14×14 + 4 neutral, compact catalogue). */
+export function fullMapV1DevelopmentConfig(): GameConfig {
+  return attachFullMap(proceduralCombatDevelopmentConfig(), {
+    version: FULL_MAP_VERSION,
+    combatRules: FULL_MAP_COMBAT_RULES,
+    width: 14,
+    height: 14,
+    neutralWidth: 4,
+    pricing: { basePrice: 4, priceIncreaseInterval: 5, priceIncreaseAmount: 2 },
+    landGroups: FULL_MAP_V1_LAND_GROUPS,
+    neutralGroups: FULL_MAP_V1_NEUTRAL_GROUPS,
+  })
+}
+
+/**
+ * E02.9 revised-grid full-map development defaults (21×21 + 6 neutral, 54×21 field).
+ * Active on the procedural-play route.
+ */
+export function fullMapDevelopmentConfig(): GameConfig {
+  return attachFullMap(revisedGridCombatDevelopmentConfig(), {
+    version: FULL_MAP_VERSION_V2,
+    combatRules: FULL_MAP_COMBAT_RULES_V2,
+    width: 21,
+    height: 21,
+    neutralWidth: 6,
+    pricing: { basePrice: 2, priceIncreaseInterval: 12, priceIncreaseAmount: 1 },
+    landGroups: FULL_MAP_V2_LAND_GROUPS,
+    neutralGroups: FULL_MAP_V2_NEUTRAL_GROUPS,
+  })
 }

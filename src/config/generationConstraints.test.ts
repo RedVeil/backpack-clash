@@ -20,7 +20,7 @@ type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> }
 const issuesOf = (config: unknown) => validateConfig(config)
 
 function smallStart(edit: (section: Mutable<ProceduralTerritoryConfig>) => void): GameConfig {
-  const config = smallStartDevelopmentConfig()
+  const config = structuredClone(smallStartDevelopmentConfig()) as GameConfig
   edit(config.territory as Mutable<ProceduralTerritoryConfig>)
   return config
 }

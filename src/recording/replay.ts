@@ -1,13 +1,15 @@
 import { NEUTRAL_TERRAIN_VERSION } from '../battlefield/neutral'
-import { FULL_MAP_COMBAT_RULES, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
+import { FULL_MAP_COMBAT_RULES_V2, isFullMapCombatRules, PROCEDURAL_COMBAT_RULES } from '../config/battlefieldRules'
 import type { SnapshotLibrary } from '../persistence/types'
 import {
   battleRecordFromFight, canonicalEqual, contentFingerprint, fingerprintBalance, readCityTerritory,
   FULL_MAP_SNAPSHOT_SCHEMA_VERSION, RULES_VERSION, SNAPSHOT_SCHEMA_VERSION, type BattleRecord, type CitySnapshotContent,
 } from '../snapshot'
 import { SnapshotReferenceError } from '../snapshot/errors'
-import { FULL_MAP_VERSION } from '../territory/fullMap'
-import { BATTLEFIELD_STREAM_VERSION, FULL_MAP_BATTLEFIELD_VERSION, prepareBattle, type ProceduralBattle } from '../sim/battlePreparation'
+import {
+  BATTLEFIELD_STREAM_VERSION, fullMapVersionForCombatRules,
+  FULL_MAP_BATTLEFIELD_VERSION, FULL_MAP_BATTLEFIELD_VERSION_V2, prepareBattle, type ProceduralBattle,
+} from '../sim/battlePreparation'
 import { proceduralCombatEnabled } from '../sim/battleMode'
 import { resolvePreparedSiege, resolveSiege } from '../sim/fight'
 import { asGameConfig, prepareRules, type SimRules } from '../sim/rules'
@@ -59,11 +61,17 @@ function verifyFightSummary(record: BattleRecord, fight: FightResult): void {
 }
 
 async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Promise<ReplayResult> {
-  const fixed = record.rulesVersion === FULL_MAP_COMBAT_RULES
+  const fixed = isFullMapCombatRules(record.rulesVersion)
   const procedural = fixed || record.rulesVersion === PROCEDURAL_COMBAT_RULES
+  const expectedGenerator = fixed
+    ? (record.rulesVersion === FULL_MAP_COMBAT_RULES_V2 ? FULL_MAP_BATTLEFIELD_VERSION_V2 : FULL_MAP_BATTLEFIELD_VERSION)
+    : BATTLEFIELD_STREAM_VERSION
+  const expectedNeutralGenerator = fixed
+    ? fullMapVersionForCombatRules(record.rulesVersion)
+    : NEUTRAL_TERRAIN_VERSION
   if (procedural) {
-    if (record.battlefield?.generator !== (fixed ? FULL_MAP_BATTLEFIELD_VERSION : BATTLEFIELD_STREAM_VERSION) ||
-        record.battlefield.neutralGenerator !== (fixed ? FULL_MAP_VERSION : NEUTRAL_TERRAIN_VERSION)) {
+    if (record.battlefield?.generator !== expectedGenerator ||
+        record.battlefield.neutralGenerator !== expectedNeutralGenerator) {
       return failure('unsupported-rules', 'The recorded battlefield generator is missing or unavailable.')
     }
   } else if (record.battlefield || (record.rulesVersion !== RULES_VERSION && record.rulesVersion !== 'prototype-0.2')) {
