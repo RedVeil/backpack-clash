@@ -1,9 +1,8 @@
 import { blocksMovement, type TerrainTable } from '../../terrain'
 import type { Battlefield } from '../assembly'
 import type { BattlefieldSide } from '../geometry'
-import { removeBridgeSpurs } from './biconnected'
 import {
-  collectEdgeSeeds, createGridNeighborhood, floodOpen, forEachOpenNeighbor, type GridNeighborhood,
+  collectEdgeSeeds, createGridNeighborhood, floodOpen, type GridNeighborhood,
 } from './grid'
 import {
   NO_OPENING_DISTANCE, type NavigationBuilding, type NavigationDiagnostics,
@@ -19,64 +18,81 @@ function buildPhysicalOpen(battlefield: Battlefield, table: TerrainTable, size: 
   return open
 }
 
-function peelNonBoundaryLeaves(grid: GridNeighborhood, open: Uint8Array): Uint8Array {
-  const current = new Uint8Array(open)
-  let changed = true
-  const { width, height } = grid
-  while (changed) {
-    changed = false
-    for (let index = 0; index < grid.size; index++) {
-      if (!current[index]) continue
-      const col = index % width
-      const row = Math.floor(index / width)
-      if (col === 0 || col === width - 1 || row === 0 || row === height - 1) continue
-      let degree = 0
-      forEachOpenNeighbor(grid, index, current, () => { degree++ })
-      if (degree <= 1) {
-        current[index] = 0
-        changed = true
-      }
+/** Forward+lateral reachability toward this side's forward edge; no backward steps. */
+export function forwardAdvanceReachable(
+  grid: GridNeighborhood,
+  traversable: Uint8Array,
+  side: BattlefieldSide,
+): Uint8Array {
+  const { width } = grid
+  const reachable = new Uint8Array(grid.size)
+  const queue = new Int32Array(grid.size)
+  let length = 0
+  const forwardEdge = side === 0 ? width - 1 : 0
+  const forwardDelta = side === 0 ? 1 : -1
+  for (let row = 0; row < grid.height; row++) {
+    const index = row * width + forwardEdge
+    if (traversable[index]) {
+      reachable[index] = 1
+      queue[length++] = index
     }
   }
-  return current
+  for (let head = 0; head < length; head++) {
+    const index = queue[head]
+    const col = index % width
+    const row = Math.floor(index / width)
+    const lateral = [row > 0 ? index - width : -1, row + 1 < grid.height ? index + width : -1]
+    const backCol = col - forwardDelta
+    const fromForward = backCol >= 0 && backCol < width ? index - forwardDelta : -1
+    for (const neighbor of [...lateral, fromForward]) {
+      if (neighbor < 0 || !traversable[neighbor] || reachable[neighbor]) continue
+      reachable[neighbor] = 1
+      queue[length++] = neighbor
+    }
+  }
+  return reachable
 }
 
-function buildGeneralNavigable(
+function buildGeneralMask(
   grid: GridNeighborhood,
   physicalOpen: Uint8Array,
-): { navigable: Uint8Array; strategicExclusion: Uint8Array; enclosedCount: number } {
-  const exterior = new Uint8Array(grid.size)
+): { navigable: Uint8Array; strategicExclusion: Uint8Array; enclosed: Uint8Array; enclosedCount: number } {
+  const enclosed = new Uint8Array(grid.size)
   const borderSeeds = [
     ...collectEdgeSeeds(grid, physicalOpen, 'west'),
     ...collectEdgeSeeds(grid, physicalOpen, 'east'),
     ...collectEdgeSeeds(grid, physicalOpen, 'north'),
     ...collectEdgeSeeds(grid, physicalOpen, 'south'),
   ]
+  const exterior = new Uint8Array(grid.size)
   floodOpen(grid, physicalOpen, borderSeeds, exterior)
   let enclosedCount = 0
+  const terrainExterior = new Uint8Array(grid.size)
   for (let index = 0; index < grid.size; index++) {
-    if (physicalOpen[index] && !exterior[index]) enclosedCount++
+    if (physicalOpen[index] && !exterior[index]) {
+      enclosed[index] = 1
+      enclosedCount++
+    } else if (physicalOpen[index]) {
+      terrainExterior[index] = 1
+    }
   }
 
-  let working = new Uint8Array(grid.size)
-  for (let index = 0; index < grid.size; index++) working[index] = Number(physicalOpen[index] && exterior[index])
-
-  working = Uint8Array.from(peelNonBoundaryLeaves(grid, working))
-  working = Uint8Array.from(removeBridgeSpurs(grid, working))
+  const playerAdvance = forwardAdvanceReachable(grid, terrainExterior, 0)
+  const enemyAdvance = forwardAdvanceReachable(grid, terrainExterior, 1)
 
   const navigable = new Uint8Array(grid.size)
   const strategicExclusion = new Uint8Array(grid.size)
   for (let index = 0; index < grid.size; index++) {
     if (!physicalOpen[index]) continue
-    if (!exterior[index]) {
+    if (enclosed[index]) {
       strategicExclusion[index] = 1
       continue
     }
-    if (working[index]) navigable[index] = 1
+    if (playerAdvance[index] || enemyAdvance[index]) navigable[index] = 1
     else strategicExclusion[index] = 1
   }
 
-  return { navigable, strategicExclusion, enclosedCount }
+  return { navigable, strategicExclusion, enclosed, enclosedCount }
 }
 
 function paintFriendlyBuildings(
@@ -95,40 +111,6 @@ function paintFriendlyBuildings(
       friendlyBlock[index] = 1
     }
   }
-}
-
-function reverseForwardReachable(
-  grid: GridNeighborhood,
-  sideNavigable: Uint8Array,
-  side: BattlefieldSide,
-): Uint8Array {
-  const { width } = grid
-  const reachable = new Uint8Array(grid.size)
-  const queue = new Int32Array(grid.size)
-  let length = 0
-  const forwardEdge = side === 0 ? width - 1 : 0
-  const forwardDelta = side === 0 ? 1 : -1
-  for (let row = 0; row < grid.height; row++) {
-    const index = row * width + forwardEdge
-    if (sideNavigable[index]) {
-      reachable[index] = 1
-      queue[length++] = index
-    }
-  }
-  for (let head = 0; head < length; head++) {
-    const index = queue[head]
-    const col = index % width
-    const row = Math.floor(index / width)
-    const lateral = [row > 0 ? index - width : -1, row + 1 < grid.height ? index + width : -1]
-    const backCol = col - forwardDelta
-    const fromForward = backCol >= 0 && backCol < width ? index - forwardDelta : -1
-    for (const neighbor of [...lateral, fromForward]) {
-      if (neighbor < 0 || !sideNavigable[neighbor] || reachable[neighbor]) continue
-      reachable[neighbor] = 1
-      queue[length++] = neighbor
-    }
-  }
-  return reachable
 }
 
 function computeOpeningDistances(
@@ -178,17 +160,22 @@ function buildSideLayer(
   generalNavigable: Uint8Array,
   friendlyBlock: Uint8Array,
   side: BattlefieldSide,
+  spawnIndices: readonly number[],
 ): { layer: SideNavigationLayer; diagnostics: SideNavigationDiagnostics } {
   const { width, height } = grid
   const navigable = new Uint8Array(grid.size)
-  const strategicExclusion = new Uint8Array(grid.size)
+  const friendlyBuildingBlocked = new Uint8Array(grid.size)
   for (let index = 0; index < grid.size; index++) {
-    navigable[index] = Number(generalNavigable[index] && !friendlyBlock[index])
-    strategicExclusion[index] = Number(generalNavigable[index] && friendlyBlock[index])
+    if (generalNavigable[index] && friendlyBlock[index]) {
+      friendlyBuildingBlocked[index] = 1
+    } else if (generalNavigable[index]) {
+      navigable[index] = 1
+    }
   }
-  const advancePermitted = reverseForwardReachable(grid, navigable, side)
+  const advancePermitted = forwardAdvanceReachable(grid, navigable, side)
+  const directionalExclusion = new Uint8Array(grid.size)
   for (let index = 0; index < grid.size; index++) {
-    if (navigable[index] && !advancePermitted[index]) strategicExclusion[index] = 1
+    directionalExclusion[index] = Number(navigable[index] && !advancePermitted[index])
   }
   const openings = computeOpeningDistances(grid, navigable, advancePermitted, side)
 
@@ -197,6 +184,8 @@ function buildSideLayer(
   let startEdgeNavigable = 0
   let forwardFrontierReachable = 0
   let directionalExclusionCount = 0
+  let friendlyBuildingBlockedCount = 0
+  let spawnExcludedCount = 0
   for (let row = 0; row < height; row++) {
     const start = row * width + startEdge
     const frontier = row * width + forwardEdge
@@ -204,8 +193,13 @@ function buildSideLayer(
     if (navigable[frontier] && advancePermitted[frontier]) forwardFrontierReachable++
   }
   for (let index = 0; index < grid.size; index++) {
-    if (navigable[index] && !advancePermitted[index]) directionalExclusionCount++
+    if (directionalExclusion[index]) directionalExclusionCount++
+    if (friendlyBuildingBlocked[index]) friendlyBuildingBlockedCount++
   }
+  for (const index of spawnIndices) {
+    if (!advancePermitted[index]) spawnExcludedCount++
+  }
+
   let forwardRouteExists = false
   for (let row = 0; row < height; row++) {
     const start = row * width + startEdge
@@ -215,7 +209,8 @@ function buildSideLayer(
   return {
     layer: {
       navigable,
-      strategicExclusion,
+      friendlyBuildingBlocked,
+      directionalExclusion,
       advancePermitted,
       openingDistanceUp: openings.openingDistanceUp,
       openingDistanceDown: openings.openingDistanceDown,
@@ -225,6 +220,8 @@ function buildSideLayer(
       startEdgeNavigable,
       forwardFrontierReachable,
       directionalExclusionCount,
+      friendlyBuildingBlockedCount,
+      spawnExcludedCount,
     },
   }
 }
@@ -234,6 +231,7 @@ export function generateNavigationMasks(
   table: TerrainTable,
   buildings: readonly NavigationBuilding[],
   revision = 0,
+  spawnIndices: readonly number[] = [],
 ): NavigationMaskLayers {
   const { width, height } = battlefield
   const grid = createGridNeighborhood(width, height)
@@ -242,13 +240,19 @@ export function generateNavigationMasks(
   const physicalBlocked = new Uint8Array(size)
   for (let index = 0; index < size; index++) physicalBlocked[index] = Number(!physicalOpen[index])
 
-  const general = buildGeneralNavigable(grid, physicalOpen)
+  const general = buildGeneralMask(grid, physicalOpen)
   const friendly: [Uint8Array, Uint8Array] = [new Uint8Array(size), new Uint8Array(size)]
   paintFriendlyBuildings(friendly[0], buildings, 0, size)
   paintFriendlyBuildings(friendly[1], buildings, 1, size)
 
   const sides = [0, 1].map((side) =>
-    buildSideLayer(grid, general.navigable, friendly[side as BattlefieldSide], side as BattlefieldSide),
+    buildSideLayer(
+      grid,
+      general.navigable,
+      friendly[side as BattlefieldSide],
+      side as BattlefieldSide,
+      spawnIndices,
+    ),
   ) as [{ layer: SideNavigationLayer; diagnostics: SideNavigationDiagnostics }, {
     layer: SideNavigationLayer
     diagnostics: SideNavigationDiagnostics
@@ -270,6 +274,7 @@ export function generateNavigationMasks(
     width,
     height,
     physicalBlocked,
+    enclosed: general.enclosed,
     generalStrategicExclusion: general.strategicExclusion,
     generalNavigable: general.navigable,
     sides: [sides[0].layer, sides[1].layer],

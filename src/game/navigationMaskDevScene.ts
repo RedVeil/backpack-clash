@@ -8,14 +8,17 @@ import {
 import {
   layerColor,
   navigationVisualizationCells,
+  terrainContextCells,
   type NavigationVisualizationLayer,
 } from '../battlefield/navigation/visualization'
 
 const LAYERS: readonly NavigationVisualizationLayer[] = [
-  'physical-blocked',
+  'terrain-context',
+  'player-advance',
+  'enemy-advance',
   'general-strategic-exclusion',
-  'player-navigable',
-  'enemy-navigable',
+  'friendly-player',
+  'directional-player',
   'player-opening-up',
   'player-opening-down',
 ]
@@ -27,10 +30,10 @@ export class NavigationMaskDevScene extends Phaser.Scene {
 
   create() {
     const panel = document.createElement('div')
-    panel.style.cssText = 'position:fixed;top:8px;left:8px;z-index:20;background:#111b;color:#eef;padding:8px 10px;font:13px/1.4 system-ui;max-width:280px'
+    panel.style.cssText = 'position:fixed;top:8px;left:8px;z-index:20;background:#111b;color:#eef;padding:8px 10px;font:13px/1.4 system-ui;max-width:300px'
     const title = document.createElement('div')
     title.textContent = 'Navigation mask development view'
-  title.style.fontWeight = '600'
+    title.style.fontWeight = '600'
     const fixtureSelect = document.createElement('select')
     for (const id of NAVIGATION_FIXTURE_IDS) {
       const option = document.createElement('option')
@@ -57,8 +60,9 @@ export class NavigationMaskDevScene extends Phaser.Scene {
     const draw = () => {
       const fixtureId = fixtureSelect.value as NavigationFixtureId
       const layer = layerSelect.value as NavigationVisualizationLayer
-      const { battlefield, masks, label } = generatedNavigationFixture(fixtureId)
-      const cells = navigationVisualizationCells(masks, layer)
+      const { battlefield, masks, buildings, label } = generatedNavigationFixture(fixtureId)
+      const context = terrainContextCells(battlefield, masks, buildings)
+      const cells = navigationVisualizationCells(masks, layer, context)
       graphics.clear()
       labels.removeAll(true)
       for (const cell of cells) {
@@ -74,7 +78,7 @@ export class NavigationMaskDevScene extends Phaser.Scene {
       for (let y = 0; y <= battlefield.height; y++) graphics.lineBetween(0, y * TILE, battlefield.width * TILE, y * TILE)
       this.cameras.main.setBounds(0, 0, battlefield.width * TILE, battlefield.height * TILE)
       this.cameras.main.centerOn(battlefield.width * TILE / 2, battlefield.height * TILE / 2)
-      status.textContent = `${label} · ${battlefield.width}×${battlefield.height} · ${layer} (${layerColor(layer)}) · player forward route ${
+      status.textContent = `${label} · ${battlefield.width}×${battlefield.height} · ${layer} (${layerColor(layer)}) · advance authority: sides[0|1].advancePermitted · player route ${
         masks.diagnostics.bySide[0].forwardRouteExists ? 'ok' : 'missing'
       }`
     }

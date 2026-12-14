@@ -1,35 +1,43 @@
 import type { TerrainTable } from '../../terrain'
 import type { Battlefield } from '../assembly'
 import { generateNavigationMasks } from './generate'
-import type { NavigationBuilding, NavigationMaskLayers } from './types'
+import type { NavigationAdvanceMaskSide, NavigationBuilding, NavigationMaskLayers } from './types'
 
 export {
-  NO_OPENING_DISTANCE, type NavigationBuilding, type NavigationDiagnostics,
+  NO_OPENING_DISTANCE, type NavigationAdvanceMaskSide, type NavigationBuilding, type NavigationDiagnostics,
   type NavigationMaskLayers, type SideNavigationDiagnostics, type SideNavigationLayer,
 } from './types'
-export { generateNavigationMasks } from './generate'
+export { forwardAdvanceReachable, generateNavigationMasks } from './generate'
 export {
   layerColor,
   navigationVisualizationCells,
+  terrainContextCells,
   type NavigationVisualizationCell,
   type NavigationVisualizationLayer,
 } from './visualization'
 
 /**
- * Stateful wrapper for battle initialization and topology-driven regeneration.
- * Masks are always regenerated from the current battlefield and building snapshot;
- * nothing is accumulated from prior masks. Unit occupancy does not participate.
+ * Mask E06.1c should consult for ordinary advancement during navigation preprocessing.
+ * Physical movement must still treat enemy buildings as impassable outside this layer.
  */
+export function ordinaryAdvancePermitted(
+  masks: NavigationMaskLayers,
+  side: NavigationAdvanceMaskSide,
+): Uint8Array {
+  return masks.sides[side].advancePermitted
+}
+
 export type NavigationMaskManager = Readonly<{
   battlefield: Battlefield
   table: TerrainTable
   revision: number
-  /** Latest generated layers when present. */
   masks: NavigationMaskLayers | null
-  /** Initial or replacement generation at battle start. */
-  initialize(buildings: readonly NavigationBuilding[]): NavigationMaskLayers
-  /** Regenerate from updated building occupancy at the supplied topology revision. */
-  regenerate(buildings: readonly NavigationBuilding[], topologyRevision: number): NavigationMaskLayers
+  initialize(buildings: readonly NavigationBuilding[], spawnIndices?: readonly number[]): NavigationMaskLayers
+  regenerate(
+    buildings: readonly NavigationBuilding[],
+    topologyRevision: number,
+    spawnIndices?: readonly number[],
+  ): NavigationMaskLayers
 }>
 
 export function createNavigationMaskManager(
@@ -39,12 +47,16 @@ export function createNavigationMaskManager(
   let revision = 0
   let masks: NavigationMaskLayers | null = null
 
-  function publish(buildings: readonly NavigationBuilding[], nextRevision: number): NavigationMaskLayers {
+  function publish(
+    buildings: readonly NavigationBuilding[],
+    nextRevision: number,
+    spawnIndices: readonly number[],
+  ): NavigationMaskLayers {
     if (!Number.isInteger(nextRevision) || nextRevision < 0) {
       throw new RangeError('Topology revision must be a nonnegative integer.')
     }
     revision = nextRevision
-    masks = generateNavigationMasks(battlefield, table, buildings, revision)
+    masks = generateNavigationMasks(battlefield, table, buildings, revision, spawnIndices)
     return masks
   }
 
@@ -53,14 +65,14 @@ export function createNavigationMaskManager(
     table,
     get revision() { return revision },
     get masks() { return masks },
-    initialize(buildings) {
-      return publish(buildings, 1)
+    initialize(buildings, spawnIndices = []) {
+      return publish(buildings, 1, spawnIndices)
     },
-    regenerate(buildings, topologyRevision) {
+    regenerate(buildings, topologyRevision, spawnIndices = []) {
       if (topologyRevision < revision) {
         throw new RangeError('Navigation mask regeneration requires a nondecreasing topology revision.')
       }
-      return publish(buildings, topologyRevision)
+      return publish(buildings, topologyRevision, spawnIndices)
     },
   }
 }

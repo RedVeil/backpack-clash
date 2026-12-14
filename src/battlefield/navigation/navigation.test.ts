@@ -1,29 +1,56 @@
 import { describe, expect, it } from 'vitest'
 import { PROVISIONAL_TERRAIN_TABLE } from '../../terrain'
 import { reflectCell, type Battlefield } from '..'
-import { assemble, rectangle } from '../movement/testFixtures'
-import { generateNavigationMasks, createNavigationMaskManager, NO_OPENING_DISTANCE } from '.'
-import type { NavigationBuilding } from './types'
+import {
+  generateNavigationMasks, createNavigationMaskManager, NO_OPENING_DISTANCE,
+  ordinaryAdvancePermitted,
+} from '.'
+import type { NavigationBuilding, NavigationMaskLayers } from './types'
 import { assemblePainted, navigationFixture } from './devFixtures'
 
 const table = PROVISIONAL_TERRAIN_TABLE
 
-function digest(masks: ReturnType<typeof generateNavigationMasks>): string {
+function indexAt(map: Battlefield, x: number, y: number): number {
+  return map.indexOf({ x, y })!
+}
+
+function reflectGrid(bytes: Uint8Array, width: number): Uint8Array {
+  const reflected = new Uint8Array(bytes.length)
+  for (let index = 0; index < bytes.length; index++) {
+    const x = index % width
+    const y = Math.floor(index / width)
+    const target = y * width + reflectCell(x, width)
+    reflected[target] = bytes[index]
+  }
+  return reflected
+}
+
+function reflectInt16(bytes: Int16Array, width: number): Int16Array {
+  const reflected = new Int16Array(bytes.length)
+  for (let index = 0; index < bytes.length; index++) {
+    const x = index % width
+    const y = Math.floor(index / width)
+    const target = y * width + reflectCell(x, width)
+    reflected[target] = bytes[index]
+  }
+  return reflected
+}
+
+function expectSameMask(a: Uint8Array, b: Uint8Array): void {
+  expect([...a]).toEqual([...b])
+}
+
+function digest(masks: NavigationMaskLayers): string {
   let hash = 2166136261
   const mix = (value: number) => { hash ^= value; hash = Math.imul(hash, 16777619) }
-  for (const layer of [masks.physicalBlocked, masks.generalNavigable, masks.generalStrategicExclusion,
-    masks.sides[0].navigable, masks.sides[0].advancePermitted,
-    masks.sides[1].navigable, masks.sides[1].advancePermitted]) {
-    for (let index = 0; index < layer.length; index++) mix(layer[index])
-  }
-  for (const layer of [masks.sides[0].openingDistanceUp, masks.sides[0].openingDistanceDown]) {
+  for (const layer of [
+    masks.physicalBlocked, masks.enclosed, masks.generalNavigable, masks.generalStrategicExclusion,
+    masks.sides[0].friendlyBuildingBlocked, masks.sides[0].directionalExclusion, masks.sides[0].advancePermitted,
+    masks.sides[1].advancePermitted,
+  ]) {
     for (let index = 0; index < layer.length; index++) mix(layer[index])
   }
   return (hash >>> 0).toString(16)
-}
-
-function indexAt(map: Battlefield, x: number, y: number): number {
-  return map.indexOf({ x, y })!
 }
 
 describe('navigation masks', () => {
@@ -34,7 +61,7 @@ describe('navigation masks', () => {
     expect([...masks.generalStrategicExclusion].some(Boolean)).toBe(false)
     expect([...masks.generalNavigable].every(Boolean)).toBe(true)
     expect(masks.diagnostics.bySide[0].forwardRouteExists).toBe(true)
-    expect(masks.diagnostics.bySide[1].forwardRouteExists).toBe(true)
+    expect(ordinaryAdvancePermitted(masks, 0)).toBe(masks.sides[0].advancePermitted)
   })
 
   it('keeps lateral bypasses around a rock column and blocks rock tiles physically', () => {
@@ -61,31 +88,56 @@ describe('navigation masks', () => {
     const masks = generateNavigationMasks(battlefield, table, [])
     const interior = indexAt(battlefield, 8, 4)
     expect(masks.physicalBlocked[interior]).toBe(0)
+    expect(masks.enclosed[interior]).toBe(1)
     expect(masks.generalNavigable[interior]).toBe(0)
     expect(masks.generalStrategicExclusion[interior]).toBe(1)
-    expect(masks.diagnostics.enclosedPocketCount).toBeGreaterThan(0)
   })
 
-  it('removes narrow dead-end corridor cells strategically', () => {
-    const { battlefield } = navigationFixture('dead-end-corridor')
+  it('preserves the main highway when a long narrow spur branch is present', () => {
+    const { battlefield } = navigationFixture('main-with-spur')
     const masks = generateNavigationMasks(battlefield, table, [])
-    const spur = indexAt(battlefield, 6, 2)
-    const main = indexAt(battlefield, 6, 6)
-    expect(masks.generalNavigable[main]).toBe(1)
-    expect(masks.generalNavigable[spur]).toBe(0)
-    expect(masks.generalStrategicExclusion[spur]).toBe(1)
+    const spurTip = indexAt(battlefield, 9, 1)
+    const highwayWest = indexAt(battlefield, 4, 8)
+    const highwayEast = indexAt(battlefield, 16, 8)
+    expect(masks.sides[0].advancePermitted[highwayWest]).toBe(1)
+    expect(masks.sides[0].advancePermitted[highwayEast]).toBe(1)
+    expect(masks.generalNavigable[highwayWest]).toBe(1)
+    expect(masks.generalNavigable[spurTip]).toBe(1)
+    expect(masks.sides[0].advancePermitted[spurTip]).toBe(1)
   })
 
-  it('removes multi-cell-wide dead-end entrances', () => {
+  it('keeps a valid narrow chokepoint connecting both sides', () => {
+    const { battlefield } = navigationFixture('narrow-choke')
+    const masks = generateNavigationMasks(battlefield, table, [])
+    const choke = indexAt(battlefield, 9, 3)
+    expect(masks.physicalBlocked[choke]).toBe(0)
+    expect(masks.generalNavigable[choke]).toBe(1)
+    expect(masks.sides[0].advancePermitted[choke]).toBe(1)
+    expect(masks.sides[1].advancePermitted[choke]).toBe(1)
+  })
+
+  it('never removes the main route on wide dead-end fixtures under repeated generation', () => {
     const { battlefield } = navigationFixture('wide-dead-end')
-    const masks = generateNavigationMasks(battlefield, table, [])
-    const wideBack = indexAt(battlefield, 8, 2)
-    const wideBackRight = indexAt(battlefield, 9, 2)
-    expect(masks.generalNavigable[wideBack]).toBe(0)
-    expect(masks.generalNavigable[wideBackRight]).toBe(0)
+    const highway = indexAt(battlefield, 4, 8)
+    const before = generateNavigationMasks(battlefield, table, [], 1)
+    const after = generateNavigationMasks(battlefield, table, [], 2)
+    for (const masks of [before, after]) {
+      expect(masks.generalNavigable[highway]).toBe(1)
+      expect(masks.sides[0].advancePermitted[highway]).toBe(1)
+    }
   })
 
-  it('blocks friendly buildings on side masks but ignores enemy buildings for preprocessing', () => {
+  it('preserves multiple interacting spur branches without deleting the highway', () => {
+    const { battlefield } = navigationFixture('multi-spur')
+    const masks = generateNavigationMasks(battlefield, table, [])
+    for (const x of [4, 12, 18]) {
+      const highway = indexAt(battlefield, x, 10)
+      expect(masks.generalNavigable[highway]).toBe(1)
+      expect(masks.sides[0].advancePermitted[highway]).toBe(1)
+    }
+  })
+
+  it('blocks friendly buildings only in preprocessing and keeps enemy buildings transparent', () => {
     const { battlefield } = navigationFixture('empty')
     const cell = indexAt(battlefield, 4, 3)
     const buildings: NavigationBuilding[] = [
@@ -94,11 +146,36 @@ describe('navigation masks', () => {
     ]
     const masks = generateNavigationMasks(battlefield, table, buildings)
     expect(masks.sides[0].navigable[cell]).toBe(0)
-    expect(masks.sides[0].strategicExclusion[cell]).toBe(1)
-    expect(masks.sides[1].navigable[cell]).toBe(1)
+    expect(masks.sides[0].friendlyBuildingBlocked[cell]).toBe(1)
+    expect(masks.sides[0].advancePermitted[cell]).toBe(0)
     const enemyOwn = indexAt(battlefield, 9, 3)
     expect(masks.sides[0].navigable[enemyOwn]).toBe(1)
-    expect(masks.sides[1].navigable[enemyOwn]).toBe(0)
+    expect(masks.sides[0].friendlyBuildingBlocked[enemyOwn]).toBe(0)
+    expect(masks.sides[1].friendlyBuildingBlocked[enemyOwn]).toBe(1)
+  })
+
+  it('creates inaccessible player alleys from friendly buildings and opens them after destruction', () => {
+    const battlefield = assemblePainted(14, 7, 12, 4, (x, y) => {
+      if (y === 1 && x >= 5 && x <= 7) return 'rock'
+      if (y === 5 && x >= 5 && x <= 7) return 'rock'
+      if (x === 4 && y >= 2 && y <= 4) return 'rock'
+      return 'grass'
+    })
+    const left = indexAt(battlefield, 5, 3)
+    const center = indexAt(battlefield, 6, 3)
+    const right = indexAt(battlefield, 7, 3)
+    const wall: NavigationBuilding = {
+      side: 0,
+      cells: [left, right, indexAt(battlefield, 5, 2), indexAt(battlefield, 7, 2), indexAt(battlefield, 5, 4), indexAt(battlefield, 7, 4)],
+    }
+    const blocked = generateNavigationMasks(battlefield, table, [wall], 1)
+    expect(blocked.sides[0].navigable[center]).toBe(1)
+    expect(blocked.sides[0].advancePermitted[center]).toBe(0)
+    const opened = generateNavigationMasks(battlefield, table, [{ ...wall, alive: false }], 2)
+    expect(opened.sides[0].navigable[center]).toBe(1)
+    expect(opened.sides[0].advancePermitted[center]).toBe(1)
+    expect(opened.sides[0].advancePermitted[left]).toBe(1)
+    expect(opened.sides[0].advancePermitted[right]).toBe(1)
   })
 
   it('produces different directional exclusions on asymmetric terrain', () => {
@@ -107,35 +184,38 @@ describe('navigation masks', () => {
     const northRock = indexAt(battlefield, 6, 2)
     const southOpen = indexAt(battlefield, 5, 9)
     expect(masks.sides[0].advancePermitted[northRock]).toBe(0)
-    expect(masks.sides[1].advancePermitted[southOpen]).toBe(1)
+    expect(masks.sides[0].advancePermitted[southOpen]).toBe(1)
   })
 
-  it('mirrors battlefield geometry and exchanged sides', () => {
-    const mapA = assemblePainted(14, 9, 12, 4, (x, y) => (x === 6 && y === 4 ? 'rock' : 'grass'))
-    const mapB = assemblePainted(12, 9, 14, 4, (x, y, width) => (
-      x === reflectCell(6, width) && y === 4 ? 'rock' : 'grass'
-    ))
-    const buildingA: NavigationBuilding = { side: 0, cells: [indexAt(mapA, 3, 2)] }
-    const buildingB: NavigationBuilding = { side: 1, cells: [indexAt(mapB, reflectCell(3, mapB.width), 2)] }
-    const masksA = generateNavigationMasks(mapA, table, [buildingA])
-    const masksB = generateNavigationMasks(mapB, table, [buildingB])
-    const rockA = indexAt(mapA, 6, 4)
-    expect(mapA.terrainAtIndex(rockA)).toBe('rock')
-    const buildingACell = [...buildingA.cells][0]!
-    const buildingBCell = [...buildingB.cells][0]!
-    expect(masksA.sides[0].navigable[buildingACell]).toBe(0)
-    expect(masksB.sides[1].navigable[buildingBCell]).toBe(0)
+  it('counts spawn positions located in general exclusion regions', () => {
+    const { battlefield } = navigationFixture('enclosed-pocket')
+    const spawn = indexAt(battlefield, 8, 4)
+    const masks = generateNavigationMasks(battlefield, table, [], 1, [spawn])
+    expect(masks.sides[0].advancePermitted[spawn]).toBe(0)
+    expect(masks.diagnostics.bySide[0].spawnExcludedCount).toBe(1)
   })
 
-  it('opens a previously excluded passage after building destruction regenerates masks', () => {
-    const base = assemble(rectangle(12, 7), rectangle(10, 7), 4, 7)
-    const doorway = indexAt(base, 5, 3)
-    const alive: NavigationBuilding = { side: 0, cells: [doorway, indexAt(base, 6, 3)] }
-    const destroyed: NavigationBuilding = { side: 0, cells: [doorway, indexAt(base, 6, 3)], alive: false }
-    const blocked = generateNavigationMasks(base, table, [alive], 1)
-    const opened = generateNavigationMasks(base, table, [destroyed], 2)
-    expect(blocked.sides[0].navigable[doorway]).toBe(0)
-    expect(opened.sides[0].navigable[doorway]).toBe(1)
+  it('mirrors complete reflected advance masks and opening distances on a symmetric battlefield', () => {
+    const map = assemblePainted(14, 9, 14, 4, (x, y) => {
+      if (y !== 4) return 'grass'
+      if (x === 15 || x === 16) return 'rock'
+      return 'grass'
+    })
+    const masks = generateNavigationMasks(map, table, [])
+    const width = map.width
+    expectSameMask(reflectGrid(masks.physicalBlocked, width), masks.physicalBlocked)
+    expectSameMask(reflectGrid(masks.sides[0].advancePermitted, width), masks.sides[1].advancePermitted)
+    expect([...reflectInt16(masks.sides[0].openingDistanceUp, width)]).toEqual([...masks.sides[1].openingDistanceUp])
+    expect([...reflectInt16(masks.sides[0].openingDistanceDown, width)]).toEqual([...masks.sides[1].openingDistanceDown])
+
+    const building: NavigationBuilding = { side: 0, cells: [indexAt(map, 3, 2)] }
+    const buildingMirror: NavigationBuilding = { side: 1, cells: [indexAt(map, reflectCell(3, width), 2)] }
+    const built = generateNavigationMasks(map, table, [building, buildingMirror])
+    expectSameMask(
+      reflectGrid(built.sides[0].friendlyBuildingBlocked, width),
+      built.sides[1].friendlyBuildingBlocked,
+    )
+    expectSameMask(reflectGrid(built.sides[0].advancePermitted, width), built.sides[1].advancePermitted)
   })
 
   it('computes lateral opening distances without crossing blocked cells', () => {
@@ -143,8 +223,8 @@ describe('navigation masks', () => {
     const masks = generateNavigationMasks(battlefield, table, [])
     const cell = indexAt(battlefield, 6, 4)
     expect(masks.sides[0].openingDistanceUp[cell]).toBeGreaterThan(0)
-    const blockedNeighbor = indexAt(battlefield, 7, 4)
-    expect(masks.sides[0].openingDistanceUp[blockedNeighbor]).toBe(NO_OPENING_DISTANCE)
+    const rock = indexAt(battlefield, 7, 4)
+    expect(masks.sides[0].openingDistanceUp[rock]).toBe(NO_OPENING_DISTANCE)
   })
 
   it('exposes diagnostics when no strict forward route exists', () => {
@@ -154,7 +234,7 @@ describe('navigation masks', () => {
   })
 
   it('generates identical masks for repeated runs', () => {
-    const { battlefield, buildings } = navigationFixture('wide-dead-end')
+    const { battlefield, buildings } = navigationFixture('multi-spur')
     expect(digest(generateNavigationMasks(battlefield, table, buildings, 1)))
       .toBe(digest(generateNavigationMasks(battlefield, table, buildings, 1)))
   })
@@ -167,14 +247,11 @@ describe('navigation masks', () => {
     expect(masks.generalNavigable[corner]).toBe(1)
   })
 
-  it('does not depend on living unit occupancy', () => {
+  it('does not read living unit occupancy', () => {
     const { battlefield } = navigationFixture('empty')
     const baseline = generateNavigationMasks(battlefield, table, [], 1)
-    expect(digest(baseline)).toBe(digest(generateNavigationMasks(battlefield, table, [], 1)))
-    const unitCell = indexAt(battlefield, 4, 4)
-    const withBuildingOnly = generateNavigationMasks(battlefield, table, [{ side: 0, cells: [unitCell] }], 1)
-    expect(digest(withBuildingOnly)).not.toBe(digest(baseline))
-    expect(withBuildingOnly.sides[1].navigable[unitCell]).toBe(1)
+    const withBuilding = generateNavigationMasks(battlefield, table, [{ side: 0, cells: [indexAt(battlefield, 4, 4)] }], 1)
+    expect(digest(withBuilding)).not.toBe(digest(baseline))
   })
 
   it('regenerates from topology revisions through the manager lifecycle', () => {

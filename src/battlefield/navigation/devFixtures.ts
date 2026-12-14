@@ -57,16 +57,23 @@ export type NavigationFixtureId =
   | 'rock-bypass'
   | 'water-barrier'
   | 'enclosed-pocket'
-  | 'dead-end-corridor'
+  | 'main-with-spur'
   | 'wide-dead-end'
+  | 'narrow-choke'
+  | 'multi-spur'
+  | 'backward-alcove'
   | 'asymmetric'
+  | 'obstacle-heavy'
   | 'full-map'
 
-export function navigationFixture(id: NavigationFixtureId): {
+export type NavigationFixture = Readonly<{
   battlefield: Battlefield
   buildings: NavigationBuilding[]
   label: string
-} {
+  spawnIndices?: readonly number[]
+}>
+
+export function navigationFixture(id: NavigationFixtureId): NavigationFixture {
   switch (id) {
     case 'empty':
       return { battlefield: assemble(rectangle(12, 8), rectangle(10, 8), 4, 8), buildings: [], label: 'Empty grass battlefield' }
@@ -85,20 +92,51 @@ export function navigationFixture(id: NavigationFixtureId): {
       })
       return { battlefield, buildings: [], label: 'Enclosed grass pocket' }
     }
-    case 'dead-end-corridor': {
-      const battlefield = assemblePainted(16, 9, 12, 4, (x, y) => {
-        if ((x === 5 || x === 7) && y >= 1 && y <= 4) return 'rock'
-        if (y === 5 && x >= 5 && x <= 7) return 'rock'
+    case 'main-with-spur': {
+      const battlefield = assemblePainted(20, 9, 14, 4, (x, y) => {
+        if (x === 9 && y >= 1 && y <= 3) return 'grass'
+        if ((x === 8 || x === 10) && y >= 1 && y <= 4) return 'rock'
         return 'grass'
       })
-      return { battlefield, buildings: [], label: 'Dead-end corridor between rocks' }
+      return { battlefield, buildings: [], label: 'North spur on an east–west highway' }
     }
     case 'wide-dead-end': {
       const battlefield = assemblePainted(18, 10, 12, 4, (x, y) => {
         if ((x === 8 || x === 9) && y >= 1 && y <= 6) return 'rock'
         return 'grass'
       })
-      return { battlefield, buildings: [], label: 'Two-cell-wide dead end' }
+      return { battlefield, buildings: [], label: 'Wide rock cul-de-sac off the highway' }
+    }
+    case 'narrow-choke': {
+      const battlefield = assemblePainted(18, 7, 12, 4, (x, y) => {
+        if (y === 3 && x !== 9) return 'rock'
+        return 'grass'
+      })
+      return { battlefield, buildings: [], label: 'Single-row chokepoint corridor' }
+    }
+    case 'multi-spur': {
+      const battlefield = assemblePainted(22, 11, 14, 4, (x, y) => {
+        if ((x === 7 || x === 9) && y >= 1 && y <= 4) return 'rock'
+        if ((x === 13 || x === 15) && y >= 6 && y <= 9) return 'rock'
+        if (x === 8 && y <= 4) return 'grass'
+        if (x === 14 && y >= 6) return 'grass'
+        return 'grass'
+      })
+      return { battlefield, buildings: [], label: 'Multiple dead-end branches' }
+    }
+    case 'backward-alcove': {
+      const battlefield = assemblePainted(16, 6, 12, 4, (x, y) => {
+        if (y === 0 && x >= 10) return 'grass'
+        if (y === 1 && x >= 10) return 'rock'
+        return 'grass'
+      })
+      const alcove = battlefield.indexOf({ x: 12, y: 0 })!
+      return {
+        battlefield,
+        buildings: [],
+        label: 'Top alcove requiring backward steps to join the highway',
+        spawnIndices: [alcove],
+      }
     }
     case 'asymmetric': {
       const battlefield = assemblePainted(14, 11, 12, 4, (x, y) => {
@@ -107,6 +145,14 @@ export function navigationFixture(id: NavigationFixtureId): {
         return 'grass'
       })
       return { battlefield, buildings: [], label: 'Asymmetric north/south blockers' }
+    }
+    case 'obstacle-heavy': {
+      const battlefield = assemblePainted(21, 21, 21, 12, (x, y) => {
+        if ((x + y) % 5 === 0 && x % 7 !== 0) return 'rock'
+        if (x % 11 === 0 && y % 6 === 0) return 'water'
+        return 'grass'
+      })
+      return { battlefield, buildings: [], label: '54×21 obstacle stress pattern' }
     }
     case 'full-map':
       return {
@@ -119,7 +165,13 @@ export function navigationFixture(id: NavigationFixtureId): {
 
 export function generatedNavigationFixture(id: NavigationFixtureId) {
   const fixture = navigationFixture(id)
-  const masks = generateNavigationMasks(fixture.battlefield, NAVIGATION_DEV_TERRAIN_TABLE, fixture.buildings, 1)
+  const masks = generateNavigationMasks(
+    fixture.battlefield,
+    NAVIGATION_DEV_TERRAIN_TABLE,
+    fixture.buildings,
+    1,
+    fixture.spawnIndices ?? [],
+  )
   return { ...fixture, masks }
 }
 
@@ -128,13 +180,16 @@ export const NAVIGATION_FIXTURE_IDS: readonly NavigationFixtureId[] = [
   'rock-bypass',
   'water-barrier',
   'enclosed-pocket',
-  'dead-end-corridor',
+  'main-with-spur',
   'wide-dead-end',
+  'narrow-choke',
+  'multi-spur',
+  'backward-alcove',
   'asymmetric',
+  'obstacle-heavy',
   'full-map',
 ]
 
-/** Neutral-only assignments for tests that need a central divider without touching owned cities. */
 export function neutralWall(map: Battlefield, x: number, terrain: 'grass' | 'forest' | 'rock' | 'water'): Battlefield {
   const assignments: NeutralTerrainAssignment[] = []
   for (let y = 0; y < map.height; y++) {
