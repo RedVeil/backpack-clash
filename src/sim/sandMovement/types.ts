@@ -88,7 +88,11 @@ export type SandRemainStationaryContext = {
 export type SandShouldRemainStationary = (ctx: SandRemainStationaryContext) => boolean
 
 export type SandResolverOptions = {
-  /** Maximum resolution passes before giving up; default 64. */
+  /**
+   * Maximum resolution waves. Default is 64.
+   * One wave accepts every chain that is valid for the current candidate of each unit.
+   * Permanently blocked candidates advance together; a later candidate is tried on a following wave.
+   */
   readonly maxPasses?: number
   readonly diagnostics?: boolean
   readonly shouldRemainStationary?: SandShouldRemainStationary

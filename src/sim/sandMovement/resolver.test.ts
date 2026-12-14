@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   createExecutionState,
-  detectOccupancyOverlaps,
   executeSandMovements,
   occupancyFromState,
-  projectOccupancy,
+  placementOverlaps,
   resolveSandMovements,
 } from './index'
 import { evaluationAnchor } from './cells'
@@ -137,11 +136,45 @@ describe('sand movement resolver', () => {
   })
 
   it('rejects longer mutual movement dependency cycles', () => {
-    const field = openField(8, 4)
-    const b = unitAt('b', 2, 1, 0, 1, [{ x: 1, y: 0 }])
-    const c = unitAt('c', 3, 1, 0, 1, [{ x: -1, y: 0 }])
-    const { accepted } = resolveSandMovements(field, [b, c])
+    const field = openField(8, 6)
+    const intentions: SandMovementIntention[] = [
+      {
+        id: 'a',
+        side: 0,
+        anchor: { x: 1, y: 1 },
+        occupiedCells: [{ x: 1, y: 1 }],
+        movementBudget: 1,
+        candidates: [
+          { destinationCells: [{ x: 2, y: 1 }], movementCost: 1 },
+          { destinationCells: [{ x: 1, y: 1 }], movementCost: 0 },
+        ],
+      },
+      {
+        id: 'b',
+        side: 0,
+        anchor: { x: 2, y: 1 },
+        occupiedCells: [{ x: 2, y: 1 }],
+        movementBudget: 1,
+        candidates: [
+          { destinationCells: [{ x: 2, y: 2 }], movementCost: 1 },
+          { destinationCells: [{ x: 2, y: 1 }], movementCost: 0 },
+        ],
+      },
+      {
+        id: 'c',
+        side: 0,
+        anchor: { x: 2, y: 2 },
+        occupiedCells: [{ x: 2, y: 2 }],
+        movementBudget: 1,
+        candidates: [
+          { destinationCells: [{ x: 1, y: 1 }], movementCost: 1 },
+          { destinationCells: [{ x: 2, y: 2 }], movementCost: 0 },
+        ],
+      },
+    ]
+    const { accepted } = resolveSandMovements(field, intentions)
     expect(accepted).toHaveLength(0)
+    expect(placementOverlaps(intentions, accepted)).toEqual([])
   })
 
   it('resolves multi-cell destination conflicts by priority', () => {
@@ -188,7 +221,7 @@ describe('sand movement resolver', () => {
       { x: 1, y: 3 },
       { x: 2, y: 3 },
     ], 0)
-    const intruder = unitAt('intr', 2, 2, 1, 1, [{ x: 1, y: 0 }])
+    const intruder = unitAt('intr', 2, 1, 1, 1, [{ x: 0, y: 1 }])
     const { accepted } = resolveSandMovements(field, [mover, intruder])
     expect(moveDst('mover', accepted)?.x).toBe(2)
     expect(moveDst('intr', accepted)).toBeNull()
@@ -246,8 +279,7 @@ describe('sand movement resolver', () => {
       intentions.push(east(`r${i}`, x, y))
     }
     const { accepted } = resolveSandMovements(field, intentions)
-    const occ = projectOccupancy(intentions, accepted)
-    expect(detectOccupancyOverlaps(occ)).toHaveLength(0)
+    expect(placementOverlaps(intentions, accepted)).toEqual([])
   })
 
   it('executes at most one move per unit and deducts budget', () => {
@@ -295,10 +327,197 @@ describe('sand movement resolver', () => {
       }
       const ordered = [...intentions].sort(() => (rng.nextFloat() < 0.5 ? -1 : 1))
       const { accepted } = resolveSandMovements(field, ordered, { maxPasses: 64 })
-      const occ = projectOccupancy(intentions, accepted)
-      expect(detectOccupancyOverlaps(occ)).toEqual([])
+      expect(placementOverlaps(intentions, accepted)).toEqual([])
       const movedIds = new Set(accepted.map((m) => m.id))
       expect(movedIds.size).toBe(accepted.length)
     }
+  })
+
+  function stay(id: string, x: number, y: number, side: 0 | 1 = 0): SandMovementIntention {
+    return {
+      id,
+      side,
+      anchor: { x, y },
+      occupiedCells: [{ x, y }],
+      movementBudget: 1,
+      candidates: [{ destinationCells: [{ x, y }], movementCost: 0 }],
+    }
+  }
+
+  it('steps around a stationary ally onto a free lateral cell', () => {
+    const field = openField(8, 6)
+    const intentions = [
+      stay('ally', 3, 1, 0),
+      unitAt('mover', 2, 1, 0, 1, [{ x: 1, y: 0 }, { x: 0, y: 1 }]),
+    ]
+    const { accepted } = resolveSandMovements(field, intentions)
+    expect(moveDst('mover', accepted)).toEqual({ x: 2, y: 2 })
+    expect(moveDst('ally', accepted)).toBeNull()
+    expect(placementOverlaps(intentions, accepted)).toEqual([])
+  })
+
+  it('steps around a stationary enemy onto a free lateral cell', () => {
+    const field = openField(8, 6)
+    const intentions = [
+      stay('enemy', 3, 1, 1),
+      unitAt('mover', 2, 1, 0, 1, [{ x: 1, y: 0 }, { x: 0, y: 1 }]),
+    ]
+    const { accepted } = resolveSandMovements(field, intentions)
+    expect(moveDst('mover', accepted)).toEqual({ x: 2, y: 2 })
+    expect(moveDst('enemy', accepted)).toBeNull()
+  })
+
+  it('lets a blocked chain follow when the front unit moves laterally', () => {
+    const field = openField(10, 6, 0, [{ x: 5, y: 1 }])
+    const intentions = [
+      unitAt('a', 2, 1, 0, 1, [{ x: 1, y: 0 }]),
+      unitAt('b', 3, 1, 0, 1, [{ x: 1, y: 0 }]),
+      unitAt('c', 4, 1, 0, 1, [{ x: 1, y: 0 }, { x: 0, y: 1 }]),
+    ]
+    const { accepted, diagnostics } = resolveSandMovements(field, intentions, { diagnostics: true })
+    expect(moveDst('c', accepted)).toEqual({ x: 4, y: 2 })
+    expect(moveDst('b', accepted)).toEqual({ x: 4, y: 1 })
+    expect(moveDst('a', accepted)).toEqual({ x: 3, y: 1 })
+    expect(diagnostics!.passCount).toBeLessThanOrEqual(4)
+    expect(placementOverlaps(intentions, accepted)).toEqual([])
+  })
+
+  it('releases an entire dependent chain after one alternative movement', () => {
+    const field = openField(12, 4, 0, [{ x: 6, y: 1 }])
+    const intentions = [1, 2, 3, 4, 5].map((x, index) =>
+      index === 4
+        ? unitAt('front', x, 1, 0, 1, [{ x: 1, y: 0 }, { x: 0, y: 1 }])
+        : east(`u${index}`, x, 1),
+    )
+    const { accepted } = resolveSandMovements(field, intentions)
+    expect(accepted).toHaveLength(5)
+    expect(moveDst('front', accepted)).toEqual({ x: 5, y: 2 })
+    expect(moveDst('u0', accepted)).toEqual({ x: 2, y: 1 })
+    expect(placementOverlaps(intentions, accepted)).toEqual([])
+  })
+
+  it('gives a contested cell to the higher-priority unit even when that unit waits on a dependency', () => {
+    const field = openField(12, 4)
+    const mover = unitAt('M', 5, 2, 0, 1, [{ x: 0, y: -1 }])
+    const high = unitAt('H', 6, 2, 0, 1, [{ x: -1, y: 0 }])
+    const low = unitAt('L', 4, 2, 1, 1, [{ x: 1, y: 0 }])
+    const forward = resolveSandMovements(field, [low, high, mover])
+    const backward = resolveSandMovements(field, [mover, low, high])
+    expect(moveDst('M', forward.accepted)).toEqual({ x: 5, y: 1 })
+    expect(moveDst('H', forward.accepted)).toEqual({ x: 5, y: 2 })
+    expect(moveDst('L', forward.accepted)).toBeNull()
+    expect(forward.accepted.map((move) => [move.id, move.toCells[0]])).toEqual(
+      backward.accepted.map((move) => [move.id, move.toCells[0]]),
+    )
+    expect(placementOverlaps([mover, high, low], forward.accepted)).toEqual([])
+  })
+
+  it('reconsiders a lower-priority claim when the higher-priority claim is invalid', () => {
+    const field = openField(10, 6)
+    const high = footprintUnit('H', [
+      { x: 5, y: 2 },
+      { x: 5, y: 3 },
+    ], 0, 1, { x: -1, y: 0 })
+    const low = east('L', 3, 2)
+    const blocker = stay('rock', 4, 3)
+    const { accepted } = resolveSandMovements(field, [high, blocker, low])
+    expect(accepted.some((move) => move.id === 'H')).toBe(false)
+    expect(moveDst('L', accepted)).toEqual({ x: 4, y: 2 })
+    expect(placementOverlaps([high, low, blocker], accepted)).toEqual([])
+  })
+
+  it('moves a multi-cell footprint when every acquired cell is vacated', () => {
+    const field = openField(10, 6)
+    const big = footprintUnit('big', [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+      { x: 1, y: 2 },
+      { x: 2, y: 2 },
+    ], 0)
+    const top = east('top', 3, 1)
+    const bottom = east('bot', 3, 2)
+    const { accepted } = resolveSandMovements(field, [bottom, big, top])
+    expect(accepted.map((move) => move.id).sort()).toEqual(['big', 'bot', 'top'])
+    expect(placementOverlaps([big, top, bottom], accepted)).toEqual([])
+  })
+
+  it('resolves long chains in a handful of passes in both directions', () => {
+    const eastField = openField(80, 3)
+    const eastUnits = Array.from({ length: 60 }, (_, index) => east(`e${index}`, index, 1))
+    const eastResult = resolveSandMovements(eastField, [...eastUnits].reverse(), { diagnostics: true })
+    expect(eastResult.accepted).toHaveLength(60)
+    expect(eastResult.diagnostics!.passCount).toBeLessThanOrEqual(4)
+    expect(placementOverlaps(eastUnits, eastResult.accepted)).toEqual([])
+
+    const westField = openField(80, 3)
+    const westUnits = Array.from({ length: 60 }, (_, index) => west(`w${index}`, 10 + index, 1))
+    const westResult = resolveSandMovements(westField, westUnits, { diagnostics: true })
+    expect(westResult.accepted).toHaveLength(60)
+    expect(westResult.diagnostics!.passCount).toBeLessThanOrEqual(4)
+    expect(placementOverlaps(westUnits, westResult.accepted)).toEqual([])
+  })
+
+  it('rejects a fully blocked chain without one pass per unit', () => {
+    const count = 40
+    const field = openField(count + 4, 3, 0, [{ x: count + 1, y: 1 }])
+    const intentions = Array.from({ length: count }, (_, index) => east(`b${index}`, index + 1, 1))
+    const { accepted, diagnostics } = resolveSandMovements(field, intentions, { diagnostics: true })
+    expect(accepted).toHaveLength(0)
+    expect(diagnostics!.passCount).toBeLessThanOrEqual(4)
+  })
+
+  it('awards a shared vertical cell according to tick parity', () => {
+    const low = unitAt('low', 4, 2, 0, 1, [{ x: 0, y: 1 }])
+    const high = unitAt('high', 4, 4, 0, 1, [{ x: 0, y: -1 }])
+    const even = resolveSandMovements(openField(8, 8, 0), [high, low])
+    const odd = resolveSandMovements(openField(8, 8, 1), [low, high])
+    expect(moveDst('low', even.accepted)).toEqual({ x: 4, y: 3 })
+    expect(moveDst('high', even.accepted)).toBeNull()
+    expect(moveDst('high', odd.accepted)).toEqual({ x: 4, y: 3 })
+    expect(moveDst('low', odd.accepted)).toBeNull()
+  })
+
+  it('rejects a stale or partial batch without mutating earlier units', () => {
+    const field = openField(8, 3)
+    const intentions = [east('a', 1, 1), east('b', 2, 1), east('c', 3, 1)]
+    const { accepted } = resolveSandMovements(field, intentions)
+    expect(accepted).toHaveLength(3)
+    const state = createExecutionState(intentions)
+    const executed = executeSandMovements(state, accepted)
+    expect(executed).toHaveLength(3)
+    expect(state.budgets.get('a')).toBe(0)
+    const again = executeSandMovements(state, accepted)
+    expect(again).toHaveLength(0)
+    expect(occupancyFromState(state).get('2,1')).toBe('a')
+
+    const fresh = createExecutionState(intentions)
+    fresh.budgets.set('b', 0)
+    const blocked = executeSandMovements(fresh, accepted)
+    expect(blocked).toHaveLength(0)
+    expect(occupancyFromState(fresh).get('1,1')).toBe('a')
+    expect(occupancyFromState(fresh).get('2,1')).toBe('b')
+    expect(fresh.budgets.get('a')).toBe(1)
+    expect(fresh.budgets.get('c')).toBe(1)
+
+    const overlap = createExecutionState([east('p', 1, 1), east('q', 3, 1)])
+    const before = occupancyFromState(overlap)
+    const rejected = executeSandMovements(overlap, [
+      {
+        id: 'p',
+        candidateIndex: 0,
+        fromCells: [{ x: 1, y: 1 }],
+        toCells: [{ x: 2, y: 1 }],
+        movementCost: 1,
+      },
+      {
+        id: 'q',
+        candidateIndex: 0,
+        fromCells: [{ x: 3, y: 1 }],
+        toCells: [{ x: 2, y: 1 }],
+        movementCost: 1,
+      },
+    ])
+    expect(rejected).toHaveLength(0)
+    expect(occupancyFromState(overlap)).toEqual(before)
   })
 })

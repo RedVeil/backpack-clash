@@ -1,14 +1,8 @@
-import {
-  cellKey,
-  cellSet,
-  cellsEqual,
-  compareEvaluationOrder,
-  inBounds,
-} from './cells'
+import { cellKey, evaluationAnchor } from './cells'
 import type {
   SandBattlefield,
+  SandCell,
   SandContestedDestination,
-  SandMovementCandidate,
   SandMovementIntention,
   SandRejectedMove,
   SandResolutionResult,
@@ -17,435 +11,1007 @@ import type {
   SandUnitId,
 } from './types'
 
-const DEFAULT_MAX_PASSES = 64
+/** Default bound on resolution waves. Each wave settles every chain that is valid for the current candidates. */
+export const DEFAULT_MAX_PASSES = 64
 
-type AcceptedMap = Map<SandUnitId, SandResolvedMove>
+const FAIL_NONE = 0
+const FAIL_BOUNDS = 1
+const FAIL_NAV = 2
+const FAIL_BUDGET = 3
 
-type ValidateResult =
-  | { ok: true }
-  | { ok: false; reason: SandRejectedMove['reason']; detail?: string; retryPass: boolean }
+const TAG_NONE = 0
+const TAG_OK = 1
+const TAG_DEFER = 2
+const TAG_STUCK = 3
 
-function vacatedAndAcquired(
-  from: readonly { x: number; y: number }[],
-  to: readonly { x: number; y: number }[],
-): { vacated: Set<string>; acquired: Set<string>; retained: Set<string> } {
-  const fromSet = cellSet(from)
-  const toSet = cellSet(to)
-  const retained = new Set<string>()
-  const vacated = new Set<string>()
-  const acquired = new Set<string>()
-  for (const key of fromSet) {
-    if (toSet.has(key)) retained.add(key)
-    else vacated.add(key)
-  }
-  for (const key of toSet) {
-    if (!fromSet.has(key)) acquired.add(key)
-  }
-  return { vacated, acquired, retained }
+const REASON_NONE = 0
+const REASON_BLOCKED = 1
+const REASON_CONTEST = 2
+const REASON_SWAP = 3
+const REASON_CYCLE = 4
+
+const STATUS_OPEN = 0
+const STATUS_MOVED = 1
+const STATUS_STAY = 2
+
+type Scratch = {
+  unitCap: number
+  cellCap: number
+  candCap: number
+  poolCap: number
+  edgeCap: number
+  occ: Int32Array
+  claim: Int32Array
+  member: Uint32Array
+  memberStamp: number
+  bestUnit: Int32Array
+  bestStamp: Uint32Array
+  stamp: number
+  status: Uint8Array
+  cand: Uint16Array
+  tag: Uint8Array
+  reason: Uint8Array
+  alive: Uint8Array
+  color: Uint8Array
+  iterAt: Uint16Array
+  priority: Int32Array
+  acceptedAt: Int16Array
+  originStart: Int32Array
+  originCount: Uint16Array
+  candStart: Int32Array
+  candCount: Uint16Array
+  candFail: Uint8Array
+  candStay: Uint8Array
+  candCost: Float64Array
+  destStart: Int32Array
+  destCount: Uint16Array
+  acqStart: Int32Array
+  acqCount: Uint16Array
+  vacStart: Int32Array
+  vacCount: Uint16Array
+  pool: Int32Array
+  depTo: Int32Array
+  depCell: Int32Array
+  depStart: Int32Array
+  depCount: Uint16Array
+  revTo: Int32Array
+  revCell: Int32Array
+  revStart: Int32Array
+  revFill: Int32Array
+  queue: Int32Array
+  stack: Int32Array
+  blocker: Int32Array
 }
 
-function isStationaryCandidate(
-  intention: SandMovementIntention,
-  candidate: SandMovementCandidate,
-): boolean {
-  return cellsEqual(intention.occupiedCells, candidate.destinationCells)
+function createScratch(): Scratch {
+  return {
+    unitCap: 0,
+    cellCap: 0,
+    candCap: 0,
+    poolCap: 0,
+    edgeCap: 0,
+    occ: new Int32Array(0),
+    claim: new Int32Array(0),
+    member: new Uint32Array(0),
+    memberStamp: 1,
+    bestUnit: new Int32Array(0),
+    bestStamp: new Uint32Array(0),
+    stamp: 1,
+    status: new Uint8Array(0),
+    cand: new Uint16Array(0),
+    tag: new Uint8Array(0),
+    reason: new Uint8Array(0),
+    alive: new Uint8Array(0),
+    color: new Uint8Array(0),
+    iterAt: new Uint16Array(0),
+    priority: new Int32Array(0),
+    acceptedAt: new Int16Array(0),
+    originStart: new Int32Array(0),
+    originCount: new Uint16Array(0),
+    candStart: new Int32Array(0),
+    candCount: new Uint16Array(0),
+    candFail: new Uint8Array(0),
+    candStay: new Uint8Array(0),
+    candCost: new Float64Array(0),
+    destStart: new Int32Array(0),
+    destCount: new Uint16Array(0),
+    acqStart: new Int32Array(0),
+    acqCount: new Uint16Array(0),
+    vacStart: new Int32Array(0),
+    vacCount: new Uint16Array(0),
+    pool: new Int32Array(0),
+    depTo: new Int32Array(0),
+    depCell: new Int32Array(0),
+    depStart: new Int32Array(0),
+    depCount: new Uint16Array(0),
+    revTo: new Int32Array(0),
+    revCell: new Int32Array(0),
+    revStart: new Int32Array(0),
+    revFill: new Int32Array(0),
+    queue: new Int32Array(0),
+    stack: new Int32Array(0),
+    blocker: new Int32Array(0),
+  }
 }
 
-function buildInitialOccupancy(intentions: readonly SandMovementIntention[]): Map<string, SandUnitId> {
-  const map = new Map<string, SandUnitId>()
-  for (const intention of intentions) {
-    for (const cell of intention.occupiedCells) {
-      map.set(cellKey(cell), intention.id)
-    }
-  }
-  return map
+let scratch = createScratch()
+
+function grow(next: number, prev: number): number {
+  return Math.max(next, prev * 2, 16)
 }
 
-function intentionById(intentions: readonly SandMovementIntention[]): Map<SandUnitId, SandMovementIntention> {
-  return new Map(intentions.map((i) => [i.id, i]))
+function ensureScratch(units: number, cells: number, cands: number, pool: number): void {
+  const edges = Math.max(pool, units)
+  if (units > scratch.unitCap) {
+    const cap = grow(units, scratch.unitCap)
+    scratch.unitCap = cap
+    scratch.status = new Uint8Array(cap)
+    scratch.cand = new Uint16Array(cap)
+    scratch.tag = new Uint8Array(cap)
+    scratch.reason = new Uint8Array(cap)
+    scratch.alive = new Uint8Array(cap)
+    scratch.color = new Uint8Array(cap)
+    scratch.iterAt = new Uint16Array(cap)
+    scratch.priority = new Int32Array(cap)
+    scratch.acceptedAt = new Int16Array(cap)
+    scratch.originStart = new Int32Array(cap)
+    scratch.originCount = new Uint16Array(cap)
+    scratch.candStart = new Int32Array(cap)
+    scratch.candCount = new Uint16Array(cap)
+    scratch.depStart = new Int32Array(cap)
+    scratch.depCount = new Uint16Array(cap)
+    scratch.revStart = new Int32Array(cap + 1)
+    scratch.revFill = new Int32Array(cap + 1)
+    scratch.queue = new Int32Array(cap)
+    scratch.stack = new Int32Array(cap)
+    scratch.blocker = new Int32Array(cap)
+  }
+  if (cells > scratch.cellCap) {
+    const cap = grow(cells, scratch.cellCap)
+    scratch.cellCap = cap
+    scratch.occ = new Int32Array(cap)
+    scratch.claim = new Int32Array(cap)
+    scratch.member = new Uint32Array(cap)
+    scratch.bestUnit = new Int32Array(cap)
+    scratch.bestStamp = new Uint32Array(cap)
+    scratch.memberStamp = 1
+    scratch.stamp = 1
+  }
+  if (cands > scratch.candCap) {
+    const cap = grow(cands, scratch.candCap)
+    scratch.candCap = cap
+    scratch.candFail = new Uint8Array(cap)
+    scratch.candStay = new Uint8Array(cap)
+    scratch.candCost = new Float64Array(cap)
+    scratch.destStart = new Int32Array(cap)
+    scratch.destCount = new Uint16Array(cap)
+    scratch.acqStart = new Int32Array(cap)
+    scratch.acqCount = new Uint16Array(cap)
+    scratch.vacStart = new Int32Array(cap)
+    scratch.vacCount = new Uint16Array(cap)
+  }
+  if (pool > scratch.poolCap) {
+    scratch.poolCap = grow(pool, scratch.poolCap)
+    scratch.pool = new Int32Array(scratch.poolCap)
+  }
+  if (edges > scratch.edgeCap) {
+    scratch.edgeCap = grow(edges, scratch.edgeCap)
+    scratch.depTo = new Int32Array(scratch.edgeCap)
+    scratch.depCell = new Int32Array(scratch.edgeCap)
+    scratch.revTo = new Int32Array(scratch.edgeCap)
+    scratch.revCell = new Int32Array(scratch.edgeCap)
+  }
 }
 
-function projectedDestinationCells(accepted: AcceptedMap, id: SandUnitId): readonly { x: number; y: number }[] | null {
-  return accepted.get(id)?.toCells ?? null
+function listHas(start: number, count: number, cell: number): boolean {
+  const pool = scratch.pool
+  const end = start + count
+  for (let i = start; i < end; i++) {
+    if (pool[i] === cell) return true
+  }
+  return false
 }
 
-function unitVacatesCell(accepted: AcceptedMap, unitId: SandUnitId, cellKeyStr: string): boolean {
-  const move = accepted.get(unitId)
-  if (!move) return false
-  const { vacated } = vacatedAndAcquired(move.fromCells, move.toCells)
-  return vacated.has(cellKeyStr)
+function rejectionFor(reason: number): SandRejectedMove['reason'] {
+  if (reason === REASON_CONTEST) return 'contested_destination'
+  if (reason === REASON_SWAP) return 'direct_swap'
+  if (reason === REASON_CYCLE) return 'dependency_cycle'
+  return 'stationary_blocker'
 }
 
-function isDirectSwap(
-  a: SandMovementIntention,
-  aDest: readonly { x: number; y: number }[],
-  b: SandMovementIntention,
-  bDest: readonly { x: number; y: number }[],
-): boolean {
-  const aParts = vacatedAndAcquired(a.occupiedCells, aDest)
-  const bParts = vacatedAndAcquired(b.occupiedCells, bDest)
-  if (aParts.acquired.size === 0 || bParts.acquired.size === 0) return false
-  for (const key of aParts.acquired) {
-    if (!cellSet(b.occupiedCells).has(key)) return false
-  }
-  for (const key of bParts.acquired) {
-    if (!cellSet(a.occupiedCells).has(key)) return false
-  }
-  for (const key of aParts.vacated) {
-    if (!bParts.acquired.has(key)) return false
-  }
-  for (const key of bParts.vacated) {
-    if (!aParts.acquired.has(key)) return false
-  }
-  return true
-}
-
-function dependencyCycle(
-  unitId: SandUnitId,
-  dependsOn: Map<SandUnitId, Set<SandUnitId>>,
-): SandUnitId[] | null {
-  const visiting = new Set<SandUnitId>()
-  const visited = new Set<SandUnitId>()
-
-  function dfs(id: SandUnitId, path: SandUnitId[]): SandUnitId[] | null {
-    if (visiting.has(id)) {
-      const idx = path.indexOf(id)
-      return idx >= 0 ? path.slice(idx) : [id]
-    }
-    if (visited.has(id)) return null
-    visiting.add(id)
-    const next = dependsOn.get(id)
-    if (next) {
-      for (const dep of next) {
-        const cycle = dfs(dep, [...path, id])
-        if (cycle) return cycle
-      }
-    }
-    visiting.delete(id)
-    visited.add(id)
-    return null
-  }
-
-  return dfs(unitId, [])
-}
-
-function validateCandidate(
-  field: SandBattlefield,
-  intention: SandMovementIntention,
-  candidate: SandMovementCandidate,
-  accepted: AcceptedMap,
-  initialOcc: Map<string, SandUnitId>,
-  byId: Map<SandUnitId, SandMovementIntention>,
-  dependsScratch: Map<SandUnitId, Set<SandUnitId>>,
-  candidateIndexByUnit: Map<SandUnitId, number>,
-): ValidateResult {
-  if (isStationaryCandidate(intention, candidate)) {
-    return { ok: true }
-  }
-  if (candidate.movementCost > intention.movementBudget) {
-    return { ok: false, reason: 'insufficient_budget', retryPass: false }
-  }
-  for (const cell of candidate.destinationCells) {
-    if (!inBounds(field, cell)) {
-      return { ok: false, reason: 'out_of_bounds', retryPass: false }
-    }
-    if (!field.isNavigable(cell)) {
-      return { ok: false, reason: 'not_navigable', retryPass: false }
-    }
-  }
-
-  const destKeys = cellSet(candidate.destinationCells)
-  for (const [otherId, move] of accepted) {
-    if (otherId === intention.id) continue
-    for (const cell of move.toCells) {
-      if (destKeys.has(cellKey(cell))) {
-        return {
-          ok: false,
-          reason: 'contested_destination',
-          detail: `lost to ${String(otherId)}`,
-          retryPass: false,
-        }
-      }
-    }
-  }
-
-  for (const [otherId, other] of byId) {
-    if (otherId === intention.id) continue
-    const acceptedDest = projectedDestinationCells(accepted, otherId)
-    const pendingIdx = candidateIndexByUnit.get(otherId) ?? 0
-    const pendingDest =
-      acceptedDest
-      ?? other.candidates[pendingIdx]?.destinationCells
-      ?? other.occupiedCells
-    if (isDirectSwap(intention, candidate.destinationCells, other, pendingDest)) {
-      return { ok: false, reason: 'direct_swap', retryPass: false }
-    }
-  }
-
-  const { acquired, retained } = vacatedAndAcquired(intention.occupiedCells, candidate.destinationCells)
-  dependsScratch.set(intention.id, new Set())
-
-  for (const key of acquired) {
-    const occupant = initialOcc.get(key)
-    if (occupant === undefined) continue
-    if (occupant === intention.id) continue
-
-  const occMove = accepted.get(occupant)
-    if (!occMove) {
-      return {
-        ok: false,
-        reason: 'stationary_blocker',
-        detail: String(occupant),
-        retryPass: true,
-      }
-    }
-    if (!unitVacatesCell(accepted, occupant, key)) {
-      return {
-        ok: false,
-        reason: 'dependency_unsatisfied',
-        detail: String(occupant),
-        retryPass: true,
-      }
-    }
-    dependsScratch.get(intention.id)!.add(occupant)
-  }
-
-  const cycle = dependencyCycle(intention.id, dependsScratch)
-  if (cycle && cycle.length > 1) {
-    return { ok: false, reason: 'dependency_cycle', detail: cycle.map(String).join('->'), retryPass: false }
-  }
-
-  for (const key of destKeys) {
-    if (retained.has(key)) continue
-    const occupant = initialOcc.get(key)
-    if (occupant === undefined || occupant === intention.id) continue
-    if (!accepted.has(occupant)) {
-      return {
-        ok: false,
-        reason: 'stationary_blocker',
-        detail: String(occupant),
-        retryPass: true,
-      }
-    }
-  }
-
-  return { ok: true }
-}
-
-function sortForEvaluation(intentions: readonly SandMovementIntention[], tick: number): SandMovementIntention[] {
-  return [...intentions].sort((a, b) => compareEvaluationOrder(a, b, tick))
-}
-
+/**
+ * Resolve ranked movement intentions.
+ * Live occupancy is not mutated. Accepted moves are a consistent batch:
+ * dependency chains settle together, and right-to-left priority picks among claims that are valid together.
+ */
 export function resolveSandMovements(
   field: SandBattlefield,
   intentions: readonly SandMovementIntention[],
   options: SandResolverOptions = {},
 ): SandResolutionResult {
-  const maxPasses = options.maxPasses ?? DEFAULT_MAX_PASSES
-  const collectDiagnostics = options.diagnostics === true
-  const evalOrder = sortForEvaluation(intentions, field.tick)
-  const byId = intentionById(intentions)
-  const initialOcc = buildInitialOccupancy(intentions)
-  const accepted: AcceptedMap = new Map()
-  const candidateIndex = new Map<SandUnitId, number>()
-  for (const intention of intentions) candidateIndex.set(intention.id, 0)
+  const n = intentions.length
+  const width = field.width
+  const height = field.height
+  const cellCount = width * height
+  if (n === 0 || width <= 0 || height <= 0) {
+    return options.diagnostics
+      ? {
+          accepted: [],
+          diagnostics: emptyDiagnostics(intentions, 0),
+        }
+      : { accepted: [] }
+  }
 
+  let candTotal = 0
+  let poolNeed = 0
+  for (let i = 0; i < n; i++) {
+    const intention = intentions[i]!
+    candTotal += intention.candidates.length
+    poolNeed += intention.occupiedCells.length
+    for (let c = 0; c < intention.candidates.length; c++) {
+      poolNeed += intention.candidates[c]!.destinationCells.length * 3
+    }
+  }
+  ensureScratch(n, cellCount, Math.max(candTotal, 1), Math.max(poolNeed, 1))
+
+  const maxPasses = options.maxPasses ?? DEFAULT_MAX_PASSES
+  const diag = options.diagnostics === true
   const rejected: SandRejectedMove[] = []
   const contested: SandContestedDestination[] = []
   const dependencyFailures: { id: SandUnitId; blockedBy: SandUnitId }[] = []
-  const stationaryBlockers: { id: SandUnitId; cell: import('./types').SandCell; blockerId: SandUnitId }[] = []
+  const stationaryBlockers: { id: SandUnitId; cell: SandCell; blockerId: SandUnitId }[] = []
   const cycles: { ids: SandUnitId[] }[] = []
   const alternativeAttempts: { id: SandUnitId; candidateIndex: number }[] = []
-  const dependsScratch = new Map<SandUnitId, Set<SandUnitId>>()
+
+  const occ = scratch.occ
+  const claim = scratch.claim
+  occ.fill(-1, 0, cellCount)
+  claim.fill(-1, 0, cellCount)
+
+  const status = scratch.status
+  const cand = scratch.cand
+  const tag = scratch.tag
+  const reason = scratch.reason
+  const alive = scratch.alive
+  const priority = scratch.priority
+  const acceptedAt = scratch.acceptedAt
+  const blocker = scratch.blocker
+
+  for (let u = 0; u < n; u++) {
+    status[u] = STATUS_OPEN
+    cand[u] = 0
+    acceptedAt[u] = -1
+    blocker[u] = -1
+  }
+
+  prepareGeometry(field, intentions)
+
+  const idText = new Array<string>(n)
+  const anchorX = new Int32Array(n)
+  const anchorY = new Int32Array(n)
+  const odd = (field.tick & 1) === 1
+  for (let u = 0; u < n; u++) {
+    idText[u] = String(intentions[u]!.id)
+    const anchor = evaluationAnchor(intentions[u]!.occupiedCells, field.tick)
+    anchorX[u] = anchor.x
+    anchorY[u] = anchor.y
+  }
+  const order = new Array<number>(n)
+  for (let u = 0; u < n; u++) order[u] = u
+  order.sort((a, b) => {
+    if (anchorX[a] !== anchorX[b]) return anchorX[b]! - anchorX[a]!
+    if (anchorY[a] !== anchorY[b]) return odd ? anchorY[b]! - anchorY[a]! : anchorY[a]! - anchorY[b]!
+    const ia = idText[a]!
+    const ib = idText[b]!
+    return ia < ib ? -1 : ia > ib ? 1 : 0
+  })
+  for (let rank = 0; rank < n; rank++) priority[order[rank]!] = rank
+
+  const indexOf = (cell: number): SandCell => ({ x: cell % width, y: (cell / width) | 0 })
+
+  function recordStatic(u: number, fail: number): void {
+    if (!diag) return
+    const local = cand[u]!
+    const reasonName = fail === FAIL_BOUNDS
+      ? 'out_of_bounds'
+      : fail === FAIL_NAV
+        ? 'not_navigable'
+        : 'insufficient_budget'
+    rejected.push({ id: intentions[u]!.id, candidateIndex: local, reason: reasonName })
+    alternativeAttempts.push({ id: intentions[u]!.id, candidateIndex: local })
+  }
+
+  function recordAdvance(u: number, why: number): void {
+    if (!diag) return
+    const local = cand[u]!
+    rejected.push({
+      id: intentions[u]!.id,
+      candidateIndex: local,
+      reason: rejectionFor(why),
+      detail: blocker[u]! >= 0 ? String(intentions[blocker[u]!]!.id) : undefined,
+    })
+    alternativeAttempts.push({ id: intentions[u]!.id, candidateIndex: local })
+    if (why === REASON_BLOCKED && blocker[u]! >= 0) {
+      const k = scratch.candStart[u]! + local
+      const cell = scratch.acqCount[k]! > 0
+        ? indexOf(scratch.pool[scratch.acqStart[k]!]!)
+        : intentions[u]!.anchor
+      stationaryBlockers.push({
+        id: intentions[u]!.id,
+        cell,
+        blockerId: intentions[blocker[u]!]!.id,
+      })
+      dependencyFailures.push({
+        id: intentions[u]!.id,
+        blockedBy: intentions[blocker[u]!]!.id,
+      })
+    }
+    if (why === REASON_CONTEST) {
+      const k = scratch.candStart[u]! + local
+      if (scratch.acqCount[k]! > 0) {
+        const cellIndex = scratch.pool[scratch.acqStart[k]!]!
+        const winner = claim[cellIndex]!
+        if (winner >= 0 && winner !== u) {
+          contested.push({
+            cell: indexOf(cellIndex),
+            winnerId: intentions[winner]!.id,
+            loserId: intentions[u]!.id,
+          })
+        }
+      }
+    }
+  }
+
+  function advance(u: number, why: number): void {
+    if (why === REASON_CONTEST && options.shouldRemainStationary) {
+      const rival = rivalOf(u)
+      if (rival >= 0) {
+        const local = cand[u]!
+        const candidate = intentions[u]!.candidates[local]
+        if (
+          candidate
+          && options.shouldRemainStationary({
+            unit: intentions[u]!,
+            lostContestTo: intentions[rival]!,
+            lostCandidate: candidate,
+            winnerProjectedAnchor: anchorOf(rival),
+          })
+        ) {
+          status[u] = STATUS_STAY
+          if (diag) {
+            rejected.push({
+              id: intentions[u]!.id,
+              candidateIndex: local,
+              reason: 'behavior_remain_stationary',
+            })
+          }
+          return
+        }
+      }
+    }
+    recordAdvance(u, why)
+    cand[u]++
+    if (cand[u]! >= scratch.candCount[u]!) status[u] = STATUS_STAY
+  }
+
+  function rivalOf(u: number): number {
+    const k = scratch.candStart[u]! + cand[u]!
+    const end = scratch.acqStart[k]! + scratch.acqCount[k]!
+    for (let i = scratch.acqStart[k]!; i < end; i++) {
+      const owner = claim[scratch.pool[i]!]!
+      if (owner >= 0 && owner !== u) return owner
+    }
+    return -1
+  }
+
+  function anchorOf(u: number): SandCell {
+    const k = scratch.candStart[u]! + (status[u] === STATUS_MOVED ? acceptedAt[u]! : cand[u]!)
+    const start = scratch.destStart[k]!
+    const count = scratch.destCount[k]!
+    let best = scratch.pool[start]!
+    let bx = best % width
+    let by = (best / width) | 0
+    for (let i = 1; i < count; i++) {
+      const cell = scratch.pool[start + i]!
+      const x = cell % width
+      const y = (cell / width) | 0
+      if (x > bx || (x === bx && y < by)) {
+        best = cell
+        bx = x
+        by = y
+      }
+    }
+    return { x: bx, y: by }
+  }
+
+  function laterVacates(u: number, cell: number): boolean {
+    const base = scratch.candStart[u]!
+    const end = base + scratch.candCount[u]!
+    for (let k = base + cand[u]! + 1; k < end; k++) {
+      if (scratch.candStay[k] || scratch.candFail[k]) continue
+      if (listHas(scratch.vacStart[k]!, scratch.vacCount[k]!, cell)) return true
+    }
+    return false
+  }
+
+  function currentVacates(u: number, cell: number): boolean {
+    if (status[u] !== STATUS_OPEN) return false
+    const k = scratch.candStart[u]! + cand[u]!
+    if (scratch.candStay[k] || scratch.candFail[k]) return false
+    return listHas(scratch.vacStart[k]!, scratch.vacCount[k]!, cell)
+  }
+
+  function vacatesAccepted(u: number, cell: number): boolean {
+    const k = scratch.candStart[u]! + acceptedAt[u]!
+    return listHas(scratch.vacStart[k]!, scratch.vacCount[k]!, cell)
+  }
 
   let passCount = 0
-  for (; passCount < maxPasses; passCount++) {
-    let acceptedThisPass = false
-    for (const intention of evalOrder) {
-      if (accepted.has(intention.id)) continue
-      let idx = candidateIndex.get(intention.id)!
-      while (idx < intention.candidates.length) {
-        const candidate = intention.candidates[idx]!
-        const validation = validateCandidate(
-          field,
-          intention,
-          candidate,
-          accepted,
-          initialOcc,
-          byId,
-          dependsScratch,
-          candidateIndex,
-        )
-      if (validation.ok) {
-        if (!isStationaryCandidate(intention, candidate)) {
-          accepted.set(intention.id, {
-            id: intention.id,
-            candidateIndex: idx,
-            fromCells: intention.occupiedCells,
-            toCells: candidate.destinationCells,
-            movementCost: candidate.movementCost,
-          })
-        } else {
-          accepted.set(intention.id, {
-            id: intention.id,
-            candidateIndex: idx,
-            fromCells: intention.occupiedCells,
-            toCells: intention.occupiedCells,
-            movementCost: 0,
-          })
+  while (passCount < maxPasses) {
+    passCount += 1
+    let changed = false
+
+    for (let u = 0; u < n; u++) {
+      if (status[u] !== STATUS_OPEN) continue
+      while (status[u] === STATUS_OPEN) {
+        if (cand[u]! >= scratch.candCount[u]!) {
+          status[u] = STATUS_STAY
+          changed = true
+          break
         }
-        acceptedThisPass = true
+        const k = scratch.candStart[u]! + cand[u]!
+        const fail = scratch.candFail[k]!
+        if (fail !== FAIL_NONE) {
+          recordStatic(u, fail)
+          cand[u]++
+          changed = true
+          continue
+        }
+        if (scratch.candStay[k]) {
+          status[u] = STATUS_STAY
+          changed = true
+          break
+        }
         break
       }
+    }
 
-      if (collectDiagnostics) {
-        rejected.push({
-          id: intention.id,
-          candidateIndex: idx,
-          reason: validation.reason,
-          detail: validation.detail,
-        })
-        if (validation.reason === 'contested_destination') {
-          const dest = candidate.destinationCells[0]
-          if (dest) {
-            for (const [winnerId, move] of accepted) {
-              if (move.toCells.some((c) => cellKey(c) === cellKey(dest))) {
-                contested.push({ cell: dest, winnerId, loserId: intention.id })
-                break
-              }
-            }
+    let open = 0
+    for (let u = 0; u < n; u++) if (status[u] === STATUS_OPEN) open += 1
+    if (open === 0) break
+
+    tag.fill(TAG_NONE, 0, n)
+    reason.fill(REASON_NONE, 0, n)
+    let edgeCursor = 0
+
+    for (let u = 0; u < n; u++) {
+      scratch.depStart[u] = edgeCursor
+      scratch.depCount[u] = 0
+      if (status[u] !== STATUS_OPEN) continue
+      const k = scratch.candStart[u]! + cand[u]!
+      const acqFrom = scratch.acqStart[k]!
+      const acqTo = acqFrom + scratch.acqCount[k]!
+      let state = TAG_OK
+      let why = REASON_NONE
+      let blockedBy = -1
+      for (let i = acqFrom; i < acqTo; i++) {
+        const cell = scratch.pool[i]!
+        const claimed = claim[cell]!
+        if (claimed >= 0 && claimed !== u) {
+          state = TAG_STUCK
+          why = REASON_CONTEST
+          blockedBy = claimed
+          break
+        }
+        const occupant = occ[cell]!
+        if (occupant < 0 || occupant === u) continue
+        if (status[occupant] === STATUS_MOVED) {
+          if (!vacatesAccepted(occupant, cell)) {
+            state = TAG_STUCK
+            why = REASON_BLOCKED
+            blockedBy = occupant
+            break
           }
+          continue
         }
-        if (validation.reason === 'dependency_unsatisfied' && validation.detail) {
-          dependencyFailures.push({
-            id: intention.id,
-            blockedBy: validation.detail as unknown as SandUnitId,
-          })
+        if (status[occupant] === STATUS_STAY) {
+          state = TAG_STUCK
+          why = REASON_BLOCKED
+          blockedBy = occupant
+          break
         }
-        if (validation.reason === 'stationary_blocker' && validation.detail) {
-          const cell = candidate.destinationCells[0]
-          if (cell) {
-            stationaryBlockers.push({
-              id: intention.id,
-              cell,
-              blockerId: validation.detail as unknown as SandUnitId,
-            })
-          }
+        if (currentVacates(occupant, cell)) {
+          scratch.depTo[edgeCursor] = occupant
+          scratch.depCell[edgeCursor] = cell
+          edgeCursor += 1
+          scratch.depCount[u]++
+          continue
         }
-        if (validation.reason === 'dependency_cycle' && validation.detail) {
-          cycles.push({ ids: validation.detail.split('->') })
+        if (laterVacates(occupant, cell)) {
+          if (state === TAG_OK) state = TAG_DEFER
+          continue
+        }
+        state = TAG_STUCK
+        why = REASON_BLOCKED
+        blockedBy = occupant
+        break
+      }
+      tag[u] = state
+      reason[u] = why
+      blocker[u] = blockedBy
+    }
+
+    buildReverse(n, edgeCursor)
+    markCycles(n, intentions, diag, cycles)
+    cascade(n, laterVacates)
+    selectWinners(n)
+
+    for (let rank = 0; rank < n; rank++) {
+      const u = order[rank]!
+      if (!alive[u]) continue
+      if (commitMove(u)) {
+        changed = true
+      } else {
+        alive[u] = 0
+        reason[u] = REASON_CONTEST
+        advance(u, REASON_CONTEST)
+        changed = true
+      }
+    }
+
+    for (let u = 0; u < n; u++) {
+      if (status[u] !== STATUS_OPEN) continue
+      if (tag[u] === TAG_STUCK) {
+        advance(u, reason[u] || REASON_BLOCKED)
+        changed = true
+        continue
+      }
+      if (tag[u] === TAG_OK && !alive[u]) {
+        if (dependenciesMoved(u, vacatesAccepted)) {
+          reason[u] = REASON_CONTEST
+          advance(u, REASON_CONTEST)
+          changed = true
         }
       }
+    }
 
-      if (validation.reason === 'contested_destination' && options.shouldRemainStationary) {
-        const dest = candidate.destinationCells[0]
-        let winner: SandMovementIntention | undefined
-        if (dest) {
-          for (const [winnerId, move] of accepted) {
-            if (move.toCells.some((c) => cellKey(c) === cellKey(dest))) {
-              winner = byId.get(winnerId)
-              break
-            }
-          }
+    if (!changed) {
+      let promoted = false
+      for (let u = 0; u < n; u++) {
+        if (status[u] !== STATUS_OPEN || tag[u] !== TAG_DEFER) continue
+        cand[u]++
+        if (cand[u]! >= scratch.candCount[u]!) status[u] = STATUS_STAY
+        promoted = true
+      }
+      if (!promoted) break
+    }
+  }
+
+  const accepted: SandResolvedMove[] = []
+  for (let rank = 0; rank < n; rank++) {
+    const u = order[rank]!
+    if (status[u] !== STATUS_MOVED) continue
+    const local = acceptedAt[u]!
+    const candidate = intentions[u]!.candidates[local]!
+    accepted.push({
+      id: intentions[u]!.id,
+      candidateIndex: local,
+      fromCells: intentions[u]!.occupiedCells,
+      toCells: candidate.destinationCells,
+      movementCost: candidate.movementCost,
+    })
+  }
+
+  if (!diag) return { accepted }
+
+  const couldNotMove: SandUnitId[] = []
+  for (let u = 0; u < n; u++) {
+    if (status[u] === STATUS_MOVED) continue
+    const intention = intentions[u]!
+    const wanted = intention.candidates.some((_, index) => {
+      const k = scratch.candStart[u]! + index
+      return scratch.candStay[k] === 0 && scratch.candFail[k] === FAIL_NONE
+    })
+    if (wanted) couldNotMove.push(intention.id)
+  }
+
+  return {
+    accepted,
+    diagnostics: {
+      passCount,
+      submitted: intentions,
+      accepted,
+      rejected,
+      contested,
+      dependencyFailures,
+      stationaryBlockers,
+      cycles,
+      alternativeAttempts,
+      couldNotMove,
+    },
+  }
+}
+
+function prepareGeometry(field: SandBattlefield, intentions: readonly SandMovementIntention[]): void {
+  const width = field.width
+  const height = field.height
+  const member = scratch.member
+  let poolCursor = 0
+  let candCursor = 0
+  const n = intentions.length
+  for (let u = 0; u < n; u++) {
+    const intention = intentions[u]!
+    scratch.originStart[u] = poolCursor
+    const originCells: number[] = []
+    for (let i = 0; i < intention.occupiedCells.length; i++) {
+      const cell = intention.occupiedCells[i]!
+      if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) continue
+      const index = cell.y * width + cell.x
+      scratch.pool[poolCursor++] = index
+      originCells.push(index)
+      scratch.occ[index] = u
+    }
+    scratch.originCount[u] = originCells.length
+    scratch.candStart[u] = candCursor
+
+    if (scratch.memberStamp >= 0xfffffffe) {
+      member.fill(0)
+      scratch.memberStamp = 1
+    }
+
+    for (let c = 0; c < intention.candidates.length; c++) {
+      const candidate = intention.candidates[c]!
+      const k = candCursor++
+      scratch.candCost[k] = candidate.movementCost
+      const destIndices: number[] = []
+      let bounds = false
+      for (let i = 0; i < candidate.destinationCells.length; i++) {
+        const cell = candidate.destinationCells[i]!
+        if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) {
+          bounds = true
+          continue
         }
-        if (winner && dest) {
-          const winnerMove = accepted.get(winner.id)!
-          const anchor =
-            winnerMove.toCells.reduce(
-              (best, c) => (c.x > best.x || (c.x === best.x && c.y < best.y) ? c : best),
-              winnerMove.toCells[0]!,
-            )
-          if (
-            options.shouldRemainStationary({
-              unit: intention,
-              lostContestTo: winner,
-              lostCandidate: candidate,
-              winnerProjectedAnchor: anchor,
-            })
-          ) {
-            accepted.set(intention.id, {
-              id: intention.id,
-              candidateIndex: idx,
-              fromCells: intention.occupiedCells,
-              toCells: intention.occupiedCells,
-              movementCost: 0,
-            })
-            if (collectDiagnostics) {
-              rejected.push({
-                id: intention.id,
-                candidateIndex: idx,
-                reason: 'behavior_remain_stationary',
-              })
-            }
-            acceptedThisPass = true
+        destIndices.push(cell.y * width + cell.x)
+      }
+      const stay = !bounds && sameFootprint(originCells, destIndices)
+      scratch.candStay[k] = stay ? 1 : 0
+      scratch.destStart[k] = poolCursor
+      for (let i = 0; i < destIndices.length; i++) scratch.pool[poolCursor++] = destIndices[i]!
+      scratch.destCount[k] = destIndices.length
+
+      if (stay) {
+        scratch.candFail[k] = FAIL_NONE
+        scratch.acqStart[k] = poolCursor
+        scratch.acqCount[k] = 0
+        scratch.vacStart[k] = poolCursor
+        scratch.vacCount[k] = 0
+        continue
+      }
+
+      let fail = FAIL_NONE
+      if (candidate.movementCost > intention.movementBudget) fail = FAIL_BUDGET
+      else if (bounds || destIndices.length !== candidate.destinationCells.length) fail = FAIL_BOUNDS
+      else {
+        for (let i = 0; i < candidate.destinationCells.length; i++) {
+          if (!field.isNavigable(candidate.destinationCells[i]!)) {
+            fail = FAIL_NAV
             break
           }
         }
       }
+      scratch.candFail[k] = fail
 
-      if (validation.retryPass) {
-        break
-      }
-
-        if (collectDiagnostics) {
-          alternativeAttempts.push({ id: intention.id, candidateIndex: idx })
+      scratch.memberStamp += 1
+      const stamp = scratch.memberStamp
+      for (let i = 0; i < originCells.length; i++) member[originCells[i]!] = stamp
+      scratch.acqStart[k] = poolCursor
+      let acq = 0
+      for (let i = 0; i < destIndices.length; i++) {
+        const index = destIndices[i]!
+        if (member[index] !== stamp) {
+          scratch.pool[poolCursor++] = index
+          acq += 1
         }
-        idx += 1
-        candidateIndex.set(intention.id, idx)
       }
+      scratch.acqCount[k] = acq
+
+      scratch.memberStamp += 1
+      const destStamp = scratch.memberStamp
+      for (let i = 0; i < destIndices.length; i++) member[destIndices[i]!] = destStamp
+      scratch.vacStart[k] = poolCursor
+      let vac = 0
+      for (let i = 0; i < originCells.length; i++) {
+        const index = originCells[i]!
+        if (member[index] !== destStamp) {
+          scratch.pool[poolCursor++] = index
+          vac += 1
+        }
+      }
+      scratch.vacCount[k] = vac
     }
-    if (!acceptedThisPass) break
+    scratch.candCount[u] = intention.candidates.length
   }
-
-  const acceptedList = [...accepted.values()].filter(
-    (m) => !cellsEqual(m.fromCells, m.toCells),
-  )
-
-  const couldNotMove: SandUnitId[] = []
-  for (const intention of intentions) {
-    const move = accepted.get(intention.id)
-    const moved = move !== undefined && !cellsEqual(move.fromCells, move.toCells)
-    if (moved) continue
-    const hasMoveOption = intention.candidates.some(
-      (c) => !cellsEqual(c.destinationCells, intention.occupiedCells),
-    )
-    if (hasMoveOption) couldNotMove.push(intention.id)
-  }
-
-  if (collectDiagnostics) {
-    return {
-      accepted: acceptedList,
-      diagnostics: {
-        passCount,
-        submitted: intentions,
-        accepted: acceptedList,
-        rejected,
-        contested,
-        dependencyFailures,
-        stationaryBlockers,
-        cycles,
-        alternativeAttempts,
-        couldNotMove,
-      },
-    }
-  }
-  return { accepted: acceptedList }
 }
 
-/** Final occupancy after applying accepted moves; does not mutate inputs. */
+function sameFootprint(origin: readonly number[], dest: readonly number[]): boolean {
+  if (origin.length !== dest.length) return false
+  scratch.memberStamp += 1
+  const stamp = scratch.memberStamp
+  const member = scratch.member
+  for (let i = 0; i < origin.length; i++) member[origin[i]!] = stamp
+  for (let i = 0; i < dest.length; i++) {
+    if (member[dest[i]!] !== stamp) return false
+  }
+  return true
+}
+
+function buildReverse(units: number, edges: number): void {
+  const revCount = scratch.revFill
+  revCount.fill(0, 0, units)
+  for (let e = 0; e < edges; e++) revCount[scratch.depTo[e]!] = (revCount[scratch.depTo[e]!]! + 1)
+  scratch.revStart[0] = 0
+  for (let u = 0; u < units; u++) {
+    scratch.revStart[u + 1] = scratch.revStart[u]! + revCount[u]!
+    revCount[u] = scratch.revStart[u]!
+  }
+  for (let u = 0; u < units; u++) {
+    const start = scratch.depStart[u]!
+    const end = start + scratch.depCount[u]!
+    for (let e = start; e < end; e++) {
+      const v = scratch.depTo[e]!
+      const at = revCount[v]!
+      revCount[v] = at + 1
+      scratch.revTo[at] = u
+      scratch.revCell[at] = scratch.depCell[e]!
+    }
+  }
+}
+
+function markCycles(
+  units: number,
+  intentions: readonly SandMovementIntention[],
+  diag: boolean,
+  cycles: { ids: SandUnitId[] }[],
+): void {
+  const color = scratch.color
+  const stack = scratch.stack
+  const iterAt = scratch.iterAt
+  const tag = scratch.tag
+  const reason = scratch.reason
+  color.fill(0, 0, units)
+  for (let start = 0; start < units; start++) {
+    if (tag[start] !== TAG_OK || color[start] !== 0) continue
+    let sp = 0
+    stack[0] = start
+    color[start] = 1
+    iterAt[start] = 0
+    while (sp >= 0) {
+      const u = stack[sp]!
+      const nextEdge = scratch.depStart[u]! + iterAt[u]!
+      const end = scratch.depStart[u]! + scratch.depCount[u]!
+      if (nextEdge >= end) {
+        color[u] = 2
+        sp -= 1
+        continue
+      }
+      iterAt[u]++
+      const v = scratch.depTo[nextEdge]!
+      if (tag[v] !== TAG_OK) continue
+      if (color[v] === 1) {
+        let from = sp
+        while (from > 0 && stack[from] !== v) from -= 1
+        const length = sp - from + 1
+        const why = length <= 2 ? REASON_SWAP : REASON_CYCLE
+        if (diag) {
+          const ids: SandUnitId[] = []
+          for (let i = from; i <= sp; i++) ids.push(intentions[stack[i]!]!.id)
+          cycles.push({ ids })
+        }
+        for (let i = from; i <= sp; i++) {
+          const node = stack[i]!
+          tag[node] = TAG_STUCK
+          reason[node] = why
+        }
+        continue
+      }
+      if (color[v] === 0) {
+        color[v] = 1
+        iterAt[v] = 0
+        sp += 1
+        stack[sp] = v
+      }
+    }
+  }
+}
+
+function cascade(units: number, laterVacates: (u: number, cell: number) => boolean): void {
+  const tag = scratch.tag
+  const reason = scratch.reason
+  const blocker = scratch.blocker
+  const queue = scratch.queue
+  let qt = 0
+  for (let u = 0; u < units; u++) {
+    if (tag[u] === TAG_STUCK) queue[qt++] = u
+  }
+  let qh = 0
+  let deferQt = 0
+  const deferQ = scratch.stack
+  while (qh < qt) {
+    const v = queue[qh++]!
+    const from = scratch.revStart[v]!
+    const to = scratch.revStart[v + 1]!
+    for (let e = from; e < to; e++) {
+      const u = scratch.revTo[e]!
+      if (tag[u] !== TAG_OK) continue
+      const cell = scratch.revCell[e]!
+      if (laterVacates(v, cell)) {
+        tag[u] = TAG_DEFER
+        deferQ[deferQt++] = u
+      } else {
+        tag[u] = TAG_STUCK
+        reason[u] = REASON_BLOCKED
+        blocker[u] = v
+        queue[qt++] = u
+      }
+    }
+  }
+  let dh = 0
+  while (dh < deferQt) {
+    const v = deferQ[dh++]!
+    const from = scratch.revStart[v]!
+    const to = scratch.revStart[v + 1]!
+    for (let e = from; e < to; e++) {
+      const u = scratch.revTo[e]!
+      if (tag[u] !== TAG_OK) continue
+      tag[u] = TAG_DEFER
+      deferQ[deferQt++] = u
+    }
+  }
+}
+
+function selectWinners(units: number): void {
+  const alive = scratch.alive
+  const tag = scratch.tag
+  const priority = scratch.priority
+  const bestUnit = scratch.bestUnit
+  const bestStamp = scratch.bestStamp
+  for (let u = 0; u < units; u++) alive[u] = tag[u] === TAG_OK ? 1 : 0
+
+  for (let iter = 0; iter < units; iter++) {
+    scratch.stamp += 1
+    if (scratch.stamp === 0xffffffff) {
+      bestStamp.fill(0)
+      scratch.stamp = 1
+    }
+    const stamp = scratch.stamp
+    for (let u = 0; u < units; u++) {
+      if (!alive[u]) continue
+      const k = scratch.candStart[u]! + scratch.cand[u]!
+      const from = scratch.acqStart[k]!
+      const to = from + scratch.acqCount[k]!
+      for (let i = from; i < to; i++) {
+        const cell = scratch.pool[i]!
+        if (bestStamp[cell] !== stamp || priority[u]! < priority[bestUnit[cell]!]!) {
+          bestStamp[cell] = stamp
+          bestUnit[cell] = u
+        }
+      }
+    }
+    let hard = 0
+    for (let u = 0; u < units; u++) {
+      if (!alive[u]) continue
+      const start = scratch.depStart[u]!
+      const end = start + scratch.depCount[u]!
+      for (let e = start; e < end; e++) {
+        if (!alive[scratch.depTo[e]!]) {
+          alive[u] = 0
+          hard += 1
+          break
+        }
+      }
+    }
+    if (hard > 0) continue
+    let removed = 0
+    for (let u = 0; u < units; u++) {
+      if (!alive[u]) continue
+      const k = scratch.candStart[u]! + scratch.cand[u]!
+      const from = scratch.acqStart[k]!
+      const to = from + scratch.acqCount[k]!
+      for (let i = from; i < to; i++) {
+        const cell = scratch.pool[i]!
+        if (bestStamp[cell] !== stamp || bestUnit[cell] !== u) {
+          alive[u] = 0
+          removed += 1
+          break
+        }
+      }
+    }
+    if (removed === 0) break
+  }
+}
+
+function commitMove(u: number): boolean {
+  const k = scratch.candStart[u]! + scratch.cand[u]!
+  const from = scratch.destStart[k]!
+  const to = from + scratch.destCount[k]!
+  const claim = scratch.claim
+  const pool = scratch.pool
+  for (let i = from; i < to; i++) {
+    const owner = claim[pool[i]!]!
+    if (owner >= 0 && owner !== u) return false
+  }
+  for (let i = from; i < to; i++) claim[pool[i]!] = u
+  scratch.status[u] = STATUS_MOVED
+  scratch.acceptedAt[u] = scratch.cand[u]!
+  return true
+}
+
+function dependenciesMoved(
+  u: number,
+  vacatesAccepted: (unit: number, cell: number) => boolean,
+): boolean {
+  const start = scratch.depStart[u]!
+  const end = start + scratch.depCount[u]!
+  for (let e = start; e < end; e++) {
+    const dep = scratch.depTo[e]!
+    if (scratch.status[dep] !== STATUS_MOVED) return false
+    if (!vacatesAccepted(dep, scratch.depCell[e]!)) return false
+  }
+  return true
+}
+
+function emptyDiagnostics(
+  intentions: readonly SandMovementIntention[],
+  passCount: number,
+): NonNullable<SandResolutionResult['diagnostics']> {
+  return {
+    passCount,
+    submitted: intentions,
+    accepted: [],
+    rejected: [],
+    contested: [],
+    dependencyFailures: [],
+    stationaryBlockers: [],
+    cycles: [],
+    alternativeAttempts: [],
+    couldNotMove: [],
+  }
+}
+
+/** Final occupancy after applying accepted moves. Later writes hide earlier ones; use {@link placementOverlaps} to detect sharing. */
 export function projectOccupancy(
   intentions: readonly SandMovementIntention[],
   accepted: readonly SandResolvedMove[],
 ): Map<string, SandUnitId> {
-  const acceptedMap = new Map(accepted.map((m) => [m.id, m]))
+  const acceptedMap = new Map(accepted.map((move) => [move.id, move]))
   const occ = new Map<string, SandUnitId>()
-
   for (const intention of intentions) {
     const move = acceptedMap.get(intention.id)
     const cells = move ? move.toCells : intention.occupiedCells
     for (const cell of cells) occ.set(cellKey(cell), intention.id)
   }
   return occ
+}
+
+/** Cells claimed by more than one unit after accepted moves, or in the original footprints of units that did not move. */
+export function placementOverlaps(
+  intentions: readonly SandMovementIntention[],
+  accepted: readonly SandResolvedMove[],
+): string[] {
+  const acceptedMap = new Map(accepted.map((move) => [move.id, move]))
+  const occ = new Map<string, SandUnitId>()
+  const overlaps: string[] = []
+  for (const intention of intentions) {
+    const move = acceptedMap.get(intention.id)
+    const cells = move ? move.toCells : intention.occupiedCells
+    for (const cell of cells) {
+      const key = cellKey(cell)
+      const prev = occ.get(key)
+      if (prev !== undefined && prev !== intention.id) overlaps.push(key)
+      else occ.set(key, intention.id)
+    }
+  }
+  return overlaps
 }
 
 export function detectOccupancyOverlaps(occ: Map<string, SandUnitId>): string[] {
