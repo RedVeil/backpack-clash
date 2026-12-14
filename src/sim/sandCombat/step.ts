@@ -8,7 +8,7 @@ import {
 } from '../sandMovement'
 import { planCandidates, toResolverCandidates } from './candidates'
 import { SAND_TARGET_FAIL_THRESHOLD } from './constants'
-import { canStrikeUnit, cellIndex, chebyshev, type SandWorld } from './geometry'
+import { approachDistance, canStrikeUnit, cellIndex, type SandWorld } from './geometry'
 import { originExcluded, rememberQuiet, selectAim } from './targets'
 import {
   blankMemory,
@@ -211,8 +211,8 @@ export function stepSandCombat(
     const landed = moved ?? unit.cell
     const aim = plan.aim
     if (plan.ready && aim && !aim.immediate && !executionFailed) {
-      const before = chebyshev(unit.cell, aim.cell)
-      const after = chebyshev(landed, aim.cell)
+      const before = approachDistance(unit.cell, aim.cell)
+      const after = approachDistance(landed, aim.cell)
       if (after < before) row.failStreak = 0
       else {
         row.failStreak += 1

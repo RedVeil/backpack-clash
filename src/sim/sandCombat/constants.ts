@@ -1,5 +1,5 @@
 /**
- * Consecutive movement-ready pursuit attempts that make no Chebyshev progress
+ * Consecutive movement-ready pursuit attempts that make no approach-distance progress
  * before that target is temporarily deprioritized.
  * Ticks spent waiting on movement budget are not attempts.
  */

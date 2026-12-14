@@ -19,6 +19,17 @@ export function chebyshev(a: SandCombatCell, b: SandCombatCell): number {
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
 }
 
+/**
+ * Squared distance between cell indices.
+ * A cardinal step toward a diagonal target reduces this and leaves Chebyshev unchanged,
+ * so approach, ranking, and pursuit progress use this value.
+ */
+export function approachDistance(a: SandCombatCell, b: SandCombatCell): number {
+  const dx = a.x - b.x
+  const dy = a.y - b.y
+  return dx * dx + dy * dy
+}
+
 /** Euclidean distance between tile centres. Matches the existing acquisition check. */
 export function centerDistance(a: SandCombatCell, b: SandCombatCell): number {
   return Math.hypot(a.x - b.x, a.y - b.y)

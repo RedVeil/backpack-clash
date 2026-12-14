@@ -3,8 +3,8 @@ import type { SandMovementCandidate } from '../sandMovement'
 import { SAND_MOVE_BUDGET_TOLERANCE } from './constants'
 import {
   advancePermitted,
+  approachDistance,
   cellIndex,
-  chebyshev,
   physicalOpen,
   type SandWorld,
 } from './geometry'
@@ -170,7 +170,7 @@ function isForward(side: 0 | 1, from: SandCombatCell, to: SandCombatCell): boole
 }
 
 function pursuitSteps(world: SandWorld, unit: SandCombatUnit, aim: SandAim, memory: SandUnitMemory): RankedStep[] {
-  const current = chebyshev(unit.cell, aim.cell)
+  const current = approachDistance(unit.cell, aim.cell)
   const forwardBlocked = !physicalOpen(world, unit.cell.x + forwardOf(unit.side).dx, unit.cell.y + forwardOf(unit.side).dy)
   const options: { step: RankedStep; score: number; y: number; x: number }[] = []
   let reducing = 0
@@ -179,13 +179,13 @@ function pursuitSteps(world: SandWorld, unit: SandCombatUnit, aim: SandAim, memo
     const x = unit.cell.x + delta.dx
     const y = unit.cell.y + delta.dy
     if (!physicalOpen(world, x, y)) continue
-    const next = chebyshev({ x, y }, aim.cell)
+    const next = approachDistance({ x, y }, aim.cell)
     const reduces = next < current
     drafted.push({ x, y, reducing: reduces })
     if (reduces) reducing += 1
   }
   for (const delta of drafted) {
-    const next = chebyshev(delta, aim.cell)
+    const next = approachDistance(delta, aim.cell)
     const occupied = occupantId(world, delta.x, delta.y, unit.id) !== undefined
     const back = isBack(unit.side, unit.cell, delta)
     const reverse = memory.hasPrev && delta.x === memory.prevX && delta.y === memory.prevY

@@ -5,9 +5,9 @@ import {
   aggroClear,
   buildingStrikeEndpoint,
   canStrikeUnit,
+  approachDistance,
   cellIndex,
   centerDistance,
-  chebyshev,
   physicalOpen,
   type SandWorld,
 } from './geometry'
@@ -61,7 +61,7 @@ function rankedAccess(
 }
 
 function accessOf(world: SandWorld, from: SandCombatCell, aim: SandCombatCell): 'open' | 'temporary' | 'persistent' {
-  const current = chebyshev(from, aim)
+  const current = approachDistance(from, aim)
   let open = false
   let temporary = false
   const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
@@ -69,7 +69,7 @@ function accessOf(world: SandWorld, from: SandCombatCell, aim: SandCombatCell): 
     const x = from.x + dx
     const y = from.y + dy
     if (!physicalOpen(world, x, y)) continue
-    if (chebyshev({ x, y }, aim) >= current) continue
+    if (approachDistance({ x, y }, aim) >= current) continue
     const occupied = world.unitAt.has(cellIndex(world.field.width, x, y))
     if (occupied) temporary = true
     else open = true

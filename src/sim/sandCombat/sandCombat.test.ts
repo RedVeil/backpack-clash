@@ -441,6 +441,53 @@ describe('sand combat aggro', () => {
     expect(after).toBeLessThan(before)
   })
 
+  it('treats a cardinal step toward a diagonal target as progress and closes to melee', () => {
+    const map = grass()
+    const memory = fresh()
+    const enemy = fighter('guard', 2, 1, { x: 4, y: 4 }, { moveAcc: 0, speed: 0, cooldown: 30 })
+    let pursuer = fighter('guard', 1, 0, { x: 2, y: 2 }, { cooldown: 30 })
+    const seen: string[] = [`${pursuer.cell.x},${pursuer.cell.y}`]
+    for (let tick = 0; tick < 4 && Math.abs(pursuer.cell.x - 4) + Math.abs(pursuer.cell.y - 4) > 1; tick++) {
+      const moved = step(memory, fieldFor(map, [], tick), [pursuer, enemy])
+      expect(moved.result.counters.targetDeprioritizations).toBe(0)
+      expect(moved.result.behaviors.get(1)).toBe('aggro')
+      const next = moved.units[0]!
+      const before = (pursuer.cell.x - 4) ** 2 + (pursuer.cell.y - 4) ** 2
+      const after = (next.cell.x - 4) ** 2 + (next.cell.y - 4) ** 2
+      expect(after).toBeLessThan(before)
+      pursuer = { ...next, moveAcc: 10 }
+      seen.push(`${pursuer.cell.x},${pursuer.cell.y}`)
+    }
+    expect(seen[1]).toBe('3,2')
+    expect(Math.abs(pursuer.cell.x - 4) + Math.abs(pursuer.cell.y - 4)).toBe(1)
+    const strike = step(memory, fieldFor(map, [], 4), [
+      { ...pursuer, cooldown: 0.01, moveAcc: 10 },
+      enemy,
+    ])
+    expect(strike.result.behaviors.get(1)).toBe('attack')
+    expect(strike.units[0]!.cell).toEqual(pursuer.cell)
+    expect(strike.result.strikes.some((hit) => hit.attackerId === 1 && hit.unitId === 2)).toBe(true)
+  })
+
+  it('steps into melee beside a diagonal enemy instead of advancing past blocked laterals', () => {
+    const map = grass()
+    const moved = step(fresh(), fieldFor(map), [
+      fighter('guard', 1, 0, { x: 4, y: 2 }, { cooldown: 30 }),
+      fighter('guard', 2, 0, { x: 4, y: 1 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+      fighter('guard', 3, 0, { x: 4, y: 3 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+      fighter('guard', 4, 1, { x: 3, y: 3 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ])
+    expect(moved.result.behaviors.get(1)).toBe('aggro')
+    expect(moved.units[0]!.cell).toEqual({ x: 3, y: 2 })
+    expect(moved.result.counters.targetDeprioritizations).toBe(0)
+    const strike = step(fresh(), fieldFor(map, [], 1), [
+      { ...moved.units[0]!, cooldown: 0.01, moveAcc: 10 },
+      moved.units[3]!,
+    ])
+    expect(strike.result.strikes.some((hit) => hit.attackerId === 1 && hit.unitId === 4)).toBe(true)
+    expect(strike.units[0]!.cell).toEqual({ x: 3, y: 2 })
+  })
+
   it('deprioritizes a pursuit that makes no progress, then restores it when the approach opens', () => {
     const map = mapOf((x, y) => {
       if (x === 1 && y === 3) return 'rock'

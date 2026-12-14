@@ -68,9 +68,11 @@ Melee acquisition is blocked by rock, water, walls, and other buildings. Forest 
 
 An immediately attackable target outranks a target that still needs a step. The unit stays, including while the shot is on cooldown. There is no kiting and no ranged retreat.
 
-If the target is not yet in range, neighboring cells are scored by Chebyshev distance, with a penalty for a cell another unit occupies and for an unjustified reverse step. Rush adds a bonus to a forward step that does not increase that distance. No path is calculated and no attack slot is reserved.
+If the target is not yet in range, neighboring cells are scored by squared cell distance (`dx² + dy²`), with a penalty for a cell another unit occupies and for an unjustified reverse step. Rush adds a bonus to a forward step that does not increase that distance. No path is calculated and no attack slot is reserved.
 
-A physically obstructed enemy is not acquired. A reducing step that is only occupied stays a candidate. Three consecutive movement-ready attempts that do not reduce Chebyshev distance quiet that target for eight ticks (`SAND_TARGET_FAIL_THRESHOLD`, `SAND_TARGET_QUIET_TICKS`). Ticks spent waiting on budget are not attempts. The target returns when the quiet expires, its cell changes, an open reducing step appears, or it becomes immediately attackable.
+Chebyshev distance is not the approach measure. From `(2,2)` toward `(4,4)`, the steps `(3,2)` and `(2,3)` leave Chebyshev unchanged and still reduce squared distance. Treating that as no progress marked an open diagonal target as persistently blocked.
+
+A physically obstructed enemy is not acquired. A reducing step that is only occupied stays a candidate. Three consecutive movement-ready attempts that do not reduce squared cell distance quiet that target for eight ticks (`SAND_TARGET_FAIL_THRESHOLD`, `SAND_TARGET_QUIET_TICKS`). Ticks spent waiting on budget are not attempts. The target returns when the quiet expires, its cell changes, an open reducing step appears, or it becomes immediately attackable.
 
 Returning to the previous cell is ranked after other ordinary steps when another step exists. Aggro may still return when the target changed, forward is physically blocked, the unit is excluded, or that step is the only one that gets closer. The penalty is not a permanent ban.
 
