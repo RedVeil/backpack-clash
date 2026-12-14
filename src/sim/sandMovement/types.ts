@@ -23,14 +23,27 @@ export type SandMovementIntention = {
   readonly candidates: readonly SandMovementCandidate[]
 }
 
+/** Passed to `isNavigable` so eligibility can depend on the mover. Valid only for the duration of the call. */
+export type SandNavigationMover = {
+  readonly id: SandUnitId
+  readonly side: SandSide
+  readonly origin: readonly SandCell[]
+  readonly destination: readonly SandCell[]
+}
+
 export type SandBattlefield = {
   readonly width: number
   readonly height: number
   /** Simulation tick index; drives vertical evaluation parity. */
   readonly tick: number
-  /** Terrain eligibility and permanent obstacles (external). */
-  readonly isNavigable: (cell: SandCell) => boolean
+  /**
+   * Terrain and side eligibility. The mover argument carries side, identity, and the destination footprint.
+   * A one-argument predicate still works. Navigation masks are supplied by the caller.
+   */
+  readonly isNavigable: (cell: SandCell, mover: SandNavigationMover) => boolean
 }
+
+export type SandInputError = 'overlapping-start' | 'duplicate-id'
 
 export type SandResolvedMove = {
   readonly id: SandUnitId
@@ -91,7 +104,9 @@ export type SandResolverOptions = {
   /**
    * Maximum resolution waves. Default is 64.
    * One wave accepts every chain that is valid for the current candidate of each unit.
+   * A deferred higher-priority claim reserves its cells until that claim is accepted or eliminated.
    * Permanently blocked candidates advance together; a later candidate is tried on a following wave.
+   * If a wave would otherwise stall, every deferred unit advances one candidate. That is the bound when the current preferences cannot all be satisfied.
    */
   readonly maxPasses?: number
   readonly diagnostics?: boolean
@@ -100,6 +115,8 @@ export type SandResolverOptions = {
 
 export type SandResolutionResult = {
   readonly accepted: readonly SandResolvedMove[]
+  /** Set when the input footprints or identities cannot be resolved. Accepted moves are empty. */
+  readonly invalidReason?: SandInputError
   readonly diagnostics?: SandResolutionDiagnostics
 }
 

@@ -2,8 +2,8 @@ import { writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createRng, formatSeed } from '../rng'
 import { collectRuns, median } from '../bench/stats'
-import { openField, unitAt } from './testHelpers'
-import { resolveSandMovements } from './resolver'
+import { footprintUnit, openField, unitAt } from './testHelpers'
+import { placementOverlaps, resolveSandMovements } from './resolver'
 import type { SandMovementIntention } from './types'
 
 type BenchKind =
@@ -13,6 +13,10 @@ type BenchKind =
   | 'contested'
   | 'blocked-chains'
   | 'alternatives'
+  | 'blocked-real'
+  | 'contested-disjoint'
+  | 'multi-cell'
+  | 'alt-stress'
 
 function percentile(values: number[], fraction: number): number {
   const sorted = [...values].sort((a, b) => a - b)
@@ -25,10 +29,11 @@ function spawnLine(
   startX: number,
   dir: { x: number; y: number },
   budget = 1,
+  prefix = 'u',
 ): SandMovementIntention[] {
   const units: SandMovementIntention[] = []
   for (let i = 0; i < count; i++) {
-    units.push(unitAt(`u${i}`, startX + i, y, (i % 2) as 0 | 1, budget, [dir]))
+    units.push(unitAt(`${prefix}${i}`, startX + i, y, (i % 2) as 0 | 1, budget, [dir]))
   }
   return units
 }
@@ -58,8 +63,8 @@ function buildScenario(kind: BenchKind, count: number): { field: ReturnType<type
       return {
         field,
         intentions: [
-          ...spawnLine(half, 10, mid - half - 2, { x: 1, y: 0 }),
-          ...spawnLine(count - half, 12, mid + 2, { x: -1, y: 0 }),
+          ...spawnLine(half, 10, mid - half - 2, { x: 1, y: 0 }, 1, 'e'),
+          ...spawnLine(count - half, 12, mid + 2, { x: -1, y: 0 }, 1, 'w'),
         ],
       }
     }
@@ -79,6 +84,66 @@ function buildScenario(kind: BenchKind, count: number): { field: ReturnType<type
         field: openField(width, height, 3, [{ x: width - 4, y: 8 }]),
         intentions: spawnLine(count, 8, 2, { x: 1, y: 0 }),
       }
+    case 'blocked-real':
+      return {
+        field: openField(count + 4, 4, 3, [{ x: count + 1, y: 1 }]),
+        intentions: spawnLine(count, 1, 1, { x: 1, y: 0 }),
+      }
+    case 'contested-disjoint': {
+      const intentions: SandMovementIntention[] = []
+      const cols = 10
+      const pairs = Math.floor(count / 2)
+      for (let pair = 0; pair < pairs; pair++) {
+        const x = 1 + (pair % cols) * 4
+        const y = 1 + Math.floor(pair / cols) * 2
+        intentions.push(unitAt(`l${pair}`, x, y, 0, 1, [{ x: 1, y: 0 }]))
+        intentions.push(unitAt(`r${pair}`, x + 2, y, 1, 1, [{ x: -1, y: 0 }]))
+      }
+      return {
+        field: openField(cols * 4 + 4, Math.ceil(pairs / cols) * 2 + 4, 2),
+        intentions,
+      }
+    }
+    case 'multi-cell': {
+      const intentions: SandMovementIntention[] = []
+      const cols = 16
+      for (let i = 0; i < count; i++) {
+        const x = 1 + (i % cols) * 4
+        const y = 1 + Math.floor(i / cols) * 3
+        intentions.push(footprintUnit(`m${i}`, [
+          { x, y },
+          { x: x + 1, y },
+          { x, y: y + 1 },
+          { x: x + 1, y: y + 1 },
+        ], (i % 2) as 0 | 1))
+      }
+      const rows = Math.ceil(count / cols)
+      return { field: openField(cols * 4 + 4, rows * 3 + 4, 0), intentions }
+    }
+    case 'alt-stress': {
+      const intentions: SandMovementIntention[] = []
+      const blocked: { x: number; y: number }[] = []
+      const cols = 40
+      for (let i = 0; i < count; i++) {
+        const x = 1 + (i % cols) * 3
+        const y = 1 + Math.floor(i / cols) * 2
+        blocked.push({ x: x + 1, y })
+        intentions.push({
+          id: `s${i}`,
+          side: (i % 2) as 0 | 1,
+          anchor: { x, y },
+          occupiedCells: [{ x, y }],
+          movementBudget: 1,
+          candidates: [
+            { destinationCells: [{ x: x + 1, y }], movementCost: 1 },
+            { destinationCells: [{ x: x - 1, y }], movementCost: 1 },
+            { destinationCells: [{ x, y }], movementCost: 0 },
+          ],
+        })
+      }
+      const rows = Math.ceil(count / cols)
+      return { field: openField(cols * 3 + 4, rows * 2 + 4, 0, blocked), intentions }
+    }
     case 'alternatives': {
       const intentions: SandMovementIntention[] = []
       for (let i = 0; i < count; i++) {
@@ -121,6 +186,10 @@ const KINDS: BenchKind[] = [
   'contested',
   'blocked-chains',
   'alternatives',
+  'blocked-real',
+  'contested-disjoint',
+  'multi-cell',
+  'alt-stress',
 ]
 
 function benchOnce(kind: BenchKind, count: number): number {
@@ -138,6 +207,19 @@ describe.skipIf(import.meta.env.MODE !== 'sand-movement-bench')('sand movement r
     ]
     for (const count of SIZES) {
       for (const kind of KINDS) {
+        const built = buildScenario(kind, count)
+        const checked = resolveSandMovements(built.field, built.intentions, { maxPasses: 64 })
+        if (kind === 'contested') {
+          expect(checked.invalidReason).toBe('overlapping-start')
+          expect(checked.accepted).toEqual([])
+        } else {
+          expect(checked.invalidReason).toBeUndefined()
+          expect(placementOverlaps(built.intentions, checked.accepted)).toEqual([])
+        }
+        if (kind === 'blocked-chains') expect(checked.accepted).toHaveLength(count)
+        if (kind === 'blocked-real') expect(checked.accepted).toHaveLength(0)
+        if (kind === 'contested-disjoint') expect(checked.accepted).toHaveLength(Math.floor(count / 2))
+        if (kind === 'multi-cell' || kind === 'alt-stress') expect(checked.accepted).toHaveLength(count)
         const samples = collectRuns(2, 11, () => benchOnce(kind, count))
         const med = Number(median(samples).toFixed(3))
         const p95 = Number(percentile(samples, 0.95).toFixed(3))
@@ -147,7 +229,10 @@ describe.skipIf(import.meta.env.MODE !== 'sand-movement-bench')('sand movement r
     const text = [
       '# Sand movement resolver benchmark (E06.1c)',
       '',
-      'Isolated `resolveSandMovements` timings on Codex Cloud; not whole-battle performance.',
+      'Isolated `resolveSandMovements` timings. Historical kinds are open, dense-columns, congestion, contested, blocked-chains, and alternatives.',
+      'Corrected kinds are blocked-real, contested-disjoint, multi-cell, and alt-stress.',
+      'The historical contested kind submits overlapping starts and now returns immediately as invalid input.',
+      'The historical blocked-chains rock sits past the chain, so that row is an open eastward chain.',
       '',
       ...rows,
       '',

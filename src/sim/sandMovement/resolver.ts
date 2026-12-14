@@ -3,7 +3,9 @@ import type {
   SandBattlefield,
   SandCell,
   SandContestedDestination,
+  SandInputError,
   SandMovementIntention,
+  SandNavigationMover,
   SandRejectedMove,
   SandResolutionResult,
   SandResolvedMove,
@@ -78,6 +80,8 @@ type Scratch = {
   revCell: Int32Array
   revStart: Int32Array
   revFill: Int32Array
+  linkNext: Int32Array
+  linkWho: Int32Array
   queue: Int32Array
   stack: Int32Array
   blocker: Int32Array
@@ -128,6 +132,8 @@ function createScratch(): Scratch {
     revCell: new Int32Array(0),
     revStart: new Int32Array(0),
     revFill: new Int32Array(0),
+    linkNext: new Int32Array(0),
+    linkWho: new Int32Array(0),
     queue: new Int32Array(0),
     stack: new Int32Array(0),
     blocker: new Int32Array(0),
@@ -200,6 +206,8 @@ function ensureScratch(units: number, cells: number, cands: number, pool: number
     scratch.depCell = new Int32Array(scratch.edgeCap)
     scratch.revTo = new Int32Array(scratch.edgeCap)
     scratch.revCell = new Int32Array(scratch.edgeCap)
+    scratch.linkNext = new Int32Array(scratch.edgeCap)
+    scratch.linkWho = new Int32Array(scratch.edgeCap)
   }
 }
 
@@ -222,7 +230,9 @@ function rejectionFor(reason: number): SandRejectedMove['reason'] {
 /**
  * Resolve ranked movement intentions.
  * Live occupancy is not mutated. Accepted moves are a consistent batch:
- * dependency chains settle together, and right-to-left priority picks among claims that are valid together.
+ * dependency chains settle together, a deferred higher-priority claim keeps its cells,
+ * and a lower claim is accepted in the same wave only after that preferred claim is eliminated.
+ * Valid input produces a batch whose final footprints do not overlap.
  */
 export function resolveSandMovements(
   field: SandBattlefield,
@@ -268,6 +278,15 @@ export function resolveSandMovements(
   occ.fill(-1, 0, cellCount)
   claim.fill(-1, 0, cellCount)
 
+  const seenIds = new Set<SandUnitId>()
+  for (let u = 0; u < n; u++) {
+    const id = intentions[u]!.id
+    if (seenIds.has(id)) {
+      return invalidResult(intentions, 'duplicate-id', diag)
+    }
+    seenIds.add(id)
+  }
+
   const status = scratch.status
   const cand = scratch.cand
   const tag = scratch.tag
@@ -284,7 +303,8 @@ export function resolveSandMovements(
     blocker[u] = -1
   }
 
-  prepareGeometry(field, intentions)
+  const invalidStart = prepareGeometry(field, intentions)
+  if (invalidStart) return invalidResult(intentions, invalidStart, diag)
 
   const idText = new Array<string>(n)
   const anchorX = new Int32Array(n)
@@ -544,7 +564,7 @@ export function resolveSandMovements(
     buildReverse(n, edgeCursor)
     markCycles(n, intentions, diag, cycles)
     cascade(n, laterVacates)
-    selectWinners(n)
+    selectWinners(n, laterVacates)
 
     for (let rank = 0; rank < n; rank++) {
       const u = order[rank]!
@@ -561,17 +581,9 @@ export function resolveSandMovements(
 
     for (let u = 0; u < n; u++) {
       if (status[u] !== STATUS_OPEN) continue
-      if (tag[u] === TAG_STUCK) {
+      if (tag[u] === TAG_STUCK || (tag[u] === TAG_OK && !alive[u])) {
         advance(u, reason[u] || REASON_BLOCKED)
         changed = true
-        continue
-      }
-      if (tag[u] === TAG_OK && !alive[u]) {
-        if (dependenciesMoved(u, vacatesAccepted)) {
-          reason[u] = REASON_CONTEST
-          advance(u, REASON_CONTEST)
-          changed = true
-        }
       }
     }
 
@@ -587,6 +599,7 @@ export function resolveSandMovements(
     }
   }
 
+  separateFinalOccupancy(n)
   const accepted: SandResolvedMove[] = []
   for (let rank = 0; rank < n; rank++) {
     const u = order[rank]!
@@ -632,13 +645,25 @@ export function resolveSandMovements(
   }
 }
 
-function prepareGeometry(field: SandBattlefield, intentions: readonly SandMovementIntention[]): void {
+function prepareGeometry(field: SandBattlefield, intentions: readonly SandMovementIntention[]): SandInputError | null {
   const width = field.width
   const height = field.height
   const member = scratch.member
   let poolCursor = 0
   let candCursor = 0
   const n = intentions.length
+  let overlap = false
+  const navMover: {
+    id: SandNavigationMover['id']
+    side: SandNavigationMover['side']
+    origin: SandNavigationMover['origin']
+    destination: SandNavigationMover['destination']
+  } = {
+    id: 0,
+    side: 0,
+    origin: [],
+    destination: [],
+  }
   for (let u = 0; u < n; u++) {
     const intention = intentions[u]!
     scratch.originStart[u] = poolCursor
@@ -647,6 +672,7 @@ function prepareGeometry(field: SandBattlefield, intentions: readonly SandMoveme
       const cell = intention.occupiedCells[i]!
       if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) continue
       const index = cell.y * width + cell.x
+      if (scratch.occ[index] !== -1) overlap = true
       scratch.pool[poolCursor++] = index
       originCells.push(index)
       scratch.occ[index] = u
@@ -692,8 +718,12 @@ function prepareGeometry(field: SandBattlefield, intentions: readonly SandMoveme
       if (candidate.movementCost > intention.movementBudget) fail = FAIL_BUDGET
       else if (bounds || destIndices.length !== candidate.destinationCells.length) fail = FAIL_BOUNDS
       else {
+        navMover.id = intention.id
+        navMover.side = intention.side
+        navMover.origin = intention.occupiedCells
+        navMover.destination = candidate.destinationCells
         for (let i = 0; i < candidate.destinationCells.length; i++) {
-          if (!field.isNavigable(candidate.destinationCells[i]!)) {
+          if (!field.isNavigable(candidate.destinationCells[i]!, navMover)) {
             fail = FAIL_NAV
             break
           }
@@ -731,6 +761,7 @@ function prepareGeometry(field: SandBattlefield, intentions: readonly SandMoveme
     }
     scratch.candCount[u] = intention.candidates.length
   }
+  return overlap ? 'overlapping-start' : null
 }
 
 function sameFootprint(origin: readonly number[], dest: readonly number[]): boolean {
@@ -869,64 +900,211 @@ function cascade(units: number, laterVacates: (u: number, cell: number) => boole
   }
 }
 
-function selectWinners(units: number): void {
-  const alive = scratch.alive
-  const tag = scratch.tag
-  const priority = scratch.priority
-  const bestUnit = scratch.bestUnit
-  const bestStamp = scratch.bestStamp
-  for (let u = 0; u < units; u++) alive[u] = tag[u] === TAG_OK ? 1 : 0
+const LABEL_WAIT = 0
+const LABEL_IN = 1
+const LABEL_OUT = 2
 
-  for (let iter = 0; iter < units; iter++) {
+/**
+ * Labels the current wave.
+ * A unit becomes IN only when every dependency is IN and no higher-priority claim on its cells is still open.
+ * Deferred higher-priority claims stay open, so a lower claim cannot commit early.
+ * A higher claim that loses a dependency becomes OUT, which lets the next claimant become IN in the same wave.
+ * Each unit changes label at most once.
+ */
+function selectWinners(units: number, laterVacates: (u: number, cell: number) => boolean): void {
+  const tag = scratch.tag
+  const label = scratch.color
+  const priority = scratch.priority
+  const head = scratch.bestUnit
+  const headStamp = scratch.bestStamp
+  const linkNext = scratch.linkNext
+  const linkWho = scratch.linkWho
+  const queue = scratch.queue
+  const inQueue = scratch.iterAt
+  label.fill(LABEL_WAIT, 0, units)
+  inQueue.fill(0, 0, units)
+
+  scratch.stamp += 1
+  if (scratch.stamp === 0xffffffff) {
+    headStamp.fill(0)
+    scratch.stamp = 1
+  }
+  const stamp = scratch.stamp
+  let link = 0
+  for (let u = 0; u < units; u++) {
+    if (tag[u] !== TAG_OK && tag[u] !== TAG_DEFER) continue
+    const k = scratch.candStart[u]! + scratch.cand[u]!
+    const from = scratch.acqStart[k]!
+    const to = from + scratch.acqCount[k]!
+    for (let i = from; i < to; i++) {
+      const cell = scratch.pool[i]!
+      if (headStamp[cell] !== stamp) {
+        headStamp[cell] = stamp
+        head[cell] = -1
+      }
+      linkWho[link] = u
+      linkNext[link] = head[cell]!
+      head[cell] = link
+      link += 1
+    }
+  }
+
+  const acquiredOf = (u: number): { from: number; to: number } => {
+    const k = scratch.candStart[u]! + scratch.cand[u]!
+    const from = scratch.acqStart[k]!
+    return { from, to: from + scratch.acqCount[k]! }
+  }
+
+  const higherClaims = (u: number, wantIn: boolean): boolean => {
+    const span = acquiredOf(u)
+    for (let i = span.from; i < span.to; i++) {
+      const cell = scratch.pool[i]!
+      if (headStamp[cell] !== stamp) continue
+      for (let e = head[cell]!; e !== -1; e = linkNext[e]!) {
+        const other = linkWho[e]!
+        if (other === u || priority[other]! >= priority[u]!) continue
+        if (tag[other] === TAG_DEFER) return true
+        if (tag[other] !== TAG_OK) continue
+        if (wantIn) {
+          if (label[other] === LABEL_IN) return true
+        } else if (label[other] !== LABEL_OUT) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  const dependencyState = (u: number): 'in' | 'out' | 'wait' => {
+    const start = scratch.depStart[u]!
+    const end = start + scratch.depCount[u]!
+    let waiting = false
+    for (let e = start; e < end; e++) {
+      const dep = scratch.depTo[e]!
+      const cell = scratch.depCell[e]!
+      if (scratch.status[dep] === STATUS_MOVED) {
+        const accepted = scratch.candStart[dep]! + scratch.acceptedAt[dep]!
+        if (!listHas(scratch.vacStart[accepted]!, scratch.vacCount[accepted]!, cell)) return 'out'
+        continue
+      }
+      if (label[dep] === LABEL_OUT) {
+        if (laterVacates(dep, cell)) {
+          waiting = true
+          continue
+        }
+        scratch.blocker[u] = dep
+        return 'out'
+      }
+      if (label[dep] === LABEL_IN) continue
+      waiting = true
+    }
+    return waiting ? 'wait' : 'in'
+  }
+
+  let qh = 0
+  let qt = 0
+  const qCap = queue.length
+  const enqueue = (u: number): void => {
+    if (tag[u] !== TAG_OK || label[u] !== LABEL_WAIT || inQueue[u]) return
+    inQueue[u] = 1
+    queue[qt % qCap] = u
+    qt += 1
+  }
+  const wakeNeighbors = (u: number): void => {
+    const span = acquiredOf(u)
+    for (let i = span.from; i < span.to; i++) {
+      const cell = scratch.pool[i]!
+      if (headStamp[cell] !== stamp) continue
+      for (let e = head[cell]!; e !== -1; e = linkNext[e]!) enqueue(linkWho[e]!)
+    }
+    const from = scratch.revStart[u]!
+    const to = scratch.revStart[u + 1]!
+    for (let e = from; e < to; e++) enqueue(scratch.revTo[e]!)
+  }
+
+  for (let u = 0; u < units; u++) enqueue(u)
+  while (qh < qt) {
+    const u = queue[qh % qCap]!
+    qh += 1
+    inQueue[u] = 0
+    if (tag[u] !== TAG_OK || label[u] !== LABEL_WAIT) continue
+    const deps = dependencyState(u)
+    if (deps === 'out' || higherClaims(u, true)) {
+      label[u] = LABEL_OUT
+      scratch.reason[u] = deps === 'out' && !higherClaims(u, true) ? REASON_BLOCKED : REASON_CONTEST
+      wakeNeighbors(u)
+      continue
+    }
+    if (deps === 'in' && !higherClaims(u, false)) {
+      label[u] = LABEL_IN
+      wakeNeighbors(u)
+    }
+  }
+
+  for (let u = 0; u < units; u++) {
+    scratch.alive[u] = label[u] === LABEL_IN ? 1 : 0
+    if (tag[u] === TAG_OK && label[u] === LABEL_WAIT) tag[u] = TAG_DEFER
+  }
+}
+
+/** Drops a mover when a finished footprint would share a cell, so the returned batch is disjoint. */
+function separateFinalOccupancy(units: number): void {
+  const owner = scratch.bestUnit
+  const stampOf = scratch.bestStamp
+  const pool = scratch.pool
+  for (let guard = 0; guard < units; guard++) {
     scratch.stamp += 1
     if (scratch.stamp === 0xffffffff) {
-      bestStamp.fill(0)
+      stampOf.fill(0)
       scratch.stamp = 1
     }
     const stamp = scratch.stamp
+    let conflict = -1
+    let conflictWith = -1
     for (let u = 0; u < units; u++) {
-      if (!alive[u]) continue
-      const k = scratch.candStart[u]! + scratch.cand[u]!
-      const from = scratch.acqStart[k]!
-      const to = from + scratch.acqCount[k]!
-      for (let i = from; i < to; i++) {
-        const cell = scratch.pool[i]!
-        if (bestStamp[cell] !== stamp || priority[u]! < priority[bestUnit[cell]!]!) {
-          bestStamp[cell] = stamp
-          bestUnit[cell] = u
+      const moved = scratch.status[u] === STATUS_MOVED
+      const k = scratch.candStart[u]! + (moved ? scratch.acceptedAt[u]! : 0)
+      const from = moved ? scratch.destStart[k]! : scratch.originStart[u]!
+      const count = moved ? scratch.destCount[k]! : scratch.originCount[u]!
+      for (let i = 0; i < count; i++) {
+        const cell = pool[from + i]!
+        if (stampOf[cell] !== stamp) {
+          stampOf[cell] = stamp
+          owner[cell] = u
+          continue
         }
+        if (owner[cell] === u) continue
+        conflict = u
+        conflictWith = owner[cell]!
+        break
       }
+      if (conflict >= 0) break
     }
-    let hard = 0
-    for (let u = 0; u < units; u++) {
-      if (!alive[u]) continue
-      const start = scratch.depStart[u]!
-      const end = start + scratch.depCount[u]!
-      for (let e = start; e < end; e++) {
-        if (!alive[scratch.depTo[e]!]) {
-          alive[u] = 0
-          hard += 1
-          break
-        }
-      }
-    }
-    if (hard > 0) continue
-    let removed = 0
-    for (let u = 0; u < units; u++) {
-      if (!alive[u]) continue
-      const k = scratch.candStart[u]! + scratch.cand[u]!
-      const from = scratch.acqStart[k]!
-      const to = from + scratch.acqCount[k]!
-      for (let i = from; i < to; i++) {
-        const cell = scratch.pool[i]!
-        if (bestStamp[cell] !== stamp || bestUnit[cell] !== u) {
-          alive[u] = 0
-          removed += 1
-          break
-        }
-      }
-    }
-    if (removed === 0) break
+    if (conflict < 0) return
+    const conflictMoved = scratch.status[conflict] === STATUS_MOVED
+    const otherMoved = scratch.status[conflictWith] === STATUS_MOVED
+    const drop = conflictMoved && !otherMoved
+      ? conflict
+      : otherMoved && !conflictMoved
+        ? conflictWith
+        : scratch.priority[conflict]! > scratch.priority[conflictWith]!
+          ? conflict
+          : conflictWith
+    scratch.status[drop] = STATUS_STAY
+    scratch.acceptedAt[drop] = -1
+  }
+}
+
+function invalidResult(
+  intentions: readonly SandMovementIntention[],
+  invalidReason: SandInputError,
+  diag: boolean,
+): SandResolutionResult {
+  if (!diag) return { accepted: [], invalidReason }
+  return {
+    accepted: [],
+    invalidReason,
+    diagnostics: emptyDiagnostics(intentions, 0),
   }
 }
 
@@ -943,20 +1121,6 @@ function commitMove(u: number): boolean {
   for (let i = from; i < to; i++) claim[pool[i]!] = u
   scratch.status[u] = STATUS_MOVED
   scratch.acceptedAt[u] = scratch.cand[u]!
-  return true
-}
-
-function dependenciesMoved(
-  u: number,
-  vacatesAccepted: (unit: number, cell: number) => boolean,
-): boolean {
-  const start = scratch.depStart[u]!
-  const end = start + scratch.depCount[u]!
-  for (let e = start; e < end; e++) {
-    const dep = scratch.depTo[e]!
-    if (scratch.status[dep] !== STATUS_MOVED) return false
-    if (!vacatesAccepted(dep, scratch.depCell[e]!)) return false
-  }
   return true
 }
 
@@ -978,7 +1142,7 @@ function emptyDiagnostics(
   }
 }
 
-/** Final occupancy after applying accepted moves. Later writes hide earlier ones; use {@link placementOverlaps} to detect sharing. */
+/** One id per cell after accepted moves. Use {@link placementOverlaps} to detect a shared cell. */
 export function projectOccupancy(
   intentions: readonly SandMovementIntention[],
   accepted: readonly SandResolvedMove[],

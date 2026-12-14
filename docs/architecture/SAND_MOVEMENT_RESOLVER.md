@@ -12,18 +12,19 @@ Coordinate per-tick unit movement intentions across the full battlefield without
 |---|---|
 | `SandMovementIntention` | Stable id, side, anchor, occupied cells, movement budget, ranked candidates |
 | `SandMovementCandidate` | Destination footprint + movement cost |
-| `SandBattlefield` | Width, height, tick (parity), external `isNavigable` |
-| `resolveSandMovements` | Deterministic acceptance set + optional diagnostics |
+| `SandBattlefield` | Width, height, tick (parity), external `isNavigable(cell, mover)` |
+| `SandNavigationMover` | Id, side, origin, and destination footprint. Valid only during the `isNavigable` call |
+| `resolveSandMovements` | Deterministic acceptance set, optional diagnostics, and `invalidReason` for bad input |
 | `executeSandMovements` | Apply accepted moves to budgets, anchors, and footprints |
 | `projectOccupancy` | Post-resolution occupancy map for tests and callers |
 
-Navigation masks and aggro are **not** implemented here; callers supply eligibility and optional `shouldRemainStationary` when a lost contest still satisfies melee approach behavior.
+Navigation masks and aggro are **not** implemented here. Callers supply eligibility. `isNavigable` receives the cell and a mover context (`id`, `side`, `origin`, `destination`), so a side-specific mask can reject a cell for one army and allow it for the other. A predicate that ignores the mover argument remains valid. `shouldRemainStationary` is optional for a lost contest that still satisfies melee approach behavior.
 
 ## Evaluation order
 
 Fixed **right-to-left** by evaluation anchor column (`max x` of the footprint). Within a column, **even ticks** evaluate top-to-bottom (`min y` at that column); **odd ticks** evaluate bottom-to-top (`max y`). Input array order is ignored.
 
-When destinations overlap, the earlier evaluator in that order gets priority **only if** its claim passes validation. A failed preferred claim does not block a later eligible claimant.
+When destinations overlap, the earlier evaluator in that order gets the cell only while its claim is still viable. A higher-priority claim that is waiting on a dependency reserves the cell. A lower-priority claim does not take it merely because that lower claim is ready sooner. If the preferred claimant then loses a required dependency, and no later candidate of that claimant frees the cell, the next claimant is accepted in the same wave.
 
 ## Validation rules
 
@@ -33,8 +34,9 @@ For each candidate attempt:
 - Destination cells already claimed by another **accepted** move are contested.
 - **Direct swaps** (mutual single-step exchange of footprints) are rejected.
 - **Acquired** cells (destination minus origin) must be vacated by occupants that have **accepted** moves; intentions alone do not free cells.
-- **Retained** cells (overlap of origin and destination) may stay occupied by other units without blocking the mover.
+- **Retained** cells (overlap of origin and destination) stay with the mover and are not offered to anyone else.
 - Dependency edges form a directed graph; **cycles** reject the candidate.
+- Overlapping starting footprints return `invalidReason: 'overlapping-start'` and an empty acceptance set. Duplicate ids return `'duplicate-id'`. The input is rejected before any move is accepted.
 
 ## Algorithm
 
@@ -50,9 +52,9 @@ For each acquired cell the resolver distinguishes three cases:
 
 Direct swaps are 2-cycles in that graph. Longer cycles are rejected the same way. Neither accepts a partial exchange.
 
-Contested cells are assigned only among candidates that are valid together. The right-to-left order picks the winner. A higher-priority claim that still depends on a unit who will move beats a lower-priority claim on the same cell, even if the lower-priority unit has no dependency of its own. If the higher-priority claim is invalid, the next valid claimant is considered in the same wave. Accepted moves are not revoked to make room for a later alternative.
+Contested cells are labeled inside the wave. A unit is accepted only when every dependency is accepted and no higher-priority claim on its cells is still open. A deferred higher-priority claim stays open, so it reserves those cells. A higher-priority unit that loses a dependency with no later candidate that frees the cell is eliminated, and the next claimant can be accepted before the wave ends. Each unit is labeled at most once. Accepted moves are not revoked so a later alternative can be searched.
 
-`maxPasses` defaults to 64 (`DEFAULT_MAX_PASSES`). One pass is one wave. Waves stop when every unit has moved or stayed, when a wave changes nothing, or when the cap is hit. Candidate indexes only move forward, so a wave that only defers still terminates: deferred units advance once if a wave would otherwise stall.
+`maxPasses` defaults to 64 (`DEFAULT_MAX_PASSES`). One pass is one wave. Waves stop when every unit has moved or stayed, when a wave changes nothing, or when the cap is hit. Candidate indexes only move forward. If a wave would otherwise stall because every remaining unit is deferred, each of those units advances one candidate. That promotion is the bound when the current preferences cannot be satisfied together. The resolver does not search combinations of candidates for a globally best assignment.
 
 The hot path uses integer cell indexes, dense occupancy and claim arrays, and flat dependency buffers. Scratch buffers grow to the largest battlefield seen and are reused on later calls. Diagnostics are collected only when requested.
 
@@ -68,10 +70,13 @@ When `diagnostics: true`, the resolver records passes, contests, dependency fail
 
 - Deterministic for a fixed field, tick, and set of intentions. Equal evaluation anchors break ties by unit id, not by input order.
 - At most one accepted displacement per unit.
-- `placementOverlaps` reports cells that would be shared after the accepted moves. The resolver does not emit overlapping destinations for non-overlapping starts.
-- If several units already share a cell, the last intention in the input array is the occupant stored in the grid. Callers should submit disjoint footprints.
-- Multi-cell footprints move atomically. This slice does not add rotation, playable multi-cell units, or navigation-mask generation.
+- Valid input (disjoint starts, unique ids) returns a batch whose final footprints do not overlap. A final sweep drops a mover if a finished footprint would still share a cell. Execution rejects an inconsistent batch as well.
+- Overlapping starts and duplicate ids are rejected. `accepted` is empty and `invalidReason` names the error.
+- `placementOverlaps` reports cells that would be shared after the accepted moves.
+- Multi-cell footprints move atomically. A move with several dependencies is accepted only when every dependency leaves. This slice does not add rotation, playable multi-cell units, or navigation-mask generation.
 - Direct swaps and longer dependency cycles are rejected.
+- A deferred higher-priority claim is not lost to a lower-priority claim that becomes ready earlier. Eliminating the preferred claimant because a dependency failed does not leave the cell empty when another claimant is ready.
+- When the current preferences cannot all be satisfied, the stall promotion above is the defined behavior. It is deterministic and bounded by one candidate step per stalled wave. The resolver does not search combinations of candidates.
 - Does not replace `acceptedMoves` / `applyPlans` in active combat. Flow fields, aggro, snapshots, and historical replays are unchanged.
 - Positional asymmetry from the evaluation order is accepted by design.
 
@@ -115,9 +120,9 @@ The `blocked-chains` fixture places its rock at `width - 4`. For these unit coun
 | 500 | blocked-chains | 191.389 | 206.107 |
 | 500 | alternatives | 2260.346 | 2498.370 |
 
-### After
+### After the dense-array rewrite
 
-Ordinary rows are open movement, dense columns, congestion, blocked-chains, and ranked alternatives. Contested is the heavier fixture: several units are submitted on the same cells.
+These rows are the previous rewrite, kept for comparison. `contested` still submitted overlapping starts, and the resolver kept the last writer. `blocked-chains` is the open eastward chain described above. Congestion in that run also submitted duplicate ids; the current fixture gives the two lines distinct ids so the same geometry is resolved instead of rejected.
 
 | Units | Scenario | Median ms | P95 ms |
 |---:|---|---:|---:|
@@ -146,4 +151,55 @@ Ordinary rows are open movement, dense columns, congestion, blocked-chains, and 
 | 500 | alternatives | 0.188 | 0.760 |
 | 500 | contested | 0.938 | 1.476 |
 
-Ordinary 500-unit resolution is under 1 ms median. The slowest 500-unit p95 is the overlapping contested fixture at 1.476 ms. Medians are not monotonic in unit count because the samples sit near the timer floor and later sizes reuse the scratch buffers allocated during warmup. The previous multi-second alternative case was a full battlefield scan per unit of a chain; that scan is gone.
+Ordinary 500-unit resolution in that run was under 1 ms median. The slowest 500-unit p95 was the overlapping contested fixture at 1.476 ms. Medians are not monotonic in unit count because the samples sit near the timer floor and later sizes reuse the scratch buffers allocated during warmup. The previous multi-second alternative case was a full battlefield scan per unit of a chain; that scan is gone.
+
+### Corrected workloads
+
+Same host, 2 warmups and 11 samples, after deferred claims reserve their cells and overlapping starts are rejected. Historical kind names are unchanged.
+
+`blocked-real` is a chain whose front cell is rock. `contested-disjoint` is pairs with disjoint starts that both want the cell between them. `multi-cell` is disjoint 2×2 footprints moving east into an empty column. `alt-stress` fails an east step into rock and then steps west into an empty cell. `contested` is now the rejection path for overlapping starts, so its time is not a resolution time. `blocked-chains` is still the open chain.
+
+| Units | Scenario | Median ms | P95 ms |
+|---:|---|---:|---:|
+| 50 | open | 0.231 | 1.249 |
+| 50 | dense-columns | 0.246 | 0.986 |
+| 50 | congestion | 0.176 | 0.200 |
+| 50 | contested | 0.142 | 0.465 |
+| 50 | blocked-chains | 0.179 | 0.275 |
+| 50 | alternatives | 0.185 | 0.209 |
+| 50 | blocked-real | 0.131 | 0.164 |
+| 50 | contested-disjoint | 0.164 | 0.217 |
+| 50 | multi-cell | 0.256 | 0.364 |
+| 50 | alt-stress | 0.082 | 1.851 |
+| 100 | open | 0.117 | 0.150 |
+| 100 | dense-columns | 0.150 | 0.489 |
+| 100 | congestion | 0.045 | 0.227 |
+| 100 | contested | 0.275 | 0.423 |
+| 100 | blocked-chains | 0.282 | 0.366 |
+| 100 | alternatives | 0.140 | 0.510 |
+| 100 | blocked-real | 0.141 | 0.160 |
+| 100 | contested-disjoint | 0.197 | 0.230 |
+| 100 | multi-cell | 0.171 | 0.706 |
+| 100 | alt-stress | 0.147 | 0.158 |
+| 250 | open | 0.350 | 0.880 |
+| 250 | dense-columns | 0.330 | 0.378 |
+| 250 | congestion | 0.315 | 0.346 |
+| 250 | contested | 0.212 | 0.701 |
+| 250 | blocked-chains | 0.284 | 0.826 |
+| 250 | alternatives | 0.321 | 0.341 |
+| 250 | blocked-real | 0.080 | 0.520 |
+| 250 | contested-disjoint | 0.112 | 0.143 |
+| 250 | multi-cell | 0.161 | 0.295 |
+| 250 | alt-stress | 0.142 | 0.173 |
+| 500 | open | 0.199 | 0.693 |
+| 500 | dense-columns | 0.202 | 0.407 |
+| 500 | congestion | 0.196 | 0.230 |
+| 500 | contested | 0.223 | 1.506 |
+| 500 | blocked-chains | 0.378 | 0.592 |
+| 500 | alternatives | 0.310 | 1.146 |
+| 500 | blocked-real | 0.161 | 0.177 |
+| 500 | contested-disjoint | 0.221 | 0.320 |
+| 500 | multi-cell | 0.295 | 0.341 |
+| 500 | alt-stress | 0.277 | 1.006 |
+
+Resolving 500-unit workloads stay under 1 ms median. The 500-unit `contested` row is input rejection. A few p95 samples sit above 1 ms next to the timer floor; the medians do not.

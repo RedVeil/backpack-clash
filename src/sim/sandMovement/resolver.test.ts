@@ -8,7 +8,7 @@ import {
 } from './index'
 import { evaluationAnchor } from './cells'
 import { footprintUnit, openField, unitAt } from './testHelpers'
-import type { SandMovementIntention } from './types'
+import type { SandBattlefield, SandCell, SandMovementIntention, SandResolvedMove } from './types'
 import { createRng, formatSeed } from '../rng'
 
 function moveDst(id: string, accepted: ReturnType<typeof resolveSandMovements>['accepted']): { x: number; y: number } | null {
@@ -90,9 +90,11 @@ describe('sand movement resolver', () => {
   it('applies same priority rules to opposing claims', () => {
     const field = openField(10, 4)
     const player = { ...east('p', 3, 2), side: 0 as const }
-    const enemy = { ...east('e', 5, 2), side: 1 as const }
+    const enemy = { ...west('e', 5, 2), side: 1 as const }
     const { accepted } = resolveSandMovements(field, [player, enemy])
-    expect(moveDst('e', accepted)).toEqual({ x: 6, y: 2 })
+    expect(moveDst('e', accepted)).toEqual({ x: 4, y: 2 })
+    expect(moveDst('p', accepted)).toBeNull()
+    expect(placementOverlaps([player, enemy], accepted)).toEqual([])
   })
 
   it('runs the contested melee approach fixture with behavior callback', () => {
@@ -110,12 +112,16 @@ describe('sand movement resolver', () => {
   })
 
   it('gives tile to next claimant when winner fails validation', () => {
-    const field = openField(8, 4, 0, [{ x: 6, y: 2 }])
-    const winner = east('far', 5, 2)
+    const field = openField(10, 6, 0, [{ x: 4, y: 3 }])
+    const winner = footprintUnit('far', [
+      { x: 5, y: 2 },
+      { x: 5, y: 3 },
+    ], 0, 1, { x: -1, y: 0 })
     const backup = east('near', 3, 2)
     const { accepted } = resolveSandMovements(field, [winner, backup])
-    expect(moveDst('far', accepted)).toBeNull()
+    expect(accepted.some((move) => move.id === 'far')).toBe(false)
     expect(moveDst('near', accepted)).toEqual({ x: 4, y: 2 })
+    expect(placementOverlaps([winner, backup], accepted)).toEqual([])
   })
 
   it('releases dependents when alternative movement vacates a blocker', () => {
@@ -520,4 +526,254 @@ describe('sand movement resolver', () => {
     expect(rejected).toHaveLength(0)
     expect(occupancyFromState(overlap)).toEqual(before)
   })
+
+  it('rejects overlapping starting footprints', () => {
+    const shared = east('a', 2, 1)
+    const other = east('b', 2, 1)
+    const result = resolveSandMovements(openField(8, 4), [shared, other], { diagnostics: true })
+    expect(result.invalidReason).toBe('overlapping-start')
+    expect(result.accepted).toEqual([])
+    expect(result.diagnostics?.passCount).toBe(0)
+
+    const corner = footprintUnit('wide', [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ], 0)
+    const otherCorner = footprintUnit('tall', [
+      { x: 2, y: 1 },
+      { x: 2, y: 2 },
+    ], 0)
+    const overlap = resolveSandMovements(openField(8, 4), [corner, otherCorner])
+    expect(overlap.invalidReason).toBe('overlapping-start')
+    expect(overlap.accepted).toEqual([])
+  })
+
+  it('rejects duplicate unit ids', () => {
+    const result = resolveSandMovements(openField(8, 4), [east('same', 1, 1), east('same', 3, 1)])
+    expect(result.invalidReason).toBe('duplicate-id')
+    expect(result.accepted).toEqual([])
+  })
+
+  it('consults side and destination when judging a cell', () => {
+    const seen: { side: number; x: number; y: number }[] = []
+    const field: SandBattlefield = {
+      width: 8,
+      height: 4,
+      tick: 0,
+      isNavigable: (cell, mover) => {
+        if (cell.x !== 3 || cell.y !== 1) return true
+        seen.push({ side: mover.side, x: mover.destination[0]!.x, y: mover.destination[0]!.y })
+        return mover.side === 0
+      },
+    }
+    const player = resolveSandMovements(field, [{ ...east('p', 2, 1), side: 0 }])
+    const enemy = resolveSandMovements(field, [{ ...east('e', 2, 1), side: 1 }])
+    expect(moveDst('p', player.accepted)).toEqual({ x: 3, y: 1 })
+    expect(moveDst('e', enemy.accepted)).toBeNull()
+    expect(seen).toEqual([
+      { side: 0, x: 3, y: 1 },
+      { side: 1, x: 3, y: 1 },
+    ])
+  })
+
+  it('holds a cell for a deferred higher-priority claim until its dependency takes an alternative', () => {
+    const field = openField(12, 6)
+    const stationary = stay('S', 6, 3)
+    const mover = unitAt('M', 6, 2, 0, 1, [{ x: 0, y: 1 }, { x: -1, y: 0 }])
+    const high = footprintUnit('H', [
+      { x: 7, y: 1 },
+      { x: 7, y: 2 },
+    ], 0, 1, { x: -1, y: 0 })
+    const low = east('L', 5, 1)
+    const intentions = [low, stationary, high, mover]
+    const forward = resolveSandMovements(field, intentions, { diagnostics: true })
+    const backward = resolveSandMovements(field, [...intentions].reverse())
+    expect(moveDst('M', forward.accepted)).toEqual({ x: 5, y: 2 })
+    expect(cellsOf('H', forward.accepted)).toEqual([
+      { x: 6, y: 1 },
+      { x: 6, y: 2 },
+    ])
+    expect(moveDst('L', forward.accepted)).toBeNull()
+    expect(forward.diagnostics!.passCount).toBeLessThanOrEqual(4)
+    expect(fingerprint(forward.accepted)).toBe(fingerprint(backward.accepted))
+    expect(placementOverlaps(intentions, forward.accepted)).toEqual([])
+    expect(forward.invalidReason).toBeUndefined()
+  })
+
+  it('restores a rejected claimant when the preferred unit loses a required dependency', () => {
+    const field = openField(12, 6)
+    const mover = unitAt('M', 7, 2, 0, 1, [{ x: 0, y: 1 }])
+    const rival = unitAt('Z', 8, 3, 0, 1, [{ x: -1, y: 0 }])
+    const high = footprintUnit('H', [
+      { x: 8, y: 1 },
+      { x: 8, y: 2 },
+    ], 0, 1, { x: -1, y: 0 })
+    const low = east('L', 6, 1)
+    const intentions = [high, low, mover, rival]
+    const { accepted } = resolveSandMovements(field, intentions)
+    expect(moveDst('Z', accepted)).toEqual({ x: 7, y: 3 })
+    expect(moveDst('L', accepted)).toEqual({ x: 7, y: 1 })
+    expect(accepted.some((move) => move.id === 'H' || move.id === 'M')).toBe(false)
+    expect(placementOverlaps(intentions, accepted)).toEqual([])
+    expect(fingerprint(accepted)).toBe(fingerprint(resolveSandMovements(field, [...intentions].reverse()).accepted))
+  })
+
+  it('keeps a multi-cell move atomic across two dependencies and releases the free cell if one dependency fails', () => {
+    const high = footprintUnit('H', [
+      { x: 6, y: 1 },
+      { x: 6, y: 2 },
+    ], 0, 1, { x: -1, y: 0 })
+    const upper = west('A', 5, 1)
+    const lower = west('B', 5, 2)
+    const low = unitAt('L', 5, 0, 1, 1, [{ x: 0, y: 1 }])
+    const open = [high, upper, lower, low]
+    const both = resolveSandMovements(openField(10, 6), open)
+    expect(cellsOf('H', both.accepted)).toEqual([
+      { x: 5, y: 1 },
+      { x: 5, y: 2 },
+    ])
+    expect(moveDst('A', both.accepted)).toEqual({ x: 4, y: 1 })
+    expect(moveDst('B', both.accepted)).toEqual({ x: 4, y: 2 })
+    expect(moveDst('L', both.accepted)).toBeNull()
+    expect(placementOverlaps(open, both.accepted)).toEqual([])
+
+    const blocked = resolveSandMovements(openField(10, 6, 0, [{ x: 4, y: 2 }]), open)
+    expect(blocked.accepted.some((move) => move.id === 'H' || move.id === 'B')).toBe(false)
+    expect(moveDst('A', blocked.accepted)).toEqual({ x: 4, y: 1 })
+    expect(moveDst('L', blocked.accepted)).toEqual({ x: 5, y: 1 })
+    expect(placementOverlaps(open, blocked.accepted)).toEqual([])
+    assertDependencies(open, blocked.accepted)
+  })
+
+  it('takes the next ranked candidate when two preferences cannot be satisfied together', () => {
+    const slider = ranked('A', [{ x: 5, y: 1 }], [
+      [{ x: 4, y: 1 }],
+      [{ x: 6, y: 1 }],
+    ])
+    const wide = ranked('B', [
+      { x: 3, y: 1 },
+      { x: 4, y: 1 },
+    ], [
+      [{ x: 4, y: 1 }, { x: 5, y: 1 }],
+      [{ x: 2, y: 1 }, { x: 3, y: 1 }],
+    ])
+    const intentions = [wide, slider]
+    const result = resolveSandMovements(openField(10, 4), intentions, { diagnostics: true })
+    expect(cellsOf('A', result.accepted)).toEqual([{ x: 6, y: 1 }])
+    expect(cellsOf('B', result.accepted)).toEqual([
+      { x: 2, y: 1 },
+      { x: 3, y: 1 },
+    ])
+    expect(result.diagnostics!.passCount).toBeLessThanOrEqual(4)
+    expect(placementOverlaps(intentions, result.accepted)).toEqual([])
+    expect(fingerprint(result.accepted)).toBe(
+      fingerprint(resolveSandMovements(openField(10, 4), [...intentions].reverse()).accepted),
+    )
+  })
+
+  it('keeps priority and dependencies stable across shuffles of a dense field', () => {
+    const rng = createRng(formatSeed(44021))
+    for (let trial = 0; trial < 6; trial++) {
+      const tick = trial % 2
+      const intentions: SandMovementIntention[] = []
+      for (let y = 1; y <= 4; y++) {
+        for (let x = 1; x <= 6; x++) {
+          intentions.push(unitAt(`d${x}_${y}`, x, y, ((x + y) % 2) as 0 | 1, 1, [
+            { x: 1, y: 0 },
+            { x: -1, y: 0 },
+            { x: 0, y: 1 },
+            { x: 0, y: -1 },
+          ]))
+        }
+      }
+      intentions.push(footprintUnit('big', [
+        { x: 8, y: 6 },
+        { x: 9, y: 6 },
+        { x: 8, y: 7 },
+        { x: 9, y: 7 },
+      ], 0))
+      intentions.push(east('sup0', 10, 6))
+      intentions.push(east('sup1', 10, 7))
+      intentions.push(east('left', 13, 1))
+      intentions.push(west('right', 15, 1))
+      intentions.push(unitAt('upper', 16, 2, 0, 1, [{ x: 0, y: 1 }]))
+      intentions.push(unitAt('lower', 16, 4, 0, 1, [{ x: 0, y: -1 }]))
+
+      const field = openField(20, 10, tick)
+      let previous = ''
+      for (let shuffle = 0; shuffle < 4; shuffle++) {
+        const order = intentions.slice()
+        for (let i = order.length - 1; i > 0; i--) {
+          const j = Math.floor(rng.nextFloat() * (i + 1))
+          const swap = order[i]!
+          order[i] = order[j]!
+          order[j] = swap
+        }
+        const { accepted, invalidReason } = resolveSandMovements(field, order, { diagnostics: true })
+        expect(invalidReason).toBeUndefined()
+        expect(placementOverlaps(intentions, accepted)).toEqual([])
+        expect(moveDst('right', accepted)).toEqual({ x: 14, y: 1 })
+        expect(moveDst('left', accepted)).toBeNull()
+        expect(moveDst(tick === 0 ? 'upper' : 'lower', accepted)).toEqual({ x: 16, y: 3 })
+        expect(moveDst(tick === 0 ? 'lower' : 'upper', accepted)).toBeNull()
+        expect(cellsOf('big', accepted)).toEqual([
+          { x: 9, y: 6 },
+          { x: 10, y: 6 },
+          { x: 9, y: 7 },
+          { x: 10, y: 7 },
+        ])
+        expect(moveDst('sup0', accepted)).toEqual({ x: 11, y: 6 })
+        expect(moveDst('sup1', accepted)).toEqual({ x: 11, y: 7 })
+        assertDependencies(intentions, accepted)
+        const next = fingerprint(accepted)
+        if (previous) expect(next).toBe(previous)
+        previous = next
+      }
+    }
+  })
 })
+
+function cellsOf(id: string, accepted: readonly SandResolvedMove[]): SandCell[] | null {
+  const move = accepted.find((item) => item.id === id)
+  return move ? [...move.toCells] : null
+}
+
+function fingerprint(accepted: readonly SandResolvedMove[]): string {
+  return accepted
+    .map((move) => `${move.id}@${move.candidateIndex}:${move.toCells.map((cell) => `${cell.x},${cell.y}`).join('+')}`)
+    .join(';')
+}
+
+function ranked(id: string, cells: readonly SandCell[], destinations: readonly (readonly SandCell[])[]): SandMovementIntention {
+  return {
+    id,
+    side: 0,
+    anchor: cells[0]!,
+    occupiedCells: cells,
+    movementBudget: 1,
+    candidates: [
+      ...destinations.map((destinationCells) => ({ destinationCells, movementCost: 1 })),
+      { destinationCells: cells, movementCost: 0 },
+    ],
+  }
+}
+
+function assertDependencies(intentions: readonly SandMovementIntention[], accepted: readonly SandResolvedMove[]): void {
+  const moved = new Map(accepted.map((move) => [String(move.id), move]))
+  const origin = new Map<string, string>()
+  for (const intention of intentions) {
+    for (const cell of intention.occupiedCells) origin.set(`${cell.x},${cell.y}`, String(intention.id))
+  }
+  for (const move of accepted) {
+    const retained = new Set(move.fromCells.map((cell) => `${cell.x},${cell.y}`))
+    for (const cell of move.toCells) {
+      const key = `${cell.x},${cell.y}`
+      if (retained.has(key)) continue
+      const ownerId = origin.get(key)
+      if (!ownerId || ownerId === String(move.id)) continue
+      const ownerMove = moved.get(ownerId)
+      expect(ownerMove, `${move.id} entered ${key} held by ${ownerId}`).toBeTruthy()
+      expect(ownerMove!.toCells.some((next) => next.x === cell.x && next.y === cell.y)).toBe(false)
+    }
+  }
+}
