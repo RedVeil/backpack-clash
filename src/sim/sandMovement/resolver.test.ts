@@ -671,6 +671,58 @@ describe('sand movement resolver', () => {
     )
   })
 
+  it('tries the next candidate after a dependency cycle stalls', () => {
+    const field = openField(8, 6)
+    const intentions = [
+      ranked('a', [{ x: 2, y: 2 }], [[{ x: 3, y: 2 }]]),
+      ranked('b', [{ x: 3, y: 2 }], [[{ x: 3, y: 3 }], [{ x: 4, y: 2 }]]),
+      ranked('c', [{ x: 3, y: 3 }], [[{ x: 2, y: 3 }]]),
+      ranked('d', [{ x: 2, y: 3 }], [[{ x: 2, y: 2 }]]),
+    ]
+    const { accepted, diagnostics } = resolveSandMovements(field, intentions, { diagnostics: true })
+    expect(moveDst('b', accepted)).toEqual({ x: 4, y: 2 })
+    expect(accepted.filter((move) => move.id !== 'b')).toEqual([])
+    expect(diagnostics!.cycles.length).toBeGreaterThan(0)
+    expect(diagnostics!.passCount).toBeLessThanOrEqual(4)
+    expect(placementOverlaps(intentions, accepted)).toEqual([])
+  })
+
+  it('stays when a multi-cell contest is lost on a later footprint cell', () => {
+    const field = openField(8, 6)
+    const wide = ranked('wide', [
+      { x: 2, y: 2 },
+      { x: 2, y: 3 },
+    ], [
+      [{ x: 3, y: 2 }, { x: 3, y: 3 }],
+      [{ x: 2, y: 1 }, { x: 2, y: 2 }],
+    ])
+    const rival = west('rival', 4, 3)
+    let calls = 0
+    const { accepted } = resolveSandMovements(field, [wide, rival], {
+      shouldRemainStationary: ({ unit, lostContestTo }) => {
+        calls += 1
+        return unit.id === 'wide' && lostContestTo.id === 'rival'
+      },
+    })
+    expect(calls).toBe(1)
+    expect(moveDst('rival', accepted)).toEqual({ x: 3, y: 3 })
+    expect(accepted.some((move) => move.id === 'wide')).toBe(false)
+    expect(placementOverlaps([wide, rival], accepted)).toEqual([])
+  })
+
+  it('reports a shared cell when a move lands on a unit that stays', () => {
+    const mover = east('p', 1, 1)
+    const parked = stay('q', 2, 1)
+    const overlaps = placementOverlaps([mover, parked], [{
+      id: 'p',
+      candidateIndex: 0,
+      fromCells: [{ x: 1, y: 1 }],
+      toCells: [{ x: 2, y: 1 }],
+      movementCost: 1,
+    }])
+    expect(overlaps).toEqual(['2,1'])
+  })
+
   it('keeps priority and dependencies stable across shuffles of a dense field', () => {
     const rng = createRng(formatSeed(44021))
     for (let trial = 0; trial < 6; trial++) {

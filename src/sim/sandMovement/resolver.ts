@@ -1177,14 +1177,3 @@ export function placementOverlaps(
   }
   return overlaps
 }
-
-export function detectOccupancyOverlaps(occ: Map<string, SandUnitId>): string[] {
-  const seen = new Map<string, SandUnitId>()
-  const overlaps: string[] = []
-  for (const [key, id] of occ) {
-    const prev = seen.get(key)
-    if (prev !== undefined && prev !== id) overlaps.push(key)
-    else seen.set(key, id)
-  }
-  return overlaps
-}
