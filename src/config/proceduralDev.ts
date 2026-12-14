@@ -6,6 +6,7 @@ import {
   FULL_MAP_COMBAT_RULES_V2,
   FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
   PROCEDURAL_COMBAT_RULES,
+  SAND_MOVEMENT_COMBAT_RULES,
   PROVISIONAL_PROCEDURAL_BATTLEFIELD,
   UNIT_ATTACK_RANGES_COMBAT_RULES,
 } from './battlefieldRules'
@@ -323,6 +324,7 @@ function attachFullMap(
       | typeof FULL_MAP_COMBAT_RULES_V2
       | typeof UNIT_ATTACK_RANGES_COMBAT_RULES
       | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
+      | typeof SAND_MOVEMENT_COMBAT_RULES
     width: number
     height: number
     neutralWidth: number
@@ -437,7 +439,7 @@ export function fullMapV2CombatDevelopmentConfig(): GameConfig {
 
 /**
  * E02.9 + E06.1 combined defaults (21×21 + 6 neutral, 54×21 field, unit attack ranges).
- * Active on the procedural-play route.
+ * Flow-field movement. Kept so `/?procedural-play=1&movement=flow` can compare with sand movement.
  */
 export function fullMapDevelopmentConfig(): GameConfig {
   return applyFineGridUnitAttackRanges(attachFullMap(revisedGridCombatDevelopmentConfig(), {
@@ -450,6 +452,24 @@ export function fullMapDevelopmentConfig(): GameConfig {
     landGroups: FULL_MAP_V2_LAND_GROUPS,
     neutralGroups: FULL_MAP_V2_NEUTRAL_GROUPS,
   }))
+}
+
+/**
+ * Procedural-play default: the revised full map, E06.1 attack ranges, and sand-inspired movement.
+ * Unit, building, terrain, and economy numbers match `fullMapDevelopmentConfig()`.
+ */
+export function sandMovementDevelopmentConfig(): GameConfig {
+  const body = fullMapDevelopmentConfig()
+  if (body.territory?.mode !== 'procedural' || !body.territory.battlefield) {
+    throw new Error('Sand movement development config needs a procedural battlefield.')
+  }
+  return {
+    ...body,
+    territory: {
+      ...body.territory,
+      battlefield: { ...body.territory.battlefield, combatRules: SAND_MOVEMENT_COMBAT_RULES },
+    },
+  }
 }
 
 /** Isolated E06.1 regression document on historical E02.8 full-map v1. */

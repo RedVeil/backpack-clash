@@ -1,6 +1,6 @@
 # Sand-inspired simultaneous movement resolver · E06.1c
 
-Status: isolated headless module; not wired into `src/sim/fight.ts` yet.
+Status: used by sand-inspired combat in `src/sim/fight.ts`. Historical combat versions do not call it. See [SAND_COMBAT](SAND_COMBAT.md).
 
 ## Purpose
 

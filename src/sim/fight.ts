@@ -35,7 +35,10 @@ import {
 } from '../battlefield/ranged'
 import { prepareBattle, type BattleCity, type BattlePreparationFailure, type PreparedBattle, type PreparedBuilding, type ProceduralBattle } from './battlePreparation'
 import type { LogicalCell } from '../battlefield/attack'
-import { assertBattleSupported, unitAttackRangesCombatEnabled, UnsupportedBattleModeError } from './battleMode'
+import { assertBattleSupported, sandMovementCombatEnabled, unitAttackRangesCombatEnabled, UnsupportedBattleModeError } from './battleMode'
+import { createNavigationMaskManager, type NavigationBuilding } from '../battlefield/navigation'
+import { blankMemory, stepSandCombat, type SandCombatBuilding, type SandCombatUnit, type SandDebugUnit, type SandMemory } from './sandCombat'
+import type { SandCombatReport } from './observe'
 import {
   canMeleeStrikeFootprints,
   minSquaredCellDistance,
@@ -131,6 +134,8 @@ type Unit = {
   interval: number
   /** Accumulated movement budget in normal-speed tile units. */
   moveAcc: number
+  /** Stable id for sand-inspired movement. Absent on the flow-field path. */
+  sandId?: number
 }
 
 type FlowSet = {
@@ -235,6 +240,8 @@ type TerrainGrid = BattleGrid & {
   /** Cleared at the start of each movement distance group during combat. */
   targetingCache: Map<number, Unit | null> | null
   replay: boolean
+  /** Sand-inspired movement state. Null on every historical combat version. */
+  sand: SandRuntime | null
 }
 type Grid = LegacyGrid | TerrainGrid
 
@@ -363,7 +370,26 @@ function makeTerrainGrid(battle: ProceduralBattle, probe: Probe | null): Terrain
     probe,
     targetingCache: null,
     replay: false,
+    sand: null,
   }
+}
+
+type SandTrace = {
+  intent: UnitIntent
+  target: string
+  targetX: number
+  targetY: number
+  tiles: number[]
+}
+
+type SandRuntime = {
+  manager: ReturnType<typeof createNavigationMaskManager>
+  memory: SandMemory
+  nextId: number
+  debug: boolean
+  traces: Map<number, SandTrace>
+  counters: SandCombatReport
+  debugFrames: readonly SandDebugUnit[] | null
 }
 
 function isLootTarget(rules: SimRules, kind: string): boolean {
@@ -386,6 +412,11 @@ export type ResolveOptions = {
   rules?: SimRules
   /** Required when resolving an unprepared procedural matchup. */
   seed?: string
+  /**
+   * Development-only sand movement overlay.
+   * Historical combat versions ignore it. `/?sand-debug=1` turns it on for procedural play.
+   */
+  sandDebug?: boolean
 }
 
 type RunOptions = ResolveOptions & {
@@ -617,7 +648,7 @@ function emitUnit(grid: Grid, building: SimBuilding, out: Cell) {
   const unitSpec = requireUnit(grid.rules, spec.spawns)
   const combat = resolveUnitAttackFields(grid.rules, unitSpec, unitSpec.role)
   const pos = center(out.x, out.y)
-  grid.units.push({
+  const unit: Unit = {
     side: building.side,
     kind: spec.spawns as UnitKind,
     role: unitSpec.role,
@@ -636,7 +667,9 @@ function emitUnit(grid: Grid, building: SimBuilding, out: Cell) {
     damage: unitSpec.damage,
     interval: unitSpec.interval,
     moveAcc: 0,
-  })
+  }
+  if (grid.mode === 'procedural' && grid.sand) noteSandSpawn(grid, unit, out)
+  grid.units.push(unit)
   paintUnits(grid)
 }
 
@@ -688,6 +721,232 @@ function pulseEco(rules: SimRules, building: SimBuilding, gold: [number, number]
   gold[building.side] += amount
 }
 
+function noteSandRangedShot(grid: TerrainGrid, kind: Unit['attackKind']): void {
+  if (kind !== 'ranged' || !grid.probe) return
+  const meter = grid.probe.observation.meter.ranged
+  if (meter) meter.shots += 1
+}
+
+function emptySandReport(): SandCombatReport {
+  return {
+    successfulSteps: 0,
+    rejectedIntentions: 0,
+    stationaryBlockers: 0,
+    contestedDestinations: 0,
+    alternativeMovements: 0,
+    dependencyLinks: 0,
+    resolverPasses: 0,
+    occupancySafeguardActivations: 0,
+    atomicExecutionFailures: 0,
+    targetDeprioritizations: 0,
+    trappedExcluded: 0,
+    excludedSpawns: 0,
+    missingForwardRoutes: 0,
+    maskRegenerations: 0,
+    aggroMs: 0,
+    movementMs: 0,
+    maskMs: 0,
+  }
+}
+
+function sandNavigationBuildings(grid: TerrainGrid): NavigationBuilding[] {
+  return grid.buildings.map((building, index) => ({
+    side: building.side,
+    cells: grid.footprintIndices[index] ?? [],
+    alive: building.alive,
+  }))
+}
+
+function sandSpawnIndices(grid: TerrainGrid): number[] {
+  const indices: number[] = []
+  for (const building of grid.buildings) {
+    if (!building.alive || !isMilitaryKind(grid.rules, building.kind)) continue
+    const out = worldOutput(grid.rules, building)
+    if (!out) continue
+    if (out.x < 0 || out.y < 0 || out.x >= grid.geometry.width || out.y >= grid.geometry.height) continue
+    indices.push(mapIndex(grid, out.x, out.y))
+  }
+  return indices
+}
+
+function noteMissingRoutes(grid: TerrainGrid): void {
+  const masks = grid.sand?.manager.masks
+  if (!grid.sand || !masks) return
+  if (!masks.diagnostics.bySide[0].forwardRouteExists || !masks.diagnostics.bySide[1].forwardRouteExists) {
+    grid.sand.counters.missingForwardRoutes += 1
+  }
+}
+
+function initSandRuntime(grid: TerrainGrid, debug: boolean): void {
+  const started = performance.now()
+  const manager = createNavigationMaskManager(grid.battlefield, grid.rules.territory.terrain)
+  manager.initialize(sandNavigationBuildings(grid), sandSpawnIndices(grid))
+  grid.sand = {
+    manager,
+    memory: new Map(),
+    nextId: 1,
+    debug,
+    traces: new Map(),
+    counters: emptySandReport(),
+    debugFrames: null,
+  }
+  noteMissingRoutes(grid)
+  grid.sand.counters.maskMs += performance.now() - started
+}
+
+function regenerateSandMasks(grid: TerrainGrid): void {
+  if (!grid.sand) return
+  const started = performance.now()
+  grid.sand.manager.regenerate(sandNavigationBuildings(grid), grid.topologyRev, sandSpawnIndices(grid))
+  grid.sand.counters.maskRegenerations += 1
+  grid.sand.counters.maskMs += performance.now() - started
+  noteMissingRoutes(grid)
+}
+
+function noteSandSpawn(grid: TerrainGrid, unit: Unit, out: Cell): void {
+  if (!grid.sand) return
+  unit.sandId = grid.sand.nextId++
+  const masks = grid.sand.manager.masks
+  const index = mapIndex(grid, out.x, out.y)
+  const excluded = masks !== null && masks.sides[unit.side].advancePermitted[index] !== 1
+  if (excluded) grid.sand.counters.excludedSpawns += 1
+  const row = grid.sand.memory.get(unit.sandId) ?? blankMemory()
+  row.prevX = out.x
+  row.prevY = out.y
+  row.excluded = excluded
+  row.behavior = excluded ? 'escape' : 'advance'
+  grid.sand.memory.set(unit.sandId, row)
+}
+
+function sandBuildings(grid: TerrainGrid): SandCombatBuilding[] {
+  return grid.buildings.map((building) => ({
+    id: building.id,
+    side: building.side,
+    kind: building.kind,
+    alive: building.alive,
+    cells: building.cells,
+    lootTarget: isLootTarget(grid.rules, building.kind),
+    isWall: isWallKind(building.kind),
+  }))
+}
+
+function sandUnits(grid: TerrainGrid): SandCombatUnit[] {
+  const units: SandCombatUnit[] = []
+  for (const unit of grid.units) {
+    if (unit.hp <= 0) continue
+    if (unit.sandId === undefined) noteSandSpawn(grid, unit, unit.cell)
+    units.push({
+      id: unit.sandId!,
+      side: unit.side,
+      order: unit.order,
+      kind: unit.kind,
+      peelToUnits: unit.peelToUnits,
+      attackBuildings: unit.attackBuildings,
+      attackRange: unit.attackRange,
+      acquisitionRange: unit.acquisitionRange,
+      attackKind: unit.attackKind,
+      cell: unit.cell,
+      hp: unit.hp,
+      cooldown: unit.cooldown,
+      speed: unit.speed,
+      damage: unit.damage,
+      interval: unit.interval,
+      moveAcc: unit.moveAcc,
+    })
+  }
+  return units
+}
+
+function runSandPhase(grid: TerrainGrid, tick: number, audit: boolean): boolean {
+  const runtime = grid.sand
+  const masks = runtime?.manager.masks
+  if (!runtime || !masks) return false
+  const missing: [boolean, boolean] = [
+    !masks.diagnostics.bySide[0].forwardRouteExists,
+    !masks.diagnostics.bySide[1].forwardRouteExists,
+  ]
+  const result = stepSandCombat(runtime.memory, {
+    width: grid.geometry.width,
+    height: grid.geometry.height,
+    tick,
+    tickDt: grid.rules.tick,
+    masks,
+    battlefield: grid.battlefield,
+    table: grid.rules.territory.terrain,
+    rangedTerrain: grid.rangedTerrain,
+    terrainAt: (index) => grid.battlefield.terrainAtIndex(index),
+    departureCost: (index) => grid.movement.stepBudgetCost(index) ?? Number.POSITIVE_INFINITY,
+    forwardRouteMissing: missing,
+    debug: runtime.debug,
+  }, sandUnits(grid), sandBuildings(grid))
+  if (result.executionFailed) {
+    runtime.counters.atomicExecutionFailures += 1
+    if (audit) throw new Error(`Sand movement batch rejected: ${result.executionFailure ?? 'unknown'}`)
+  }
+  const byId = new Map<number, Unit>()
+  for (const unit of grid.units) {
+    if (unit.sandId !== undefined) byId.set(unit.sandId, unit)
+  }
+  for (const unit of grid.units) {
+    if (unit.hp <= 0 || unit.sandId === undefined) continue
+    const nextAcc = result.moveAcc.get(unit.sandId)
+    if (nextAcc !== undefined) unit.moveAcc = nextAcc
+    const pos = result.positions.get(unit.sandId)
+    if (pos) {
+      const at = center(pos.x, pos.y)
+      unit.cell = { x: pos.x, y: pos.y }
+      unit.x = at.x
+      unit.y = at.y
+    }
+    const cooldown = result.cooldowns.get(unit.sandId)
+    if (cooldown !== undefined) unit.cooldown = cooldown
+    const trace = result.traces.get(unit.sandId)
+    if (trace) runtime.traces.set(unit.sandId, trace)
+  }
+  const unitDamage: { target: Unit; damage: number; flash: (typeof result.strikes)[number] }[] = []
+  const buildingDamage: { target: SimBuilding; damage: number; flash: (typeof result.strikes)[number]; attacker: Unit }[] = []
+  for (const strike of result.strikes) {
+    const attacker = byId.get(strike.attackerId)
+    if (!attacker || attacker.hp <= 0) continue
+    if (strike.unitId !== undefined) {
+      const target = byId.get(strike.unitId)
+      if (target && target.hp > 0) unitDamage.push({ target, damage: strike.damage, flash: strike })
+    }
+    if (strike.buildingId) {
+      const target = grid.buildings.find((building) => building.alive && building.id === strike.buildingId && building.side !== attacker.side)
+      if (target) buildingDamage.push({ target, damage: strike.damage, flash: strike, attacker })
+    }
+  }
+  for (const hit of unitDamage) {
+    hit.target.hp -= hit.damage
+    recordAttackFlash(grid, byId.get(hit.flash.attackerId)!, hit.target.x, hit.target.y, hit.flash.kind)
+    noteSandRangedShot(grid, hit.flash.kind)
+  }
+  let dirty = false
+  for (const hit of buildingDamage) {
+    hit.target.hp -= hit.damage
+    recordAttackFlash(grid, hit.attacker, hit.flash.toX, hit.flash.toY, hit.flash.kind)
+    noteSandRangedShot(grid, hit.flash.kind)
+    if (hit.target.hp <= 0 && hit.target.alive) dirty = true
+  }
+  const report = runtime.counters
+  report.successfulSteps += result.counters.successfulSteps
+  report.rejectedIntentions += result.counters.rejectedIntentions
+  report.stationaryBlockers += result.counters.stationaryBlockers
+  report.contestedDestinations += result.counters.contestedDestinations
+  report.alternativeMovements += result.counters.alternativeMovements
+  report.dependencyLinks += result.counters.dependencyLinks
+  report.resolverPasses += result.counters.resolverPasses
+  report.occupancySafeguardActivations += result.counters.occupancySafeguardActivations
+  report.targetDeprioritizations += result.counters.targetDeprioritizations
+  report.trappedExcluded += result.counters.trappedExcluded
+  report.aggroMs += result.counters.aggroMs
+  report.movementMs += result.counters.movementMs
+  if (grid.probe) grid.probe.observation.meter.targetingMs += result.counters.aggroMs
+  if (runtime.debug) runtime.debugFrames = result.debugUnits
+  return dirty
+}
+
 function runSiege(
   player: BattleCity, enemy: BattleCity, options: RunOptions, rules: SimRules, prepared?: ProceduralBattle,
 ): FightResult {
@@ -715,7 +974,9 @@ function runSiege(
 
   paint(grid)
   paintUnits(grid)
-  rebuildFields(grid, false, probe)
+  const sandOn = grid.mode === 'procedural' && sandMovementCombatEnabled(rules)
+  if (sandOn && grid.mode === 'procedural') initSandRuntime(grid, options.sandDebug === true)
+  else rebuildFields(grid, false, probe)
   if (probe) {
     probe.observation.geometry = {
       width: grid.geometry.width, height: grid.geometry.height,
@@ -783,33 +1044,38 @@ function runSiege(
     if (audit) assertMovementInvariants(grid, ticks, 'spawn')
 
     let dirty = false
-    rebuildFields(grid, true, probe)
-    // Digest before movement. Death ticks are hashed even when this tick is not
-    // a sample, because a later rebuild would overwrite the fields units used.
     let directed: FlowDigest[] | null = null
-    if (probe && WATCH_TICKS.has(ticks)) directed = digestGrid(grid)
-    resetTargetingCache(grid)
-    const slotsStarted = probe ? performance.now() : 0
-    const slots = assignAttackSlots(grid)
-    if (probe) {
-      probe.observation.meter.attackSlotsMs += performance.now() - slotsStarted
-      probe.observation.meter.attackSlotsCalls += 1
-    }
-    // Equal remaining distance used to fall through to array order, which is
-    // player-spawned units first. Those units moved before their mirrors and
-    // changed the later melee check. Same-distance units now plan together.
     grid.attackFlashes = []
     const movementStarted = probe ? performance.now() : 0
-    if (resolveUnits(grid, slots, probe)) dirty = true
+    if (sandOn && grid.mode === 'procedural' && grid.sand) {
+      if (runSandPhase(grid, ticks, audit)) dirty = true
+    } else {
+      rebuildFields(grid, true, probe)
+      // Digest before movement. Death ticks are hashed even when this tick is not
+      // a sample, because a later rebuild would overwrite the fields units used.
+      if (probe && WATCH_TICKS.has(ticks)) directed = digestGrid(grid)
+      resetTargetingCache(grid)
+      const slotsStarted = probe ? performance.now() : 0
+      const slots = assignAttackSlots(grid)
+      if (probe) {
+        probe.observation.meter.attackSlotsMs += performance.now() - slotsStarted
+        probe.observation.meter.attackSlotsCalls += 1
+      }
+      // Equal remaining distance used to fall through to array order, which is
+      // player-spawned units first. Those units moved before their mirrors and
+      // changed the later melee check. Same-distance units now plan together.
+      if (resolveUnits(grid, slots, probe)) dirty = true
+    }
     if (probe) probe.observation.meter.movementMs += performance.now() - movementStarted
     paintUnits(grid)
     if (audit) assertMovementInvariants(grid, ticks, 'move')
     const died = killBuildings(grid, t, keepAt, probe, ticks)
     if (died) dirty = true
-    if (probe && dirty && !directed) directed = digestGrid(grid)
+    if (probe && dirty && !directed && !(sandOn && grid.mode === 'procedural' && grid.sand)) directed = digestGrid(grid)
     if (dirty) {
       paint(grid)
-      rebuildFields(grid, false, probe)
+      if (sandOn && grid.mode === 'procedural' && grid.sand) regenerateSandMasks(grid)
+      else rebuildFields(grid, false, probe)
     }
     if (replay) frames.push(snapshot(t, grid, player, enemy))
     const reason = finished()
@@ -829,6 +1095,7 @@ function runSiege(
   }
 
   if (probe) {
+    if (grid.mode === 'procedural' && grid.sand) probe.observation.sand = { ...grid.sand.counters }
     probe.observation.endGold = [gold[0], gold[1]]
     probe.observation.meter.ticks = ticks
     probe.observation.meter.totalMs = performance.now() - started
@@ -877,7 +1144,7 @@ export function resolveSiege(player: City, enemy: City, options: ResolveOptions 
 /** Resolve exactly the field prepared by the activation path. */
 export function resolvePreparedSiege(
   battle: ProceduralBattle,
-  options: Pick<ResolveOptions, 'duration' | 'replay' | 'audit'> = {},
+  options: Pick<ResolveOptions, 'duration' | 'replay' | 'audit' | 'sandDebug'> = {},
 ): FightResult {
   assertBattleSupported(battle.rules)
   return runSiege(battle.cities[0], battle.cities[1], options, battle.rules, battle)
@@ -899,7 +1166,7 @@ export function observeSiege(
 /** Observe an already prepared matchup, including unactivated development scenarios. */
 export function observePreparedSiege(
   battle: PreparedBattle,
-  options: Pick<ResolveOptions, 'duration' | 'replay' | 'audit'> = {},
+  options: Pick<ResolveOptions, 'duration' | 'replay' | 'audit' | 'sandDebug'> = {},
 ): { result: FightResult; observation: FightObservation } {
   if (!import.meta.env.DEV || battle.mode !== 'procedural') {
     throw new Error('The movement harness requires a prepared procedural battle in development mode.')
@@ -2544,6 +2811,9 @@ function emptyTrace(unit: Unit): Trace {
 
 /** Same priority as the tick: seek units, else attack slot, else flow field. */
 function traceUnit(grid: Grid, unit: Unit, slots: Map<Unit, AttackSlot>): Trace {
+  if (grid.mode === 'procedural' && grid.sand && unit.sandId !== undefined) {
+    return grid.sand.traces.get(unit.sandId) ?? emptyTrace(unit)
+  }
   if (shouldSeekUnits(unit)) {
     let foe: Unit | null = null
     if (unitAttackRangesCombatEnabled(grid.rules)) {
@@ -2666,7 +2936,7 @@ function packAttackVisuals(grid: Grid, side: 0 | 1) {
 }
 
 function snapshot(t: number, grid: Grid, player: BattleCity, enemy: BattleCity): FightFrame {
-  const slots = assignAttackSlots(grid)
+  const slots = grid.mode === 'procedural' && grid.sand ? new Map<Unit, AttackSlot>() : assignAttackSlots(grid)
   const playerUnits = packSide(grid, 0, slots)
   const enemyUnits = packSide(grid, 1, slots)
   return {
@@ -2697,6 +2967,24 @@ function snapshot(t: number, grid: Grid, player: BattleCity, enemy: BattleCity):
       path: enemyUnits.path,
       attacks: packAttackVisuals(grid, 1),
     },
+    ...(grid.mode === 'procedural' && grid.sand?.debug && grid.sand.debugFrames
+      ? { sand: grid.sand.debugFrames.map((unit) => ({
+        id: unit.id,
+        side: unit.side,
+        x: unit.x,
+        y: unit.y,
+        behavior: unit.behavior,
+        hasAggro: unit.hasAggro,
+        aggroX: unit.aggroX,
+        aggroY: unit.aggroY,
+        acquisitionRange: unit.acquisitionRange,
+        attackRange: unit.attackRange,
+        candidates: unit.candidates,
+        moved: unit.moved,
+        repeatedFailures: unit.repeatedFailures,
+        excluded: unit.excluded,
+      })) }
+      : {}),
   }
 }
 
@@ -2760,7 +3048,7 @@ function sampleTick(
 }
 
 function fillUnits(grid: Grid, sample: TickSample) {
-  const slots = assignAttackSlots(grid)
+  const slots = grid.mode === 'procedural' && grid.sand ? new Map<Unit, AttackSlot>() : assignAttackSlots(grid)
   let checksum = 2166136261
   let playerUnits = 0
   let enemyUnits = 0
@@ -2776,7 +3064,8 @@ function fillUnits(grid: Grid, sample: TickSample) {
       else enemyUnits += 1
     }
     const tile = tileOf(unit)
-    const flowKind = living ? activeFlowKind(grid, unit) : null
+    const sandActive = grid.mode === 'procedural' && grid.sand !== null
+    const flowKind = living && !sandActive ? activeFlowKind(grid, unit) : null
     let nextX = -1
     let nextY = -1
     let dist = -1

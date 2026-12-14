@@ -3,6 +3,7 @@ import {
   FULL_MAP_COMBAT_RULES_V2,
   FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
   isFullMapCombatRules,
+  isSandMovementCombatRules,
   isUnitAttackRangesCombatRules,
   PROCEDURAL_COMBAT_RULES,
 } from '../config/battlefieldRules'
@@ -67,11 +68,14 @@ function verifyFightSummary(record: BattleRecord, fight: FightResult): void {
 }
 
 async function reconstruct(library: SnapshotLibrary, record: BattleRecord): Promise<ReplayResult> {
-  const fixed = isFullMapCombatRules(record.rulesVersion) || isUnitAttackRangesCombatRules(record.rulesVersion)
+  const fixed = isFullMapCombatRules(record.rulesVersion)
+    || isUnitAttackRangesCombatRules(record.rulesVersion)
+    || isSandMovementCombatRules(record.rulesVersion)
   const procedural = fixed || record.rulesVersion === PROCEDURAL_COMBAT_RULES
   const expectedGenerator = fixed
     ? (record.rulesVersion === FULL_MAP_COMBAT_RULES_V2
         || record.rulesVersion === FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
+        || isSandMovementCombatRules(record.rulesVersion)
       ? FULL_MAP_BATTLEFIELD_VERSION_V2
       : FULL_MAP_BATTLEFIELD_VERSION)
     : BATTLEFIELD_STREAM_VERSION

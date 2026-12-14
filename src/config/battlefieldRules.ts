@@ -23,8 +23,14 @@ export function isFullMapCombatRules(
 /** E06.1 unit attack ranges on the historical compact full-map dev setup. */
 export const UNIT_ATTACK_RANGES_COMBAT_RULES = 'procedural-combat:unit-attack-ranges-v1' as const
 
-/** E02.9 revised-grid full map with E06.1 unit attack ranges (procedural-play). */
+/** E02.9 revised-grid full map with E06.1 unit attack ranges. Kept for comparison and historical replay. */
 export const FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES = 'procedural-combat:full-map-v2-attack-ranges-v1' as const
+
+/**
+ * E06.1d sand-inspired movement on the revised full map, with E06.1 attack geometry.
+ * Default combat rules for the procedural-play development route.
+ */
+export const SAND_MOVEMENT_COMBAT_RULES = 'procedural-combat:full-map-v2-sand-movement-v1' as const
 
 export type SupportedCombatRules =
   | typeof PROCEDURAL_COMBAT_RULES
@@ -32,11 +38,18 @@ export type SupportedCombatRules =
   | typeof FULL_MAP_COMBAT_RULES_V2
   | typeof UNIT_ATTACK_RANGES_COMBAT_RULES
   | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
+  | typeof SAND_MOVEMENT_COMBAT_RULES
 
 export function isUnitAttackRangesCombatRules(
   value: string | undefined,
 ): value is typeof UNIT_ATTACK_RANGES_COMBAT_RULES | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES {
   return value === UNIT_ATTACK_RANGES_COMBAT_RULES || value === FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
+}
+
+export function isSandMovementCombatRules(
+  value: string | undefined,
+): value is typeof SAND_MOVEMENT_COMBAT_RULES {
+  return value === SAND_MOVEMENT_COMBAT_RULES
 }
 
 export type ProceduralBattlefieldConfig = Readonly<{
@@ -60,6 +73,7 @@ function supportedCombatRulesValue(value: unknown): value is SupportedCombatRule
   return value === PROCEDURAL_COMBAT_RULES
     || isFullMapCombatRules(value as string)
     || isUnitAttackRangesCombatRules(value as string)
+    || isSandMovementCombatRules(value as string)
 }
 
 export function validateBattlefieldSection(value: unknown, issues: ConfigIssue[]): void {

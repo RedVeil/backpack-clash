@@ -117,6 +117,11 @@ export type SandResolutionResult = {
   readonly accepted: readonly SandResolvedMove[]
   /** Set when the input footprints or identities cannot be resolved. Accepted moves are empty. */
   readonly invalidReason?: SandInputError
+  /**
+   * Times the final occupancy sweep dropped a mover so finished footprints would not share a cell.
+   * A normal valid battle stays at zero. The count is always reported so callers cannot hide it.
+   */
+  readonly occupancySafeguardActivations: number
   readonly diagnostics?: SandResolutionDiagnostics
 }
 

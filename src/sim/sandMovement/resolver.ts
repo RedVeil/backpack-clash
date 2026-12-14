@@ -247,9 +247,10 @@ export function resolveSandMovements(
     return options.diagnostics
       ? {
           accepted: [],
+          occupancySafeguardActivations: 0,
           diagnostics: emptyDiagnostics(intentions, 0),
         }
-      : { accepted: [] }
+      : { accepted: [], occupancySafeguardActivations: 0 }
   }
 
   let candTotal = 0
@@ -599,7 +600,7 @@ export function resolveSandMovements(
     }
   }
 
-  separateFinalOccupancy(n)
+  const occupancySafeguardActivations = separateFinalOccupancy(n)
   const accepted: SandResolvedMove[] = []
   for (let rank = 0; rank < n; rank++) {
     const u = order[rank]!
@@ -615,7 +616,7 @@ export function resolveSandMovements(
     })
   }
 
-  if (!diag) return { accepted }
+  if (!diag) return { accepted, occupancySafeguardActivations }
 
   const couldNotMove: SandUnitId[] = []
   for (let u = 0; u < n; u++) {
@@ -630,6 +631,7 @@ export function resolveSandMovements(
 
   return {
     accepted,
+    occupancySafeguardActivations,
     diagnostics: {
       passCount,
       submitted: intentions,
@@ -1048,7 +1050,8 @@ function selectWinners(units: number, laterVacates: (u: number, cell: number) =>
 }
 
 /** Drops a mover when a finished footprint would share a cell, so the returned batch is disjoint. */
-function separateFinalOccupancy(units: number): void {
+function separateFinalOccupancy(units: number): number {
+  let drops = 0
   const owner = scratch.bestUnit
   const stampOf = scratch.bestStamp
   const pool = scratch.pool
@@ -1080,7 +1083,7 @@ function separateFinalOccupancy(units: number): void {
       }
       if (conflict >= 0) break
     }
-    if (conflict < 0) return
+    if (conflict < 0) return drops
     const conflictMoved = scratch.status[conflict] === STATUS_MOVED
     const otherMoved = scratch.status[conflictWith] === STATUS_MOVED
     const drop = conflictMoved && !otherMoved
@@ -1092,7 +1095,9 @@ function separateFinalOccupancy(units: number): void {
           : conflictWith
     scratch.status[drop] = STATUS_STAY
     scratch.acceptedAt[drop] = -1
+    drops += 1
   }
+  return drops
 }
 
 function invalidResult(
@@ -1100,10 +1105,11 @@ function invalidResult(
   invalidReason: SandInputError,
   diag: boolean,
 ): SandResolutionResult {
-  if (!diag) return { accepted: [], invalidReason }
+  if (!diag) return { accepted: [], invalidReason, occupancySafeguardActivations: 0 }
   return {
     accepted: [],
     invalidReason,
+    occupancySafeguardActivations: 0,
     diagnostics: emptyDiagnostics(intentions, 0),
   }
 }

@@ -1,6 +1,6 @@
 # E02.9 revised discrete grid resolution
 
-Parent issue [#4](https://github.com/RedVeil/backpack-clash/issues/4). The procedural-play route (`/?procedural-play=1`) loads `fullMapDevelopmentConfig()` (E02.9). Historical E02.8 settings remain as `fullMapV1DevelopmentConfig()`.
+Parent issue [#4](https://github.com/RedVeil/backpack-clash/issues/4). The procedural-play route (`/?procedural-play=1`) loads `sandMovementDevelopmentConfig()` (E02.9 geography plus E06.1d movement). `fullMapDevelopmentConfig()` remains the flow-field comparison document. Historical E02.8 settings remain as `fullMapV1DevelopmentConfig()`.
 
 ## Versions
 
