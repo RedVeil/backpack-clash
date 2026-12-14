@@ -26,6 +26,11 @@ describe('resolveRegisteredSceneKeys', () => {
     expect(keysFor('procedural-play=1')).toContain('procedural-play')
   })
 
+  it('registers navigation mask development view', () => {
+    expect(keysFor('navigation-masks=1')).toEqual(['navigation-masks-dev', 'fight', 'procedural-play'])
+    assertUniqueKeys('navigation-masks=1')
+  })
+
   it('registers procedural combat fixture entry', () => {
     expect(keysFor('procedural-combat=1')).toEqual(['combat-demo', 'fight', 'procedural-play'])
     assertUniqueKeys('procedural-combat=1')

@@ -4,6 +4,7 @@ export type RegisteredSceneKey =
   | 'procedural-play'
   | 'combat-demo'
   | 'territory-dev'
+  | 'navigation-masks-dev'
 
 /** Pure route resolution: every key appears at most once. */
 export function resolveRegisteredSceneKeys(
@@ -14,10 +15,13 @@ export function resolveRegisteredSceneKeys(
   const fixture = dev && searchParams.get('procedural-combat') === '1'
   const territory = dev ? searchParams.get('procedural-territory') : null
   const proceduralPlay = dev && searchParams.get('procedural-play') === '1'
+  const navigationMasks = dev && searchParams.get('navigation-masks') === '1'
 
   const keys: RegisteredSceneKey[] = []
 
-  if (fixture || replay !== null) {
+  if (navigationMasks) {
+    keys.push('navigation-masks-dev')
+  } else if (fixture || replay !== null) {
     keys.push('combat-demo')
   } else if (proceduralPlay) {
     keys.push('procedural-play')
