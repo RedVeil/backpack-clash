@@ -13,3 +13,11 @@ export const SAND_TARGET_QUIET_TICKS = 8
 
 /** Same tolerance the flow-field fight uses when comparing movement budget. */
 export const SAND_MOVE_BUDGET_TOLERANCE = 1e-9
+
+/**
+ * Successful ordinary steps between preferred centerward corrections
+ * while a unit is outside the opposing HQ band.
+ * Each unit's phase is its id modulo this interval, so a cohort does not step sideways together.
+ * Provisional. The band is a soft preference, not a lane restriction.
+ */
+export const SAND_HQ_CENTERWARD_INTERVAL = 3

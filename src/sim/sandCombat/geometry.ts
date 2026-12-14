@@ -87,6 +87,14 @@ export function meleeAggroClear(world: SandWorld, from: SandCombatCell, to: Sand
 
 /** Ranged aggro uses the existing ranged LOS rules. Water does not block. Units do not block. */
 export function rangedAggroClear(world: SandWorld, attacker: SandCombatUnit, to: SandCombatCell): boolean {
+  const occupant = world.buildingAt.get(cellIndex(world.field.width, to.x, to.y))
+  // The building being acquired is the shot's target, so its own cell is not a sight blocker.
+  const targetBuilding = (world.field.revision ?? 1) >= 2
+    && occupant
+    && occupant.alive
+    && occupant.side !== attacker.side
+    ? { side: occupant.side, id: occupant.id }
+    : undefined
   const sight = checkRangedEligibility(
     world.field.battlefield,
     { origin: endpoint(attacker.cell), target: endpoint(to) },
@@ -99,6 +107,7 @@ export function rangedAggroClear(world: SandWorld, attacker: SandCombatUnit, to:
       },
       shooterSide: attacker.side,
       shootOverFriendlyWalls: false,
+      targetBuilding,
     },
   )
   return sight.eligible

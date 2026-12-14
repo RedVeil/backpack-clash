@@ -6,7 +6,8 @@ Prepared procedural combat opts into unit attack ranges through:
 |---|---|
 | `procedural-combat:unit-attack-ranges-v1` | Isolated E06.1 regression on historical E02.8 full-map v1 (`unitAttackRangesDevelopmentConfig()`). |
 | `procedural-combat:full-map-v2-attack-ranges-v1` | E02.9 revised grid **plus** E06.1 flow-field movement (`fullMapDevelopmentConfig()`, `/?procedural-play=1&movement=flow`). |
-| `procedural-combat:full-map-v2-sand-movement-v1` | Same attack geometry with sand-inspired movement (`sandMovementDevelopmentConfig()`, procedural-play default). See [SAND_COMBAT](SAND_COMBAT.md). |
+| `procedural-combat:full-map-v2-sand-movement-v1` | E06.1d sand-inspired movement. Recorded battles keep this id. See [SAND_COMBAT](SAND_COMBAT.md). |
+| `procedural-combat:full-map-v2-sand-movement-v2` | Same attack geometry. Local building fallback and HQ-band movement (`sandMovementDevelopmentConfig()`, procedural-play default). |
 
 Legacy lane combat, `procedural-combat:v1`, `procedural-combat:full-map-v1`, and `procedural-combat:full-map-v2` keep the prior melee gate and acquisition radii (`fullMapV2CombatDevelopmentConfig()` for v2-only historical benchmarks).
 

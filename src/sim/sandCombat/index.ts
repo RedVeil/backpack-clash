@@ -1,4 +1,5 @@
-export { SAND_TARGET_FAIL_THRESHOLD, SAND_TARGET_QUIET_TICKS } from './constants'
+export { SAND_HQ_CENTERWARD_INTERVAL, SAND_TARGET_FAIL_THRESHOLD, SAND_TARGET_QUIET_TICKS } from './constants'
+export { opposingHqBands } from './hqBand'
 export { stepSandCombat } from './step'
 export {
   blankMemory,
@@ -8,6 +9,7 @@ export {
   type SandCombatTickResult,
   type SandCombatUnit,
   type SandDebugUnit,
+  type SandHqBand,
   type SandMemory,
   type SandTickCounters,
   type SandUnitMemory,

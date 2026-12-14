@@ -156,6 +156,11 @@ export type SandFrameUnit = {
   readonly moved: boolean
   readonly repeatedFailures: boolean
   readonly excluded: boolean
+  readonly centerward: boolean
+  readonly buildingFallback: boolean
+  readonly bypass: 'up' | 'down' | 'none'
+  readonly bandMin: number
+  readonly bandMax: number
 }
 
 export type FightOutcome = 'win' | 'loss' | 'draw'

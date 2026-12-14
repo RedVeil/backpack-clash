@@ -28,9 +28,19 @@ export const FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES = 'procedural-combat:full-ma
 
 /**
  * E06.1d sand-inspired movement on the revised full map, with E06.1 attack geometry.
- * Default combat rules for the procedural-play development route.
+ * Recorded battles keep this id and its original targeting and bypass ties.
  */
 export const SAND_MOVEMENT_COMBAT_RULES = 'procedural-combat:full-map-v2-sand-movement-v1' as const
+
+/**
+ * E06.1e.1 corrections on the E06.1d movement architecture.
+ * Local building fallback and HQ-band advancement. Procedural-play default.
+ */
+export const SAND_MOVEMENT_COMBAT_RULES_V2 = 'procedural-combat:full-map-v2-sand-movement-v2' as const
+
+export type SandMovementCombatRules =
+  | typeof SAND_MOVEMENT_COMBAT_RULES
+  | typeof SAND_MOVEMENT_COMBAT_RULES_V2
 
 export type SupportedCombatRules =
   | typeof PROCEDURAL_COMBAT_RULES
@@ -39,6 +49,7 @@ export type SupportedCombatRules =
   | typeof UNIT_ATTACK_RANGES_COMBAT_RULES
   | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
   | typeof SAND_MOVEMENT_COMBAT_RULES
+  | typeof SAND_MOVEMENT_COMBAT_RULES_V2
 
 export function isUnitAttackRangesCombatRules(
   value: string | undefined,
@@ -48,8 +59,15 @@ export function isUnitAttackRangesCombatRules(
 
 export function isSandMovementCombatRules(
   value: string | undefined,
-): value is typeof SAND_MOVEMENT_COMBAT_RULES {
-  return value === SAND_MOVEMENT_COMBAT_RULES
+): value is SandMovementCombatRules {
+  return value === SAND_MOVEMENT_COMBAT_RULES || value === SAND_MOVEMENT_COMBAT_RULES_V2
+}
+
+/** 1 keeps E06.1d targeting and the downward bypass tie. 2 is the corrected ruleset. */
+export function sandMovementRevision(value: string | undefined): 1 | 2 | null {
+  if (value === SAND_MOVEMENT_COMBAT_RULES_V2) return 2
+  if (value === SAND_MOVEMENT_COMBAT_RULES) return 1
+  return null
 }
 
 export type ProceduralBattlefieldConfig = Readonly<{

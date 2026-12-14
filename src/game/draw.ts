@@ -735,6 +735,16 @@ export function linkedNeighborKeys(
 
 /** Sand-movement debug. Drawn only when a frame recorded it and the paths toggle is on. */
 export function drawSandDebug(graphics: Phaser.GameObjects.Graphics, units: readonly SandFrameUnit[]) {
+  const bands = new Set<string>()
+  for (const unit of units) {
+    if (unit.bandMin < 0 || unit.bandMax < unit.bandMin) continue
+    const key = `${unit.side}:${unit.bandMin}:${unit.bandMax}`
+    if (bands.has(key)) continue
+    bands.add(key)
+    const color = unit.side === 0 ? 0xe07a5f : 0x7dce7a
+    graphics.fillStyle(color, 0.12)
+    graphics.fillRect(0, unit.bandMin * TILE, 80 * TILE, (unit.bandMax - unit.bandMin + 1) * TILE)
+  }
   for (const unit of units) {
     const color = unit.side === 0 ? 0xe07a5f : 0x7dce7a
     const cx = unit.x * TILE + TILE * 0.5
@@ -744,11 +754,23 @@ export function drawSandDebug(graphics: Phaser.GameObjects.Graphics, units: read
       graphics.strokeCircle(cx, cy, unit.acquisitionRange * TILE)
       graphics.lineStyle(1, 0xffc107, 0.8)
       graphics.strokeCircle(cx, cy, Math.max(TILE * 0.2, unit.attackRange * TILE))
-      graphics.lineStyle(1, color, 0.9)
+      graphics.lineStyle(1, unit.buildingFallback ? 0xffab00 : color, 0.9)
       graphics.beginPath()
       graphics.moveTo(cx, cy)
       graphics.lineTo(unit.aggroX * TILE + TILE * 0.5, unit.aggroY * TILE + TILE * 0.5)
       graphics.strokePath()
+      if (unit.buildingFallback) {
+        graphics.lineStyle(2, 0xffab00, 1)
+        graphics.strokeRect(unit.aggroX * TILE + 2, unit.aggroY * TILE + 2, TILE - 4, TILE - 4)
+      }
+    }
+    if (unit.centerward) {
+      graphics.lineStyle(2, 0x42a5f5, 1)
+      graphics.lineBetween(cx, cy - 6, cx, cy + 6)
+    }
+    if (unit.bypass === 'up' || unit.bypass === 'down') {
+      graphics.fillStyle(0xffffff, 0.9)
+      graphics.fillCircle(cx, cy + (unit.bypass === 'down' ? 5 : -5), 2)
     }
     graphics.lineStyle(1, unit.moved ? 0xffffff : 0x888888, 0.9)
     for (const candidate of unit.candidates) {

@@ -3,7 +3,6 @@ import {
   FULL_MAP_COMBAT_RULES,
   FULL_MAP_COMBAT_RULES_V2,
   FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
-  SAND_MOVEMENT_COMBAT_RULES,
   UNIT_ATTACK_RANGES_COMBAT_RULES,
   isFullMapCombatRules,
   isSandMovementCombatRules,
@@ -101,7 +100,7 @@ export function validateTerritorySection(
       || (!isFullMapCombatRules(field.combatRules) && !isUnitAttackRangesCombatRules(field.combatRules) && !isSandMovementCombatRules(field.combatRules))
       || (field.combatRules === FULL_MAP_COMBAT_RULES_V2 && fullMap.version !== FULL_MAP_VERSION_V2)
       || (field.combatRules === FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES && fullMap.version !== FULL_MAP_VERSION_V2)
-      || (field.combatRules === SAND_MOVEMENT_COMBAT_RULES && fullMap.version !== FULL_MAP_VERSION_V2)
+      || (isSandMovementCombatRules(field.combatRules) && fullMap.version !== FULL_MAP_VERSION_V2)
       || (field.combatRules === FULL_MAP_COMBAT_RULES && fullMap.version !== FULL_MAP_VERSION)
       || (field.combatRules === UNIT_ATTACK_RANGES_COMBAT_RULES && fullMap.version !== FULL_MAP_VERSION)
       || fullMap.width > limits.maxWidth || fullMap.height > limits.maxHeight ||
