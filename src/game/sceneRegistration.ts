@@ -6,6 +6,7 @@ import { resolveRegisteredSceneKeys, type RegisteredSceneKey } from './sceneEntr
 import { territoryDevModules } from './territory/devModules'
 import { ProceduralPlayScene } from './territory/play/scene'
 import { TerritoryScene } from './territory/scene'
+import { NavigationMaskDevScene } from './navigationMaskDevScene'
 
 export type { RegisteredSceneKey } from './sceneEntryKeys'
 export { resolveRegisteredSceneKeys } from './sceneEntryKeys'
@@ -14,6 +15,7 @@ export type SceneRegistrationEntry =
   | typeof BuildScene
   | typeof FightScene
   | typeof ProceduralPlayScene
+  | typeof NavigationMaskDevScene
   | Phaser.Scene
 
 export type GameSceneRegistration = {
@@ -45,6 +47,8 @@ export function resolveGameSceneRegistration(
           territory === 'expanded' ? 'expanded' : 'small',
           territoryDevModules(searchParams.get('territory-module')),
         )
+      case 'navigation-masks-dev':
+        return NavigationMaskDevScene
     }
   })
 
