@@ -57,3 +57,13 @@ Implemented on the procedural-play route: 21×21 purchasable maps, 6×21 neutral
 Implemented on the development procedural-play route after the E02.7 playtest correction. The route generates each player's full terrain once per run and switches the Land category to permanent individual tile unlocks. Battles combine the two complete maps and use the existing terrain-aware combat system. Snapshot schema 3 captures the full geography and ownership. E02.2–E02.6 parcel generation, offers, UI and variable terrain assembly are historical paths retained for fixtures and replay. The shipped legacy route remains available. Reward selection and durable in-progress run saves remain future work. [Architecture and verification](../architecture/FULL_MAP_TERRITORY.md)
 
 E00.2 audit additions (see [BASELINE](../architecture/BASELINE.md), [MIGRATION_PLAN](MIGRATION_PLAN.md)): E01.3 shared build commands are in [COMMANDS](../architecture/COMMANDS.md) (required before E02 placement changes and E09 AI); E01.4 mirrored-city symmetry regression test and runtime benchmark (required before E08–E10 metrics). E00.3a is the harness for that gate: [BENCHMARK](../architecture/BENCHMARK.md) records timings, and `src/sim/regression/reference.ts` locks battle results. E00.3d corrects the side bias those locks were holding; the contract and the outcome diffs are in [SYMMETRY](../architecture/SYMMETRY.md). E03 includes rival budget rework, since rivals depend on in-fight gold. Flow-field performance gates E02/E06 map growth. Before each subsequent epic, write concrete acceptance cases and resolve open design choices rather than asking an agent to implement the entire epic.
+
+### E06.1 combat movement
+
+| Slice | Status and scope | Depends on |
+|---|---|---|
+| E06.1 | Implemented. Per-unit attack kind, range, and acquisition range. [UNIT_ATTACK_RANGES](../architecture/UNIT_ATTACK_RANGES.md). | E02.5e |
+| E06.1b | Implemented. Shared directional navigation masks. [NAVIGATION_MASKS](../architecture/NAVIGATION_MASKS.md). | E06.1 |
+| E06.1c | Implemented. Simultaneous movement resolver. [SAND_MOVEMENT_RESOLVER](../architecture/SAND_MOVEMENT_RESOLVER.md). | E06.1b |
+| E06.1d | Implemented for the procedural-play route. Sand-inspired combat: directional advance, shared masks, local aggro, one global resolution, and atomic steps. Rules id `procedural-combat:full-map-v2-sand-movement-v1`. Flow-field combat remains available at `/?procedural-play=1&movement=flow`. [SAND_COMBAT](../architecture/SAND_COMBAT.md). | E06.1b, E06.1c |
+| E06.1e | Not started. Balance and performance of the sand movement system. | E06.1d |

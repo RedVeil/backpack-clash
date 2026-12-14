@@ -1,7 +1,9 @@
 export {
   FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES,
   PROVISIONAL_PROCEDURAL_BATTLEFIELD,
+  SAND_MOVEMENT_COMBAT_RULES,
   UNIT_ATTACK_RANGES_COMBAT_RULES,
+  isSandMovementCombatRules,
   isUnitAttackRangesCombatRules,
   type ProceduralBattlefieldConfig,
   type SupportedCombatRules,
@@ -30,6 +32,7 @@ export {
   applyCompactUnitAttackRanges,
   stripUnitAttackFields,
   fullMapDevelopmentConfig,
+  sandMovementDevelopmentConfig,
   fullMapV1DevelopmentConfig,
   fullMapV2CombatDevelopmentConfig,
   proceduralCombatDevelopmentConfig,

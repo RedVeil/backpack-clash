@@ -132,6 +132,26 @@ export type TickSample = {
   marks: UnitMarkSample[]
 }
 
+export type SandCombatReport = {
+  successfulSteps: number
+  rejectedIntentions: number
+  stationaryBlockers: number
+  contestedDestinations: number
+  alternativeMovements: number
+  dependencyLinks: number
+  resolverPasses: number
+  occupancySafeguardActivations: number
+  atomicExecutionFailures: number
+  targetDeprioritizations: number
+  trappedExcluded: number
+  excludedSpawns: number
+  missingForwardRoutes: number
+  maskRegenerations: number
+  aggroMs: number
+  movementMs: number
+  maskMs: number
+}
+
 export type FightObservation = {
   meter: FightMeter
   geometry: { width: number; height: number; costScale: number }
@@ -139,6 +159,8 @@ export type FightObservation = {
   endGold: [number, number]
   deaths: BuildingDeath[]
   samples: TickSample[]
+  /** Present for sand-inspired combat. Historical observations omit it. */
+  sand?: SandCombatReport
 }
 
 export type Probe = {

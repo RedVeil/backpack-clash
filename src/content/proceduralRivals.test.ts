@@ -11,6 +11,7 @@ const profileKinds = {
   military: ['barracks', 'workshop'],
   defensive: ['tower', 'wall'],
   mixed: ['barracks', 'farm'],
+  ranged: ['archery', 'archery'],
 } as const
 
 describe('procedural opponents', () => {

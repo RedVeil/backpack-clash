@@ -247,9 +247,10 @@ export function resolveSandMovements(
     return options.diagnostics
       ? {
           accepted: [],
+          occupancySafeguardActivations: 0,
           diagnostics: emptyDiagnostics(intentions, 0),
         }
-      : { accepted: [] }
+      : { accepted: [], occupancySafeguardActivations: 0 }
   }
 
   let candTotal = 0
@@ -272,6 +273,9 @@ export function resolveSandMovements(
   const stationaryBlockers: { id: SandUnitId; cell: SandCell; blockerId: SandUnitId }[] = []
   const cycles: { ids: SandUnitId[] }[] = []
   const alternativeAttempts: { id: SandUnitId; candidateIndex: number }[] = []
+  let rejectedCount = 0
+  let stationaryCount = 0
+  let contestedCount = 0
 
   const occ = scratch.occ
   const claim = scratch.claim
@@ -330,6 +334,7 @@ export function resolveSandMovements(
   const indexOf = (cell: number): SandCell => ({ x: cell % width, y: (cell / width) | 0 })
 
   function recordStatic(u: number, fail: number): void {
+    rejectedCount += 1
     if (!diag) return
     const local = cand[u]!
     const reasonName = fail === FAIL_BOUNDS
@@ -342,29 +347,25 @@ export function resolveSandMovements(
   }
 
   function recordAdvance(u: number, why: number): void {
-    if (!diag) return
+    rejectedCount += 1
     const local = cand[u]!
-    rejected.push({
-      id: intentions[u]!.id,
-      candidateIndex: local,
-      reason: rejectionFor(why),
-      detail: blocker[u]! >= 0 ? String(intentions[blocker[u]!]!.id) : undefined,
-    })
-    alternativeAttempts.push({ id: intentions[u]!.id, candidateIndex: local })
     if (why === REASON_BLOCKED && blocker[u]! >= 0) {
-      const k = scratch.candStart[u]! + local
-      const cell = scratch.acqCount[k]! > 0
-        ? indexOf(scratch.pool[scratch.acqStart[k]!]!)
-        : intentions[u]!.anchor
-      stationaryBlockers.push({
-        id: intentions[u]!.id,
-        cell,
-        blockerId: intentions[blocker[u]!]!.id,
-      })
-      dependencyFailures.push({
-        id: intentions[u]!.id,
-        blockedBy: intentions[blocker[u]!]!.id,
-      })
+      stationaryCount += 1
+      if (diag) {
+        const k = scratch.candStart[u]! + local
+        const cell = scratch.acqCount[k]! > 0
+          ? indexOf(scratch.pool[scratch.acqStart[k]!]!)
+          : intentions[u]!.anchor
+        stationaryBlockers.push({
+          id: intentions[u]!.id,
+          cell,
+          blockerId: intentions[blocker[u]!]!.id,
+        })
+        dependencyFailures.push({
+          id: intentions[u]!.id,
+          blockedBy: intentions[blocker[u]!]!.id,
+        })
+      }
     }
     if (why === REASON_CONTEST) {
       const k = scratch.candStart[u]! + local
@@ -372,14 +373,25 @@ export function resolveSandMovements(
         const cellIndex = scratch.pool[scratch.acqStart[k]!]!
         const winner = claim[cellIndex]!
         if (winner >= 0 && winner !== u) {
-          contested.push({
-            cell: indexOf(cellIndex),
-            winnerId: intentions[winner]!.id,
-            loserId: intentions[u]!.id,
-          })
+          contestedCount += 1
+          if (diag) {
+            contested.push({
+              cell: indexOf(cellIndex),
+              winnerId: intentions[winner]!.id,
+              loserId: intentions[u]!.id,
+            })
+          }
         }
       }
     }
+    if (!diag) return
+    rejected.push({
+      id: intentions[u]!.id,
+      candidateIndex: local,
+      reason: rejectionFor(why),
+      detail: blocker[u]! >= 0 ? String(intentions[blocker[u]!]!.id) : undefined,
+    })
+    alternativeAttempts.push({ id: intentions[u]!.id, candidateIndex: local })
   }
 
   function advance(u: number, why: number): void {
@@ -398,6 +410,7 @@ export function resolveSandMovements(
           })
         ) {
           status[u] = STATUS_STAY
+          rejectedCount += 1
           if (diag) {
             rejected.push({
               id: intentions[u]!.id,
@@ -599,7 +612,7 @@ export function resolveSandMovements(
     }
   }
 
-  separateFinalOccupancy(n)
+  const occupancySafeguardActivations = separateFinalOccupancy(n)
   const accepted: SandResolvedMove[] = []
   for (let rank = 0; rank < n; rank++) {
     const u = order[rank]!
@@ -615,7 +628,13 @@ export function resolveSandMovements(
     })
   }
 
-  if (!diag) return { accepted }
+  const counts = {
+    passCount,
+    rejected: rejectedCount,
+    stationaryBlockers: stationaryCount,
+    contested: contestedCount,
+  }
+  if (!diag) return { accepted, occupancySafeguardActivations, counts }
 
   const couldNotMove: SandUnitId[] = []
   for (let u = 0; u < n; u++) {
@@ -630,6 +649,8 @@ export function resolveSandMovements(
 
   return {
     accepted,
+    occupancySafeguardActivations,
+    counts,
     diagnostics: {
       passCount,
       submitted: intentions,
@@ -1048,7 +1069,8 @@ function selectWinners(units: number, laterVacates: (u: number, cell: number) =>
 }
 
 /** Drops a mover when a finished footprint would share a cell, so the returned batch is disjoint. */
-function separateFinalOccupancy(units: number): void {
+function separateFinalOccupancy(units: number): number {
+  let drops = 0
   const owner = scratch.bestUnit
   const stampOf = scratch.bestStamp
   const pool = scratch.pool
@@ -1080,7 +1102,7 @@ function separateFinalOccupancy(units: number): void {
       }
       if (conflict >= 0) break
     }
-    if (conflict < 0) return
+    if (conflict < 0) return drops
     const conflictMoved = scratch.status[conflict] === STATUS_MOVED
     const otherMoved = scratch.status[conflictWith] === STATUS_MOVED
     const drop = conflictMoved && !otherMoved
@@ -1092,7 +1114,9 @@ function separateFinalOccupancy(units: number): void {
           : conflictWith
     scratch.status[drop] = STATUS_STAY
     scratch.acceptedAt[drop] = -1
+    drops += 1
   }
+  return drops
 }
 
 function invalidResult(
@@ -1100,10 +1124,11 @@ function invalidResult(
   invalidReason: SandInputError,
   diag: boolean,
 ): SandResolutionResult {
-  if (!diag) return { accepted: [], invalidReason }
+  if (!diag) return { accepted: [], invalidReason, occupancySafeguardActivations: 0 }
   return {
     accepted: [],
     invalidReason,
+    occupancySafeguardActivations: 0,
     diagnostics: emptyDiagnostics(intentions, 0),
   }
 }

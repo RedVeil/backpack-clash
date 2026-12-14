@@ -16,6 +16,7 @@ import {
   drawAggroRing,
   drawFlowFieldOverlay,
   drawIntentOverlay,
+  drawSandDebug,
   drawUnitAttackFlashes,
   drawLane,
   drawPreparedTerrain,
@@ -246,7 +247,10 @@ export class FightScene extends Phaser.Scene {
     }
     drawUnitAttackFlashes(this.graphics, frame.player.attacks)
     drawUnitAttackFlashes(this.graphics, frame.enemy.attacks)
-    if (this.showPaths) labels.push(...drawIntentOverlay(this.graphics, frame.player, frame.enemy))
+    if (this.showPaths) {
+      labels.push(...drawIntentOverlay(this.graphics, frame.player, frame.enemy))
+      if (frame.sand) drawSandDebug(this.graphics, frame.sand)
+    }
     this.syncHover(frame)
     if (this.hover) {
       const spec = requireUnit(this.run.rules, this.hover.kind)

@@ -11,6 +11,7 @@ import {
 import type { BattleRecord, CitySnapshotContent, SnapshotOccurrence, SnapshotOrigin } from '../snapshot/types'
 import {
   isFullMapCombatRules,
+  isSandMovementCombatRules,
   isUnitAttackRangesCombatRules,
   PROCEDURAL_COMBAT_RULES,
 } from '../config/battlefieldRules'
@@ -18,6 +19,7 @@ import type { GameConfig } from '../config/types'
 import type { ProceduralBattle } from '../sim/battlePreparation'
 import { proceduralCombatEnabled } from '../sim/battleMode'
 import { resolvePreparedSiege } from '../sim/fight'
+import { sandMovementDebugRequested } from '../sim/sandCombat'
 import { recordBattlefield } from './battlefield'
 import { verifyPreparedReplay } from './replay'
 import { formatSeed, parseSeedState } from '../sim/rng'
@@ -182,6 +184,7 @@ export class BattleRecorder {
       combat === PROCEDURAL_COMBAT_RULES
       || isFullMapCombatRules(combat)
       || isUnitAttackRangesCombatRules(combat)
+      || isSandMovementCombatRules(combat)
     ) return combat
     return this.options.rulesVersion
   }
@@ -298,7 +301,10 @@ export class BattleRecorder {
       }
       if (!attempt.fight) {
         attempt.fight = attempt.prepared
-          ? resolvePreparedSiege(attempt.prepared, { replay: attempt.replay })
+          ? resolvePreparedSiege(attempt.prepared, {
+            replay: attempt.replay,
+            sandDebug: sandMovementDebugRequested(),
+          })
           : input.resolve(attempt.playerCity, attempt.enemyCity, battleContext(attempt))
         if (attempt.prepared) freezeFightSummary(attempt.fight)
       }

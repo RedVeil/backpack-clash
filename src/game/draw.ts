@@ -7,7 +7,7 @@ import { isEcoKind, isMilitaryKind, isTowerKind, requireBuilding, requireUnit } 
 import { authoredOutput, buildingOutput } from '../sim/facing'
 import type { SimRules } from '../sim/rules'
 import type { LaneGeometry } from '../sim/rules'
-import type { Cell, GridFrame, UnitAttackVisual } from '../sim/types'
+import type { Cell, GridFrame, SandFrameUnit, UnitAttackVisual } from '../sim/types'
 import { LANE_W, NEUTRAL, mirrorCityX, worldBuilding } from '../sim/world'
 import { linkFamily, shortLabel } from './buildingInfo'
 import { bottomRun, labelAnchor, outlineSegments, topRun } from './footprintDraw'
@@ -731,4 +731,33 @@ export function linkedNeighborKeys(
     }
   }
   return keys
+}
+
+/** Sand-movement debug. Drawn only when a frame recorded it and the paths toggle is on. */
+export function drawSandDebug(graphics: Phaser.GameObjects.Graphics, units: readonly SandFrameUnit[]) {
+  for (const unit of units) {
+    const color = unit.side === 0 ? 0xe07a5f : 0x7dce7a
+    const cx = unit.x * TILE + TILE * 0.5
+    const cy = unit.y * TILE + TILE * 0.5
+    if (unit.hasAggro) {
+      graphics.lineStyle(1, color, 0.35)
+      graphics.strokeCircle(cx, cy, unit.acquisitionRange * TILE)
+      graphics.lineStyle(1, 0xffc107, 0.8)
+      graphics.strokeCircle(cx, cy, Math.max(TILE * 0.2, unit.attackRange * TILE))
+      graphics.lineStyle(1, color, 0.9)
+      graphics.beginPath()
+      graphics.moveTo(cx, cy)
+      graphics.lineTo(unit.aggroX * TILE + TILE * 0.5, unit.aggroY * TILE + TILE * 0.5)
+      graphics.strokePath()
+    }
+    graphics.lineStyle(1, unit.moved ? 0xffffff : 0x888888, 0.9)
+    for (const candidate of unit.candidates) {
+      if (candidate.x === unit.x && candidate.y === unit.y) continue
+      graphics.strokeRect(candidate.x * TILE + 4, candidate.y * TILE + 4, TILE - 8, TILE - 8)
+    }
+    if (unit.repeatedFailures || unit.excluded) {
+      graphics.lineStyle(2, unit.excluded ? 0xff5252 : 0xffab00, 1)
+      graphics.strokeRect(unit.x * TILE + 1, unit.y * TILE + 1, TILE - 2, TILE - 2)
+    }
+  }
 }

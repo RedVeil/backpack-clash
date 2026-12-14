@@ -137,6 +137,25 @@ export type FightFrame = {
   t: number
   player: GridFrame
   enemy: GridFrame
+  /** Present only when sand-movement debug recording is enabled. */
+  sand?: readonly SandFrameUnit[]
+}
+
+export type SandFrameUnit = {
+  readonly id: number
+  readonly side: 0 | 1
+  readonly x: number
+  readonly y: number
+  readonly behavior: string
+  readonly hasAggro: boolean
+  readonly aggroX: number
+  readonly aggroY: number
+  readonly acquisitionRange: number
+  readonly attackRange: number
+  readonly candidates: readonly { readonly x: number; readonly y: number; readonly rank: number }[]
+  readonly moved: boolean
+  readonly repeatedFailures: boolean
+  readonly excluded: boolean
 }
 
 export type FightOutcome = 'win' | 'loss' | 'draw'
