@@ -9,7 +9,7 @@ import {
 import { planCandidates, toResolverCandidates } from './candidates'
 import { SAND_TARGET_FAIL_THRESHOLD } from './constants'
 import { approachDistance, canStrikeUnit, cellIndex, type SandWorld } from './geometry'
-import { originExcluded, rememberQuiet, selectAim } from './targets'
+import { approachAccess, originExcluded, pruneSandMemory, rememberQuiet, selectAim } from './targets'
 import {
   blankMemory,
   emptySandCounters,
@@ -86,6 +86,9 @@ export function stepSandCombat(
 ): SandCombatTickResult {
   const counters: SandTickCounters = emptySandCounters()
   const living = units.filter((unit) => unit.hp > 0)
+  const livingIds = new Set(living.map((unit) => unit.id))
+  const buildingIds = new Set(buildings.filter((building) => building.alive).map((building) => building.id))
+  pruneSandMemory(memory, livingIds, buildingIds, field.tick)
   const cells = new Map<number, SandCombatCell>(living.map((unit) => [unit.id, unit.cell]))
   const world = buildWorld(field, living, buildings, cells)
   const aggroStarted = performance.now()
@@ -135,7 +138,7 @@ export function stepSandCombat(
     },
     intentions,
     {
-      diagnostics: true,
+      diagnostics: field.debug,
       shouldRemainStationary: (ctx) => {
         const self = world.byId.get(Number(ctx.unit.id))
         const winner = world.byId.get(Number(ctx.lostContestTo.id))
@@ -146,14 +149,12 @@ export function stepSandCombat(
   )
   counters.movementMs += performance.now() - movementStarted
   counters.occupancySafeguardActivations = resolved.occupancySafeguardActivations
-  const diagnostics = resolved.diagnostics
-  if (diagnostics) {
-    counters.rejectedIntentions = diagnostics.rejected.length
-    counters.stationaryBlockers = diagnostics.stationaryBlockers.length
-    counters.contestedDestinations = diagnostics.contested.length
-    counters.alternativeMovements = diagnostics.alternativeAttempts.length
-    counters.resolverPasses = diagnostics.passCount
-    counters.dependencyLinks = diagnostics.dependencyFailures.length
+  const counts = resolved.counts
+  if (counts) {
+    counters.rejectedIntentions = counts.rejected
+    counters.stationaryBlockers = counts.stationaryBlockers
+    counters.contestedDestinations = counts.contested
+    counters.resolverPasses = counts.passCount
   }
 
   let executionFailed = false
@@ -183,20 +184,26 @@ export function stepSandCombat(
       positions.set(Number(move.id), { x: cell.x, y: cell.y })
       cells.set(Number(move.id), { x: cell.x, y: cell.y })
     }
-    const acceptedIds = new Set(executed.map((move) => Number(move.id)))
+    const originAt = new Map<number, number>()
+    let alternatives = 0
+    for (const move of executed) {
+      const from = move.fromCells[0]!
+      originAt.set(cellIndex(field.width, from.x, from.y), Number(move.id))
+      if (move.candidateIndex > 0 && !sameCell(from, move.toCells[0]!)) alternatives += 1
+    }
     let links = 0
     for (const move of executed) {
       const dest = move.toCells[0]!
-      for (const other of living) {
-        if (other.id === Number(move.id)) continue
-        if (!acceptedIds.has(other.id)) continue
-        if (other.cell.x === dest.x && other.cell.y === dest.y) links += 1
-      }
+      if (sameCell(move.fromCells[0]!, dest)) continue
+      const prior = originAt.get(cellIndex(field.width, dest.x, dest.y))
+      if (prior !== undefined && prior !== Number(move.id)) links += 1
     }
     counters.dependencyLinks = links
+    counters.alternativeMovements = alternatives
     counters.successfulSteps = executed.length
   }
 
+  const attackWorld = buildWorld(field, living, buildings, cells)
   for (const unit of living) {
     const plan = plans.get(unit.id)!
     const moved = positions.get(unit.id)
@@ -217,7 +224,7 @@ export function stepSandCombat(
       else {
         row.failStreak += 1
         if (row.failStreak >= SAND_TARGET_FAIL_THRESHOLD) {
-          rememberQuiet(row, aim, field.tick)
+          rememberQuiet(row, aim, field.tick, approachAccess(attackWorld, landed, aim.cell))
           row.failStreak = 0
           counters.targetDeprioritizations += 1
         }
@@ -232,12 +239,12 @@ export function stepSandCombat(
     }
   }
 
-  const attackWorld = buildWorld(field, living, buildings, cells)
+  const recordTraces = field.recordTraces !== false
   const cooldowns = new Map<number, number>()
   const strikes: SandStrike[] = []
   const traces = new Map<number, SandCombatTickResult['traces'] extends ReadonlyMap<number, infer V> ? V : never>()
   const behaviors = new Map<number, string>()
-  const debugUnits: SandDebugUnit[] = []
+  const debugUnits: SandDebugUnit[] | null = field.debug ? [] : null
   for (const unit of living) {
     const plan = plans.get(unit.id)!
     const landed = cells.get(unit.id) ?? unit.cell
@@ -265,14 +272,16 @@ export function stepSandCombat(
       cooldowns.set(unit.id, cooldown)
     }
     const moved = positions.has(unit.id)
-    traces.set(unit.id, {
-      intent: aim ? (aim.kind === 'unit' ? 'engage' : 'assault') : plan.aim ? (plan.aim.kind === 'unit' ? 'engage' : 'assault') : 'march',
-      target: (aim ?? plan.aim)?.label ?? '',
-      targetX: (aim ?? plan.aim)?.cell.x ?? landed.x,
-      targetY: (aim ?? plan.aim)?.cell.y ?? landed.y,
-      tiles: moved ? [landed.x, landed.y] : [],
-    })
-    if (field.debug) {
+    if (recordTraces) {
+      traces.set(unit.id, {
+        intent: aim ? (aim.kind === 'unit' ? 'engage' : 'assault') : plan.aim ? (plan.aim.kind === 'unit' ? 'engage' : 'assault') : 'march',
+        target: (aim ?? plan.aim)?.label ?? '',
+        targetX: (aim ?? plan.aim)?.cell.x ?? landed.x,
+        targetY: (aim ?? plan.aim)?.cell.y ?? landed.y,
+        tiles: moved ? [landed.x, landed.y] : [],
+      })
+    }
+    if (debugUnits) {
       debugUnits.push({
         id: unit.id,
         side: unit.side,
@@ -302,7 +311,7 @@ export function stepSandCombat(
     executionFailed,
     executionFailure,
     counters,
-    debugUnits: field.debug ? debugUnits : null,
+    debugUnits,
     traces,
     behaviors,
   }

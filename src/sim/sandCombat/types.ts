@@ -51,6 +51,8 @@ export type SandCombatField = {
   /** True when that side's strict forward route is missing. */
   readonly forwardRouteMissing: readonly [boolean, boolean]
   readonly debug: boolean
+  /** Per-unit trace records. Headless fights omit them. */
+  readonly recordTraces?: boolean
 }
 
 export type SandUnitMemory = {
@@ -63,6 +65,8 @@ export type SandUnitMemory = {
   quietUntil: Map<string, number>
   /** Cell the target occupied when it was deprioritized, so a move clears the quiet. */
   quietCell: Map<string, string>
+  /** Approach class when the target was quieted. Recovery requires this to improve. */
+  quietAccess: Map<string, 'open' | 'temporary' | 'persistent'>
   repeatedFailures: boolean
   excluded: boolean
   behavior: string
@@ -159,6 +163,7 @@ export function blankMemory(): SandUnitMemory {
     failStreak: 0,
     quietUntil: new Map(),
     quietCell: new Map(),
+    quietAccess: new Map(),
     repeatedFailures: false,
     excluded: false,
     behavior: 'advance',

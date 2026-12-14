@@ -20,6 +20,7 @@ const RECIPES = {
   military: ['barracks', 'workshop'],
   defensive: ['tower', 'wall'],
   mixed: ['barracks', 'farm'],
+  ranged: ['archery', 'archery'],
 } as const satisfies Record<string, readonly [ShopKind, ShopKind]>
 
 export type ProceduralRivalProfile = keyof typeof RECIPES

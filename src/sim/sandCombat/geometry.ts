@@ -1,4 +1,4 @@
-import { canMeleeStrikeFootprints, withinRangedAttackDistance } from '../../battlefield/attack'
+import { canMeleeStrikeFootprints, canMeleeStrikePair, withinRangedAttackDistance } from '../../battlefield/attack'
 import {
   checkRangedEligibility,
   findRangedBuildingTargetInRange,
@@ -13,10 +13,6 @@ export function cellIndex(width: number, x: number, y: number): number {
 
 export function inBounds(width: number, height: number, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < width && y < height
-}
-
-export function chebyshev(a: SandCombatCell, b: SandCombatCell): number {
-  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
 }
 
 /**
@@ -157,29 +153,30 @@ export function buildingStrikeEndpoint(
 ): RangedEndpoint | undefined {
   if (!building.alive || building.side === attacker.side) return undefined
   if (attacker.attackKind === 'melee') {
-    const hit = canMeleeStrikeFootprints([from], building.cells, attacker.attackRange, {
-      blocksTile: (x, y) => {
+    const policy = {
+      blocksTile: (x: number, y: number) => {
         const index = cellIndex(world.field.width, x, y)
         if (world.buildingAt.get(index)?.id === building.id) return false
         return !physicalOpen(world, x, y)
       },
-      enemyOnIntermediate: (x, y) => {
+      enemyOnIntermediate: (x: number, y: number) => {
         const id = world.unitAt.get(cellIndex(world.field.width, x, y))
         if (id === undefined) return false
         const other = world.byId.get(id)
         return other !== undefined && other.side !== attacker.side
       },
-    })
-    if (!hit) return undefined
-    let best = building.cells[0]!
+    }
+    let best: SandCombatCell | undefined
     let bestD = Number.POSITIVE_INFINITY
     for (const cell of building.cells) {
-      const d = chebyshev(from, cell)
+      if (!canMeleeStrikePair(from, cell, attacker.attackRange, policy)) continue
+      const d = approachDistance(from, cell)
       if (d < bestD) {
         bestD = d
         best = cell
       }
     }
+    if (!best) return undefined
     return endpoint(best)
   }
   return findRangedBuildingTargetInRange(

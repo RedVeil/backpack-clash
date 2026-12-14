@@ -273,6 +273,9 @@ export function resolveSandMovements(
   const stationaryBlockers: { id: SandUnitId; cell: SandCell; blockerId: SandUnitId }[] = []
   const cycles: { ids: SandUnitId[] }[] = []
   const alternativeAttempts: { id: SandUnitId; candidateIndex: number }[] = []
+  let rejectedCount = 0
+  let stationaryCount = 0
+  let contestedCount = 0
 
   const occ = scratch.occ
   const claim = scratch.claim
@@ -331,6 +334,7 @@ export function resolveSandMovements(
   const indexOf = (cell: number): SandCell => ({ x: cell % width, y: (cell / width) | 0 })
 
   function recordStatic(u: number, fail: number): void {
+    rejectedCount += 1
     if (!diag) return
     const local = cand[u]!
     const reasonName = fail === FAIL_BOUNDS
@@ -343,29 +347,25 @@ export function resolveSandMovements(
   }
 
   function recordAdvance(u: number, why: number): void {
-    if (!diag) return
+    rejectedCount += 1
     const local = cand[u]!
-    rejected.push({
-      id: intentions[u]!.id,
-      candidateIndex: local,
-      reason: rejectionFor(why),
-      detail: blocker[u]! >= 0 ? String(intentions[blocker[u]!]!.id) : undefined,
-    })
-    alternativeAttempts.push({ id: intentions[u]!.id, candidateIndex: local })
     if (why === REASON_BLOCKED && blocker[u]! >= 0) {
-      const k = scratch.candStart[u]! + local
-      const cell = scratch.acqCount[k]! > 0
-        ? indexOf(scratch.pool[scratch.acqStart[k]!]!)
-        : intentions[u]!.anchor
-      stationaryBlockers.push({
-        id: intentions[u]!.id,
-        cell,
-        blockerId: intentions[blocker[u]!]!.id,
-      })
-      dependencyFailures.push({
-        id: intentions[u]!.id,
-        blockedBy: intentions[blocker[u]!]!.id,
-      })
+      stationaryCount += 1
+      if (diag) {
+        const k = scratch.candStart[u]! + local
+        const cell = scratch.acqCount[k]! > 0
+          ? indexOf(scratch.pool[scratch.acqStart[k]!]!)
+          : intentions[u]!.anchor
+        stationaryBlockers.push({
+          id: intentions[u]!.id,
+          cell,
+          blockerId: intentions[blocker[u]!]!.id,
+        })
+        dependencyFailures.push({
+          id: intentions[u]!.id,
+          blockedBy: intentions[blocker[u]!]!.id,
+        })
+      }
     }
     if (why === REASON_CONTEST) {
       const k = scratch.candStart[u]! + local
@@ -373,14 +373,25 @@ export function resolveSandMovements(
         const cellIndex = scratch.pool[scratch.acqStart[k]!]!
         const winner = claim[cellIndex]!
         if (winner >= 0 && winner !== u) {
-          contested.push({
-            cell: indexOf(cellIndex),
-            winnerId: intentions[winner]!.id,
-            loserId: intentions[u]!.id,
-          })
+          contestedCount += 1
+          if (diag) {
+            contested.push({
+              cell: indexOf(cellIndex),
+              winnerId: intentions[winner]!.id,
+              loserId: intentions[u]!.id,
+            })
+          }
         }
       }
     }
+    if (!diag) return
+    rejected.push({
+      id: intentions[u]!.id,
+      candidateIndex: local,
+      reason: rejectionFor(why),
+      detail: blocker[u]! >= 0 ? String(intentions[blocker[u]!]!.id) : undefined,
+    })
+    alternativeAttempts.push({ id: intentions[u]!.id, candidateIndex: local })
   }
 
   function advance(u: number, why: number): void {
@@ -399,6 +410,7 @@ export function resolveSandMovements(
           })
         ) {
           status[u] = STATUS_STAY
+          rejectedCount += 1
           if (diag) {
             rejected.push({
               id: intentions[u]!.id,
@@ -616,7 +628,13 @@ export function resolveSandMovements(
     })
   }
 
-  if (!diag) return { accepted, occupancySafeguardActivations }
+  const counts = {
+    passCount,
+    rejected: rejectedCount,
+    stationaryBlockers: stationaryCount,
+    contested: contestedCount,
+  }
+  if (!diag) return { accepted, occupancySafeguardActivations, counts }
 
   const couldNotMove: SandUnitId[] = []
   for (let u = 0; u < n; u++) {
@@ -632,6 +650,7 @@ export function resolveSandMovements(
   return {
     accepted,
     occupancySafeguardActivations,
+    counts,
     diagnostics: {
       passCount,
       submitted: intentions,

@@ -122,7 +122,19 @@ export type SandResolutionResult = {
    * A normal valid battle stays at zero. The count is always reported so callers cannot hide it.
    */
   readonly occupancySafeguardActivations: number
+  /**
+   * Aggregate resolution counts. Present on a completed resolve.
+   * Detailed diagnostic arrays are separate and optional.
+   */
+  readonly counts?: SandResolutionCounts
   readonly diagnostics?: SandResolutionDiagnostics
+}
+
+export type SandResolutionCounts = {
+  readonly passCount: number
+  readonly rejected: number
+  readonly stationaryBlockers: number
+  readonly contested: number
 }
 
 export type SandExecutionState = {

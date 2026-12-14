@@ -9,13 +9,13 @@ import { prepareRules, type SimRules } from '../rules'
 import type { GameConfig } from '../../config/types'
 
 /**
- * Initial E06.1d comparison. Not a performance claim.
+ * Full-duration E06.1d comparison. Not a performance claim.
+ * Each row uses the configured fight duration so a keep can fall.
  * Flow and sand fights use the same cities and seed, then diverge in trajectory,
  * so total time is not a speedup measurement. Balancing and optimization are E06.1e.
  *
  * Run: npx vitest run --mode sand-combat-bench src/sim/sandCombat/compare.bench.ts
  */
-const DURATION = 8
 const BATTLE_SEED = formatSeed(815)
 
 type Row = {
@@ -30,8 +30,9 @@ const ROWS: readonly Row[] = [
   { id: 'mid-mixed', profiles: ['mixed', 'military'] },
   { id: 'late-military', profiles: ['military', 'military'] },
   { id: 'dense-melee', profiles: ['military', 'military'], fastMilitary: true },
-  { id: 'tower-wall', profiles: ['defensive', 'defensive'] },
+  { id: 'ranged-heavy', profiles: ['ranged', 'ranged'] },
   { id: 'obstacle-forest', profiles: ['mixed', 'mixed'], forest: true },
+  { id: 'walls', profiles: ['military', 'defensive'] },
   { id: 'congested-outputs', profiles: ['military', 'mixed'], fastMilitary: true },
 ]
 
@@ -75,15 +76,16 @@ function matchup(rules: SimRules, row: Row): ProceduralBattle {
 }
 
 function measure(field: ProceduralBattle) {
-  resolvePreparedSiege(field, { duration: DURATION })
+  const duration = field.rules.duration
+  resolvePreparedSiege(field, { duration })
   const headlessStarted = performance.now()
-  const headless = resolvePreparedSiege(field, { duration: DURATION })
+  const headless = resolvePreparedSiege(field, { duration })
   const headlessMs = performance.now() - headlessStarted
   const headlessOutcome = headless.outcome
   const replayStarted = performance.now()
-  resolvePreparedSiege(field, { duration: DURATION, replay: true })
+  resolvePreparedSiege(field, { duration, replay: true })
   const replayMs = performance.now() - replayStarted
-  const { observation, result } = observePreparedSiege(field, { duration: DURATION, audit: true })
+  const { observation, result } = observePreparedSiege(field, { duration, audit: true })
   const sand = observation.sand
   return {
     outcome: result.outcome,

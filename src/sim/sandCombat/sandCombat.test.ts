@@ -12,7 +12,7 @@ import { observePreparedSiege, resolvePreparedSiege } from '../fight'
 import { prepareRules } from '../rules'
 import { SAND_TARGET_FAIL_THRESHOLD, SAND_TARGET_QUIET_TICKS } from './constants'
 import { stepSandCombat } from './step'
-import type { SandCombatBuilding, SandCombatCell, SandCombatField, SandCombatUnit, SandMemory } from './types'
+import { blankMemory, type SandCombatBuilding, type SandCombatCell, type SandCombatField, type SandCombatUnit, type SandMemory } from './types'
 
 const TICK = 0.05
 const RANGED = { table: PROVISIONAL_TERRAIN_TABLE, forestPolicy: PROVISIONAL_FOREST_POLICY } as const
@@ -174,7 +174,9 @@ describe('sand combat movement', () => {
     expect(cellsOf(enemy.units)).toEqual(['11,4', '12,4', '13,4'])
     expectDistinct(enemy.units)
     expect(player.result.counters.dependencyLinks).toBeGreaterThan(0)
+    expect(player.result.counters.alternativeMovements).toBe(0)
     expect(enemy.result.counters.dependencyLinks).toBeGreaterThan(0)
+    expect(enemy.result.counters.alternativeMovements).toBe(0)
   })
 
   it('sidesteps a stationary front occupant instead of overlapping it', () => {
@@ -190,6 +192,7 @@ describe('sand combat movement', () => {
     expect(moved.units[2]!.cell).not.toEqual({ x: 2, y: 3 })
     expect(moved.units[2]!.cell).not.toEqual({ x: 3, y: 3 })
     expectDistinct(moved.units)
+    expect(moved.result.counters.alternativeMovements).toBeGreaterThan(0)
   })
 
   it('gives the right-hand unit the contested tile and keeps the loser in melee range', () => {
@@ -486,6 +489,99 @@ describe('sand combat aggro', () => {
     ])
     expect(strike.result.strikes.some((hit) => hit.attackerId === 1 && hit.unitId === 4)).toBe(true)
     expect(strike.units[0]!.cell).toEqual({ x: 3, y: 2 })
+  })
+
+  it('strikes an adjacent building before chasing a unit that still needs a step', () => {
+    const map = grass()
+    const wall = building('wall', 1, [{ x: 4, y: 3 }])
+    const moved = step(fresh(), fieldFor(map, [nav(map, wall)]), [
+      fighter('guard', 1, 0, { x: 3, y: 3 }, { cooldown: 0.01 }),
+      fighter('guard', 2, 1, { x: 3, y: 5 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ], [wall])
+    expect(moved.result.behaviors.get(1)).toBe('attack')
+    expect(moved.units[0]!.cell).toEqual({ x: 3, y: 3 })
+    expect(moved.result.strikes.some((strike) => strike.buildingId === 'wall')).toBe(true)
+    expect(moved.result.strikes.some((strike) => strike.unitId === 2)).toBe(false)
+  })
+
+  it('recovers a blocked target when an open step appears, and keeps a quiet target that was already open', () => {
+    const map = mapOf((x, y) => {
+      if (x === 1 && y === 3) return 'rock'
+      if (x === 2 && (y === 2 || y === 4)) return 'rock'
+      return 'grass'
+    })
+    const memory = fresh()
+    const blocker = fighter('guard', 2, 0, { x: 3, y: 3 }, { moveAcc: 0, speed: 0, cooldown: 30 })
+    const enemy = fighter('guard', 3, 1, { x: 5, y: 3 }, { moveAcc: 0, speed: 0 })
+    let pursuer = fighter('guard', 1, 0, { x: 2, y: 3 }, { cooldown: 30 })
+    for (let tick = 0; tick < SAND_TARGET_FAIL_THRESHOLD; tick++) {
+      const moved = step(memory, fieldFor(map, [], tick), [pursuer, blocker, enemy])
+      pursuer = { ...moved.units[0]!, moveAcc: 10 }
+    }
+    const opened = step(memory, fieldFor(map, [], SAND_TARGET_FAIL_THRESHOLD), [
+      { ...pursuer, moveAcc: 10 },
+      enemy,
+    ])
+    expect(opened.result.behaviors.get(1)).toBe('aggro')
+    expect(opened.units[0]!.cell).toEqual({ x: 3, y: 3 })
+
+    const held = fresh()
+    const row = blankMemory()
+    row.quietUntil.set('u:3', 100)
+    row.quietCell.set('u:3', '5,3')
+    row.quietAccess.set('u:3', 'open')
+    held.set(1, row)
+    const still = step(held, fieldFor(grass()), [
+      fighter('guard', 1, 0, { x: 2, y: 3 }, { cooldown: 30 }),
+      fighter('guard', 3, 1, { x: 5, y: 3 }, { moveAcc: 0, speed: 0 }),
+    ])
+    expect(still.result.behaviors.get(1)).toBe('advance')
+    expect(row.quietUntil.has('u:3')).toBe(true)
+  })
+
+  it('drops quiet entries for dead targets and memory for units that are gone', () => {
+    const memory = fresh()
+    const row = blankMemory()
+    row.quietUntil.set('u:99', 100)
+    row.quietCell.set('u:99', '1,1')
+    row.quietAccess.set('u:99', 'temporary')
+    row.quietUntil.set('b:gone', 100)
+    row.quietCell.set('b:gone', '4,3')
+    row.quietAccess.set('b:gone', 'persistent')
+    memory.set(1, row)
+    memory.set(50, blankMemory())
+    step(memory, fieldFor(grass()), [fighter('guard', 1, 0, { x: 2, y: 3 })])
+    expect(memory.has(50)).toBe(false)
+    expect(row.quietUntil.has('u:99')).toBe(false)
+    expect(row.quietUntil.has('b:gone')).toBe(false)
+    expect(row.quietCell.size).toBe(0)
+    expect(row.quietAccess.size).toBe(0)
+  })
+
+  it('aims a building strike at a cell that can actually be hit', () => {
+    const map = grass()
+    const wall = building('wall', 1, [{ x: 3, y: 4 }, { x: 2, y: 5 }])
+    const moved = step(fresh(), fieldFor(map, [nav(map, wall)]), [
+      fighter('pikeman', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01 }),
+    ], [wall])
+    expect(moved.result.behaviors.get(1)).toBe('attack')
+    expect(moved.units[0]!.cell).toEqual({ x: 2, y: 3 })
+    expect(moved.result.strikes).toEqual([
+      expect.objectContaining({ attackerId: 1, buildingId: 'wall', toX: 2.5, toY: 5.5 }),
+    ])
+  })
+
+  it('does not treat a building past the map edge as the forward blocker', () => {
+    const map = mapOf(() => 'grass', 2, 4, 1, 0)
+    const wrapped = building('wrapped', 1, [{ x: 0, y: 2 }])
+    const nearer = building('near', 1, [{ x: 2, y: 3 }])
+    expect(map.width).toBe(3)
+    const moved = step(fresh(), fieldFor(map, [nav(map, wrapped), nav(map, nearer)]), [
+      fighter('guard', 1, 0, { x: 2, y: 1 }, { cooldown: 30 }),
+    ], [wrapped, nearer])
+    expect(moved.result.traces.get(1)?.target).toBe('wall')
+    expect(moved.result.traces.get(1)?.targetX).toBe(2)
+    expect(moved.units[0]!.cell).toEqual({ x: 2, y: 2 })
   })
 
   it('deprioritizes a pursuit that makes no progress, then restores it when the approach opens', () => {

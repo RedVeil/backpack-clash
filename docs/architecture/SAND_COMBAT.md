@@ -66,13 +66,15 @@ Before intentions, each unit looks at enemies inside its own acquisition range, 
 
 Melee acquisition is blocked by rock, water, walls, and other buildings. Forest does not block it. Ranged acquisition uses the existing ranged line of sight: rock, walls, buildings, and forest block; water does not. Units do not block acquisition on their own. A wall or building can be the target when the unit attacks structures. A unit is not chased through a wall just because it is close.
 
-An immediately attackable target outranks a target that still needs a step. The unit stays, including while the shot is on cooldown. There is no kiting and no ranged retreat.
+An immediately attackable target outranks a target that still needs a step, including when peel would otherwise drop buildings because a unit is merely inside acquisition. The unit stays, including while the shot is on cooldown. There is no kiting and no ranged retreat.
 
 If the target is not yet in range, neighboring cells are scored by squared cell distance (`dx² + dy²`), with a penalty for a cell another unit occupies and for an unjustified reverse step. Rush adds a bonus to a forward step that does not increase that distance. No path is calculated and no attack slot is reserved.
 
 Chebyshev distance is not the approach measure. From `(2,2)` toward `(4,4)`, the steps `(3,2)` and `(2,3)` leave Chebyshev unchanged and still reduce squared distance. Treating that as no progress marked an open diagonal target as persistently blocked.
 
-A physically obstructed enemy is not acquired. A reducing step that is only occupied stays a candidate. Three consecutive movement-ready attempts that do not reduce squared cell distance quiet that target for eight ticks (`SAND_TARGET_FAIL_THRESHOLD`, `SAND_TARGET_QUIET_TICKS`). Ticks spent waiting on budget are not attempts. The target returns when the quiet expires, its cell changes, an open reducing step appears, or it becomes immediately attackable.
+A physically obstructed enemy is not acquired. A reducing step that is only occupied stays a candidate. Three consecutive movement-ready attempts that do not reduce squared cell distance quiet that target for eight ticks (`SAND_TARGET_FAIL_THRESHOLD`, `SAND_TARGET_QUIET_TICKS`). Ticks spent waiting on budget are not attempts. The quiet record stores the approach class at that moment. The target returns when the quiet expires, its cell changes, the approach becomes open after having been blocked, or it becomes immediately attackable. An approach that was already open does not clear the quiet by itself. Dead units, dead buildings, and expired quiet keys are removed from that memory.
+
+A building strike is aimed at a footprint cell the attack can actually hit. Among those cells the nearest by squared cell distance is used. The forward-building preference looks only at the in-bounds cell directly ahead.
 
 Returning to the previous cell is ranked after other ordinary steps when another step exists. Aggro may still return when the target changed, forward is physically blocked, the unit is excluded, or that step is the only one that gets closer. The penalty is not a permanent ban.
 
@@ -98,27 +100,30 @@ When two units both want the empty cell between them, the unit further right is 
 
 `FightObservation.sand` is present only for this rules id. It counts successful steps, rejected intentions, stationary blockers, contested destinations, alternative moves, dependency links, resolver passes, occupancy-safeguard activations, atomic execution failures, target deprioritizations, trapped excluded units, excluded spawns, missing forward routes, mask regenerations, and time in aggro, movement resolution, and mask generation.
 
+Alternative moves are accepted steps that were not the unit's first candidate. Dependency links are accepted steps into a cell another accepted mover vacated, counted from the origin map for that batch. Resolver totals are numbers on every resolve. The detailed rejection arrays and per-unit traces are recorded when sand debug, replay, or a probe is active. A headless resolve does not keep those arrays.
+
 A normal battle should keep safeguard activations and atomic execution failures at zero. The safeguard still drops an overlapping footprint if one appears, and the count is recorded rather than hidden. Audit mode throws on a rejected batch.
 
 ## Initial comparison
 
-One headless run and one replay per row, 8 simulated seconds (160 ticks at 0.05s), measured on 14 Dec 2026 at about 6:57 PM IST. Flow and sand each built cities from the same rival recipe and seed, then resolved separately. Every row reached the time limit as a draw, so the tick counts match because both fights were capped, not because the trajectories matched. These are single samples on small development recipes. They are not a speed claim. E06.1e owns balance and performance.
+One headless run and one replay per row, using the configured 75 second fight (1 500 ticks at 0.05s, or earlier when a keep falls). Measured on 14 Dec 2026 at about 7:53 PM IST. Flow and sand each built cities from the same rival recipe and seed, then resolved separately. Outcomes and tick counts differ, so headless time is not a speed comparison. These are single samples on small development recipes. They are not a speed claim. E06.1e owns balance and performance.
 
-The rival recipes do not include an archery army. `tower-wall` is towers and walls, so it spawns no units. `dense-melee` and `congested-outputs` shorten barracks and workshop intervals so more units appear inside the 8 seconds.
+`early-economy` has no army, so both sides time out. `ranged-heavy` is two archery ranges; both sides still time out, with units moving for the full fight. `dense-melee` and `congested-outputs` shorten barracks and workshop intervals. `walls` is barracks and a workshop against a tower and a wall. Every sand row kept safeguard activations and rejected batches at 0.
 
 Sand `movementMs` is the resolver only. Sand `aggroMs` is target selection. Flow `movementMs` is the whole flow-field movement phase, including paths and distance-group damage. Headless time is the whole resolve.
 
-| Row | Flow headless | Flow replay | Sand headless | Sand replay | Sand steps | Sand aggro | Sand resolver | Safeguard | Batch failures |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| early-economy | 3 ms | 4 ms | 5 ms | 4 ms | 0 | 0 ms | 0 ms | 0 | 0 |
-| mid-mixed | 4 ms | 11 ms | 11 ms | 12 ms | 117 | 3 ms | 1 ms | 0 | 0 |
-| late-military | 3 ms | 7 ms | 11 ms | 9 ms | 135 | 2 ms | 1 ms | 0 | 0 |
-| dense-melee | 7 ms | 13 ms | 35 ms | 30 ms | 538 | 11 ms | 3 ms | 0 | 0 |
-| tower-wall | 1 ms | 1 ms | 4 ms | 3 ms | 0 | 0 ms | 0 ms | 0 | 0 |
-| obstacle-forest | 2 ms | 3 ms | 5 ms | 6 ms | 103 | 1 ms | 0 ms | 0 | 0 |
-| congested-outputs | 6 ms | 13 ms | 33 ms | 35 ms | 699 | 12 ms | 2 ms | 0 | 0 |
+| Row | Flow result | Sand result | Flow headless | Sand headless | Sand replay | Sand steps | Sand aggro | Sand resolver |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| early-economy | draw, 1500 ticks | draw, 1500 ticks | 8 ms | 23 ms | 49 ms | 0 | 0 ms | 1 ms |
+| mid-mixed | win, 1013 ticks | win, 922 ticks | 90 ms | 180 ms | 156 ms | 1151 | 57 ms | 3 ms |
+| late-military | draw, 1500 ticks | win, 778 ticks | 18 ms | 84 ms | 90 ms | 589 | 39 ms | 2 ms |
+| dense-melee | win, 1006 ticks | loss, 762 ticks | 82 ms | 89 ms | 114 ms | 682 | 39 ms | 2 ms |
+| ranged-heavy | draw, 1500 ticks | draw, 1500 ticks | 132 ms | 357 ms | 376 ms | 3063 | 161 ms | 6 ms |
+| obstacle-forest | draw, 1500 ticks | win, 1355 ticks | 54 ms | 152 ms | 158 ms | 2010 | 57 ms | 5 ms |
+| walls | win, 643 ticks | win, 529 ticks | 14 ms | 53 ms | 53 ms | 386 | 40 ms | 1 ms |
+| congested-outputs | draw, 1500 ticks | loss, 396 ticks | 110 ms | 128 ms | 135 ms | 2206 | 48 ms | 6 ms |
 
-Mask generation stayed under 1 ms and did not regenerate, because no building died. No excluded unit was trapped. On the denser rows, sand's wall time is higher than flow's. Most of that extra time is aggro selection, not the resolver.
+On the rows where both armies fight, sand's extra time is mostly aggro selection. Mask generation stayed at about 1 ms. Buildings did die on the rows that end by keep, and those rows regenerated masks.
 
 ## Out of scope
 

@@ -8,10 +8,11 @@ import {
   approachDistance,
   cellIndex,
   centerDistance,
+  inBounds,
   physicalOpen,
   type SandWorld,
 } from './geometry'
-import type { SandCombatBuilding, SandCombatCell, SandCombatUnit, SandUnitMemory } from './types'
+import type { SandCombatBuilding, SandCombatCell, SandCombatUnit, SandMemory, SandUnitMemory } from './types'
 
 export type SandAim = {
   readonly key: string
@@ -40,7 +41,7 @@ function forwardBuilding(world: SandWorld, unit: SandCombatUnit): SandCombatBuil
   const dx = unit.side === 0 ? 1 : -1
   const x = unit.cell.x + dx
   const y = unit.cell.y
-  if (!Number.isInteger(x)) return null
+  if (!inBounds(world.field.width, world.field.height, x, y)) return null
   const index = cellIndex(world.field.width, x, y)
   const building = world.buildingAt.get(index)
   if (!building || !building.alive || building.side === unit.side) return null
@@ -60,7 +61,13 @@ function rankedAccess(
   return access
 }
 
-function accessOf(world: SandWorld, from: SandCombatCell, aim: SandCombatCell): 'open' | 'temporary' | 'persistent' {
+export type ApproachClass = 'open' | 'temporary' | 'persistent'
+
+export function approachAccess(world: SandWorld, from: SandCombatCell, aim: SandCombatCell): ApproachClass {
+  return accessOf(world, from, aim)
+}
+
+function accessOf(world: SandWorld, from: SandCombatCell, aim: SandCombatCell): ApproachClass {
   const current = approachDistance(from, aim)
   let open = false
   let temporary = false
@@ -79,20 +86,28 @@ function accessOf(world: SandWorld, from: SandCombatCell, aim: SandCombatCell): 
   return 'persistent'
 }
 
+function clearQuiet(memory: SandUnitMemory, key: string): void {
+  memory.quietUntil.delete(key)
+  memory.quietCell.delete(key)
+  memory.quietAccess.delete(key)
+}
+
 function quiet(
   memory: SandUnitMemory,
   key: string,
   cell: SandCombatCell,
   tick: number,
-  accessOpen: boolean,
+  access: ApproachClass,
 ): boolean {
   const until = memory.quietUntil.get(key)
   if (until === undefined) return false
   const stamp = `${cell.x},${cell.y}`
   const recorded = memory.quietCell.get(key)
-  if (tick >= until || accessOpen || (recorded !== undefined && recorded !== stamp)) {
-    memory.quietUntil.delete(key)
-    memory.quietCell.delete(key)
+  const recordedAccess = memory.quietAccess.get(key)
+  const cellMoved = recorded !== undefined && recorded !== stamp
+  const opened = access === 'open' && recordedAccess !== 'open'
+  if (tick >= until || opened || cellMoved) {
+    clearQuiet(memory, key)
     return false
   }
   return true
@@ -161,7 +176,7 @@ export function selectAim(world: SandWorld, unit: SandCombatUnit, memory: SandUn
     const key = `u:${other.id}`
     const access = rankedAccess(immediate, accessOf(world, from, cell))
     if (!access) continue
-    if (!immediate && quiet(memory, key, cell, world.field.tick, access === 'open')) continue
+    if (!immediate && quiet(memory, key, cell, world.field.tick, access === 'immediate' ? 'open' : access)) continue
     const aim: SandAim = { key, label: other.kind, cell, immediate, kind: 'unit', unitId: other.id }
     consider(scored, { ...aim, roleRank: roleRank(world, unit, aim, enemies, blocker?.id ?? null), access, dist: centerDistance(from, cell) })
   }
@@ -180,22 +195,27 @@ export function selectAim(world: SandWorld, unit: SandCombatUnit, memory: SandUn
       }
       if (!cell) continue
       const strike = buildingStrikeEndpoint(world, unit, from, building)
-      const immediate = strike !== undefined
+      const immediate = strike?.cell !== undefined
+      const aimCell = immediate ? strike.cell! : cell
       if (attackOnly && !immediate) continue
       const key = `b:${building.id}`
-      const access = rankedAccess(immediate, accessOf(world, from, cell))
+      const access = rankedAccess(immediate, accessOf(world, from, aimCell))
       if (!access) continue
-      if (!immediate && quiet(memory, key, cell, world.field.tick, access === 'open')) continue
+      if (!immediate && quiet(memory, key, aimCell, world.field.tick, access === 'immediate' ? 'open' : access)) continue
       const aim: SandAim = {
-        key, label: building.kind, cell, immediate, kind: 'building', buildingId: building.id,
+        key, label: building.kind, cell: aimCell, immediate, kind: 'building', buildingId: building.id,
       }
       consider(scored, { ...aim, roleRank: roleRank(world, unit, aim, enemies, blocker?.id ?? null), access, dist: centerDistance(from, cell) })
     }
   }
 
   if (unit.peelToUnits && scored.some((aim) => aim.kind === 'unit')) {
+    const immediateUnit = scored.some((aim) => aim.kind === 'unit' && aim.immediate)
     for (let i = scored.length - 1; i >= 0; i--) {
-      if (scored[i]!.kind === 'building') scored.splice(i, 1)
+      const aim = scored[i]!
+      if (aim.kind !== 'building') continue
+      if (!immediateUnit && aim.immediate) continue
+      scored.splice(i, 1)
     }
   }
 
@@ -220,10 +240,35 @@ export function selectAim(world: SandWorld, unit: SandCombatUnit, memory: SandUn
   }
 }
 
-export function rememberQuiet(memory: SandUnitMemory, aim: SandAim, tick: number): void {
+export function rememberQuiet(memory: SandUnitMemory, aim: SandAim, tick: number, access: ApproachClass): void {
   memory.quietUntil.set(aim.key, tick + SAND_TARGET_QUIET_TICKS)
   memory.quietCell.set(aim.key, `${aim.cell.x},${aim.cell.y}`)
+  memory.quietAccess.set(aim.key, access)
   memory.repeatedFailures = true
+}
+
+/** Drop dead units, dead targets, and quiet entries whose time has passed. */
+export function pruneSandMemory(
+  memory: SandMemory,
+  livingUnitIds: ReadonlySet<number>,
+  livingBuildingIds: ReadonlySet<string>,
+  tick: number,
+): void {
+  for (const id of memory.keys()) {
+    if (!livingUnitIds.has(id)) memory.delete(id)
+  }
+  for (const row of memory.values()) {
+    for (const key of row.quietUntil.keys()) {
+      const until = row.quietUntil.get(key) ?? 0
+      const stale = key.startsWith('u:')
+        ? !livingUnitIds.has(Number(key.slice(2)))
+        : key.startsWith('b:')
+          ? !livingBuildingIds.has(key.slice(2))
+          : true
+      if (stale || tick >= until) clearQuiet(row, key)
+    }
+    row.repeatedFailures = row.failStreak > 0 || row.quietUntil.size > 0
+  }
 }
 
 export function originExcluded(world: SandWorld, unit: SandCombatUnit): boolean {

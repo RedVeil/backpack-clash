@@ -878,6 +878,7 @@ function runSandPhase(grid: TerrainGrid, tick: number, audit: boolean): boolean 
     departureCost: (index) => grid.movement.stepBudgetCost(index) ?? Number.POSITIVE_INFINITY,
     forwardRouteMissing: missing,
     debug: runtime.debug,
+    recordTraces: runtime.debug || Boolean(grid.replay) || Boolean(grid.probe),
   }, sandUnits(grid), sandBuildings(grid))
   if (result.executionFailed) {
     runtime.counters.atomicExecutionFailures += 1
@@ -900,8 +901,10 @@ function runSandPhase(grid: TerrainGrid, tick: number, audit: boolean): boolean 
     }
     const cooldown = result.cooldowns.get(unit.sandId)
     if (cooldown !== undefined) unit.cooldown = cooldown
-    const trace = result.traces.get(unit.sandId)
-    if (trace) runtime.traces.set(unit.sandId, trace)
+    if (result.traces.size > 0) {
+      const trace = result.traces.get(unit.sandId)
+      if (trace) runtime.traces.set(unit.sandId, trace)
+    }
   }
   const unitDamage: { target: Unit; damage: number; flash: (typeof result.strikes)[number] }[] = []
   const buildingDamage: { target: SimBuilding; damage: number; flash: (typeof result.strikes)[number]; attacker: Unit }[] = []
