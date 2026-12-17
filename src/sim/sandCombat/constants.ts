@@ -21,3 +21,5 @@ export const SAND_MOVE_BUDGET_TOLERANCE = 1e-9
  * Provisional. The band is a soft preference, not a lane restriction.
  */
 export const SAND_HQ_CENTERWARD_INTERVAL = 3
+
+export { SAND_LANE_HALF_WIDTH } from './laneObjectives'

@@ -8,9 +8,11 @@ import {
   physicalOpen,
   type SandWorld,
 } from './geometry'
+import { battlefieldRegion, type SandBattlefieldRegion } from './battlefieldRegion'
 import { bandCenter, centerwardDy, rowsOutsideBand } from './hqBand'
+import { laneObjectiveAhead, laneRowBounds } from './laneObjectives'
 import { buildingFallbackSelected, type SandAim } from './targets'
-import type { SandCombatCell, SandCombatUnit, SandHqBand, SandUnitMemory } from './types'
+import type { LaneObjectiveIndex, SandCombatCell, SandCombatUnit, SandHqBand, SandUnitMemory } from './types'
 
 const CARDINALS = [
   { dx: 1, dy: 0 },
@@ -32,6 +34,11 @@ export type CandidatePlan = {
   readonly centerward: boolean
   readonly buildingFallback: boolean
   readonly bypass: 'up' | 'down' | 'none'
+  readonly battlefieldRegion?: SandBattlefieldRegion
+  readonly hqAttractionEligible?: boolean
+  readonly laneMin?: number
+  readonly laneMax?: number
+  readonly laneObjectiveSuppresses?: boolean
 }
 
 function forwardOf(side: 0 | 1): { dx: number; dy: number } {
@@ -108,7 +115,25 @@ function openingOf(world: SandWorld, unit: SandCombatUnit, dy: -1 | 1): { distan
  * Equal opening distance and congestion used to prefer down on every unit.
  * v2 compares the opening rows to the opposing HQ center, then alternates by unit id and tick.
  */
-function lateralChoices(world: SandWorld, unit: SandCombatUnit, allowExclusion: boolean): Lateral[] {
+function hqBypassBiasPermitted(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  band: SandHqBand | null,
+  laneIndex: LaneObjectiveIndex | undefined,
+): boolean {
+  if ((world.field.revision ?? 1) < 3 || !band || !laneIndex) return (world.field.revision ?? 1) >= 2
+  if (battlefieldRegion(world.field, unit.side, unit.cell.x, unit.cell.y) !== 'enemy-town') return false
+  if (rowsOutsideBand(unit.cell.y, band) === 0) return false
+  if (laneObjectiveAhead(world, unit, laneIndex)) return false
+  return true
+}
+
+function lateralChoices(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  allowExclusion: boolean,
+  hqBias: boolean,
+): Lateral[] {
   const choices: Lateral[] = []
   for (const dy of [-1, 1] as const) {
     const opening = openingOf(world, unit, dy)
@@ -122,7 +147,7 @@ function lateralChoices(world: SandWorld, unit: SandCombatUnit, allowExclusion: 
     })
   }
   const band = (world.field.revision ?? 1) >= 2 ? world.field.hqBands?.[unit.side] ?? null : null
-  const center = band ? bandCenter(band) : null
+  const center = hqBias && band ? bandCenter(band) : null
   const preferDown = ((unit.id + world.field.tick) & 1) === 1
   choices.sort((a, b) => {
     const ad = a.distance ?? Number.POSITIVE_INFINITY
@@ -140,7 +165,12 @@ function lateralChoices(world: SandWorld, unit: SandCombatUnit, allowExclusion: 
   return choices
 }
 
-function orderedLaterals(world: SandWorld, unit: SandCombatUnit, allowExclusion: boolean): Array<-1 | 1> {
+function orderedLaterals(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  allowExclusion: boolean,
+  hqBias: boolean,
+): Array<-1 | 1> {
   if ((world.field.revision ?? 1) < 2) {
     const prefer = allowExclusion
       ? congestion(world, unit.cell, 0, 1, unit.id) <= congestion(world, unit.cell, 0, -1, unit.id)
@@ -148,7 +178,7 @@ function orderedLaterals(world: SandWorld, unit: SandCombatUnit, allowExclusion:
     if (prefer === null) return []
     return prefer ? [1, -1] : [-1, 1]
   }
-  return lateralChoices(world, unit, allowExclusion).map((choice) => choice.dy)
+  return lateralChoices(world, unit, allowExclusion, hqBias).map((choice) => choice.dy)
 }
 
 function bypassOf(dy: -1 | 1 | undefined): 'up' | 'down' | 'none' {
@@ -166,6 +196,41 @@ function centerwardDue(unit: SandCombatUnit, memory: SandUnitMemory, band: SandH
   if (rowsOutsideBand(unit.cell.y, band) === 0) return false
   const phase = ((unit.id % SAND_HQ_CENTERWARD_INTERVAL) + SAND_HQ_CENTERWARD_INTERVAL) % SAND_HQ_CENTERWARD_INTERVAL
   return memory.ordinarySteps % SAND_HQ_CENTERWARD_INTERVAL === phase
+}
+
+function hqAttractionContext(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  memory: SandUnitMemory,
+  band: SandHqBand,
+  aim: SandAim | null,
+): {
+  readonly region: SandBattlefieldRegion
+  readonly laneSuppresses: boolean
+  readonly eligible: boolean
+  readonly laneMin: number
+  readonly laneMax: number
+} {
+  const region = battlefieldRegion(world.field, unit.side, unit.cell.x, unit.cell.y)
+  const { minRow: laneMin, maxRow: laneMax } = laneRowBounds(unit.cell.y)
+  if ((world.field.revision ?? 1) < 3) {
+    return {
+      region,
+      laneMin,
+      laneMax,
+      laneSuppresses: false,
+      eligible: rowsOutsideBand(unit.cell.y, band) > 0 && centerwardDue(unit, memory, band),
+    }
+  }
+  const laneIndex = world.laneObjectives
+  const laneSuppresses = laneIndex ? laneObjectiveAhead(world, unit, laneIndex) : false
+  const eligible =
+    region === 'enemy-town'
+    && rowsOutsideBand(unit.cell.y, band) > 0
+    && aim === null
+    && !laneSuppresses
+    && centerwardDue(unit, memory, band)
+  return { region, laneMin, laneMax, laneSuppresses, eligible }
 }
 
 /**
@@ -224,37 +289,51 @@ function ordinarySteps(
   unit: SandCombatUnit,
   memory: SandUnitMemory,
   allowExclusion: boolean,
-): { steps: RankedStep[]; centerward: boolean; bypass: 'up' | 'down' | 'none' } {
+  aim: SandAim | null,
+): {
+  steps: RankedStep[]
+  centerward: boolean
+  bypass: 'up' | 'down' | 'none'
+  hqContext: ReturnType<typeof hqAttractionContext> | null
+} {
   const steps: RankedStep[] = []
   const forward = forwardOf(unit.side)
+  const band = hqBand(world, unit)
+  const hqBias = band
+    ? hqBypassBiasPermitted(world, unit, band, world.laneObjectives)
+    : (world.field.revision ?? 1) >= 2
   pushMove(world, unit, forward.dx, forward.dy, steps, allowExclusion)
-  const laterals = orderedLaterals(world, unit, allowExclusion)
+  const laterals = orderedLaterals(world, unit, allowExclusion, hqBias)
   for (const dy of laterals) {
     if (!allowExclusion && !lateralOpen(world, unit, dy)) continue
     pushMove(world, unit, 0, dy, steps, allowExclusion)
   }
-  const band = hqBand(world, unit)
   let centerward = false
-  if (band && centerwardDue(unit, memory, band)) {
-    const correction = centerwardStep(world, unit, memory, band)
+  const hqContext = band ? hqAttractionContext(world, unit, memory, band, aim) : null
+  if (hqContext?.eligible) {
+    const correction = centerwardStep(world, unit, memory, band!)
     if (correction) {
       steps.unshift(correction)
       centerward = true
     }
   }
   steps.push(stay(unit.cell))
-  return { steps, centerward, bypass: bypassOf(laterals[0]) }
+  return { steps, centerward, bypass: bypassOf(laterals[0]), hqContext }
 }
 
 function escapeSteps(world: SandWorld, unit: SandCombatUnit): { steps: RankedStep[]; bypass: 'up' | 'down' | 'none' } {
   const forward = forwardOf(unit.side)
   const back = backOf(unit.side)
+  const band = hqBand(world, unit)
+  const hqBias = band
+    ? hqBypassBiasPermitted(world, unit, band, world.laneObjectives)
+    : (world.field.revision ?? 1) >= 2
   const preferDown = (world.field.revision ?? 1) < 2 ? preferredDown(world, unit) : null
   const chosen = (world.field.revision ?? 1) < 2
     ? (preferDown === false ? [-1, 1] as const : [1, -1] as const)
     : (() => {
-      const masked = orderedLaterals(world, unit, false)
-      return masked.length > 0 ? masked : orderedLaterals(world, unit, true)
+      const masked = orderedLaterals(world, unit, false, hqBias)
+      return masked.length > 0 ? masked : orderedLaterals(world, unit, true, hqBias)
     })()
   const deltas = [
     forward,
@@ -353,6 +432,7 @@ export function planCandidates(
   let steps: RankedStep[]
   let centerward = false
   let bypass: 'up' | 'down' | 'none' = 'none'
+  let hqContext: ReturnType<typeof hqAttractionContext> | null = null
   if (aim?.immediate) {
     behavior = 'attack'
     steps = [stay(unit.cell)]
@@ -366,16 +446,18 @@ export function planCandidates(
     bypass = escaped.bypass
   } else if (world.field.forwardRouteMissing[unit.side]) {
     behavior = 'fallback'
-    const planned = ordinarySteps(world, unit, memory, true)
+    const planned = ordinarySteps(world, unit, memory, true, aim)
     steps = planned.steps
     centerward = planned.centerward
     bypass = planned.bypass
+    hqContext = planned.hqContext
   } else {
     behavior = 'advance'
-    const planned = ordinarySteps(world, unit, memory, false)
+    const planned = ordinarySteps(world, unit, memory, false, aim)
     steps = planned.steps
     centerward = planned.centerward
     bypass = planned.bypass
+    hqContext = planned.hqContext
   }
   if (behavior === 'advance' || behavior === 'fallback') steps = demoteImmediateReverse(steps, memory)
   if (!ready) {
@@ -392,6 +474,11 @@ export function planCandidates(
     centerward,
     buildingFallback: buildingFallbackSelected(world, unit, aim),
     bypass,
+    battlefieldRegion: hqContext?.region,
+    hqAttractionEligible: hqContext?.eligible,
+    laneMin: hqContext?.laneMin,
+    laneMax: hqContext?.laneMax,
+    laneObjectiveSuppresses: hqContext?.laneSuppresses,
   }
 }
 

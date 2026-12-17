@@ -66,5 +66,6 @@ E00.2 audit additions (see [BASELINE](../architecture/BASELINE.md), [MIGRATION_P
 | E06.1b | Implemented. Shared directional navigation masks. [NAVIGATION_MASKS](../architecture/NAVIGATION_MASKS.md). | E06.1 |
 | E06.1c | Implemented. Simultaneous movement resolver. [SAND_MOVEMENT_RESOLVER](../architecture/SAND_MOVEMENT_RESOLVER.md). | E06.1b |
 | E06.1d | Implemented. Sand-inspired combat on `procedural-combat:full-map-v2-sand-movement-v1`. Flow-field combat remains at `/?procedural-play=1&movement=flow`. [SAND_COMBAT](../architecture/SAND_COMBAT.md). | E06.1b, E06.1c |
-| E06.1e.1 | Implemented. Local building fallback and HQ-band advancement. Procedural-play default is `procedural-combat:full-map-v2-sand-movement-v2`. v1 stays available for recorded battles. | E06.1d |
+| E06.1e.1 | Implemented. Local building fallback and HQ-band advancement. Recorded battles keep `procedural-combat:full-map-v2-sand-movement-v2`. | E06.1d |
+| E06.1e.2 | Implemented. Conditional HQ attraction in the enemy town and open-field lane preservation. Procedural-play default is `procedural-combat:full-map-v2-sand-movement-v3`. v1 and v2 stay available for recorded battles. | E06.1e.1 |
 | E06.1e | Not started. Balance and performance of the sand movement system. | E06.1d |

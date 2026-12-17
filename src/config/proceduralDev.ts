@@ -8,6 +8,7 @@ import {
   PROCEDURAL_COMBAT_RULES,
   SAND_MOVEMENT_COMBAT_RULES,
   SAND_MOVEMENT_COMBAT_RULES_V2,
+  SAND_MOVEMENT_COMBAT_RULES_V3,
   PROVISIONAL_PROCEDURAL_BATTLEFIELD,
   UNIT_ATTACK_RANGES_COMBAT_RULES,
 } from './battlefieldRules'
@@ -327,6 +328,7 @@ function attachFullMap(
       | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
       | typeof SAND_MOVEMENT_COMBAT_RULES
       | typeof SAND_MOVEMENT_COMBAT_RULES_V2
+      | typeof SAND_MOVEMENT_COMBAT_RULES_V3
     width: number
     height: number
     neutralWidth: number
@@ -459,7 +461,7 @@ export function fullMapDevelopmentConfig(): GameConfig {
 /**
  * Procedural-play default: the revised full map, E06.1 attack ranges, and sand-inspired movement.
  * Unit, building, terrain, and economy numbers match `fullMapDevelopmentConfig()`.
- * Combat rules are sand-movement v2. Recorded v1 battles keep `SAND_MOVEMENT_COMBAT_RULES`.
+ * Combat rules are sand-movement v3. Recorded v1 and v2 battles keep their rule ids.
  */
 export function sandMovementDevelopmentConfig(): GameConfig {
   const body = fullMapDevelopmentConfig()
@@ -470,7 +472,7 @@ export function sandMovementDevelopmentConfig(): GameConfig {
     ...body,
     territory: {
       ...body.territory,
-      battlefield: { ...body.territory.battlefield, combatRules: SAND_MOVEMENT_COMBAT_RULES_V2 },
+      battlefield: { ...body.territory.battlefield, combatRules: SAND_MOVEMENT_COMBAT_RULES_V3 },
     },
   }
 }

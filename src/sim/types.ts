@@ -161,6 +161,11 @@ export type SandFrameUnit = {
   readonly bypass: 'up' | 'down' | 'none'
   readonly bandMin: number
   readonly bandMax: number
+  readonly battlefieldRegion?: 'own-town' | 'neutral' | 'enemy-town'
+  readonly hqAttractionEligible?: boolean
+  readonly laneMin?: number
+  readonly laneMax?: number
+  readonly laneObjectiveSuppresses?: boolean
 }
 
 export type FightOutcome = 'win' | 'loss' | 'draw'

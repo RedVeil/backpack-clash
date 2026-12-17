@@ -38,9 +38,16 @@ export const SAND_MOVEMENT_COMBAT_RULES = 'procedural-combat:full-map-v2-sand-mo
  */
 export const SAND_MOVEMENT_COMBAT_RULES_V2 = 'procedural-combat:full-map-v2-sand-movement-v2' as const
 
+/**
+ * E06.1e.2 conditional HQ attraction and open-field lane preservation.
+ * Procedural-play default. v2 recordings keep their prior movement bias.
+ */
+export const SAND_MOVEMENT_COMBAT_RULES_V3 = 'procedural-combat:full-map-v2-sand-movement-v3' as const
+
 export type SandMovementCombatRules =
   | typeof SAND_MOVEMENT_COMBAT_RULES
   | typeof SAND_MOVEMENT_COMBAT_RULES_V2
+  | typeof SAND_MOVEMENT_COMBAT_RULES_V3
 
 export type SupportedCombatRules =
   | typeof PROCEDURAL_COMBAT_RULES
@@ -50,6 +57,7 @@ export type SupportedCombatRules =
   | typeof FULL_MAP_V2_ATTACK_RANGES_COMBAT_RULES
   | typeof SAND_MOVEMENT_COMBAT_RULES
   | typeof SAND_MOVEMENT_COMBAT_RULES_V2
+  | typeof SAND_MOVEMENT_COMBAT_RULES_V3
 
 export function isUnitAttackRangesCombatRules(
   value: string | undefined,
@@ -60,11 +68,14 @@ export function isUnitAttackRangesCombatRules(
 export function isSandMovementCombatRules(
   value: string | undefined,
 ): value is SandMovementCombatRules {
-  return value === SAND_MOVEMENT_COMBAT_RULES || value === SAND_MOVEMENT_COMBAT_RULES_V2
+  return value === SAND_MOVEMENT_COMBAT_RULES
+    || value === SAND_MOVEMENT_COMBAT_RULES_V2
+    || value === SAND_MOVEMENT_COMBAT_RULES_V3
 }
 
-/** 1 keeps E06.1d targeting and the downward bypass tie. 2 is the corrected ruleset. */
-export function sandMovementRevision(value: string | undefined): 1 | 2 | null {
+/** 1 keeps E06.1d targeting and the downward bypass tie. 2 is E06.1e.1. 3 gates HQ bias to the enemy town. */
+export function sandMovementRevision(value: string | undefined): 1 | 2 | 3 | null {
+  if (value === SAND_MOVEMENT_COMBAT_RULES_V3) return 3
   if (value === SAND_MOVEMENT_COMBAT_RULES_V2) return 2
   if (value === SAND_MOVEMENT_COMBAT_RULES) return 1
   return null

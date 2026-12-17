@@ -1,4 +1,4 @@
-# Sand-inspired combat · E06.1d / E06.1e.1
+# Sand-inspired combat · E06.1d / E06.1e
 
 Status: wired into procedural combat. Default for `/?procedural-play=1`. Historical combat rules keep flow-field movement, attack slots, and their previous targeting.
 
@@ -6,10 +6,11 @@ Rules ids:
 
 | Id | Behavior |
 |---|---|
-| `procedural-combat:full-map-v2-sand-movement-v2` | Procedural-play default. E06.1e.1 local building fallback and HQ-band advancement. |
-| `procedural-combat:full-map-v2-sand-movement-v1` | E06.1d. Recorded battles keep this id: hunt ignores buildings while any enemy unit is alive, equal bypasses prefer down, and acquisition treats the building cell itself as a sight blocker. |
+| `procedural-combat:full-map-v2-sand-movement-v3` | Procedural-play default. E06.1e.2 conditional HQ attraction and open-field lane preservation. |
+| `procedural-combat:full-map-v2-sand-movement-v2` | E06.1e.1. Recorded battles keep this id: local building fallback and HQ-band advancement on neutral and own-city tiles. |
+| `procedural-combat:full-map-v2-sand-movement-v1` | E06.1d. Hunt ignores buildings while any enemy unit is alive, equal bypasses prefer down, and acquisition treats the building cell itself as a sight blocker. |
 
-Both ids use E06.1 attack geometry (declared attack kind, attack range, and acquisition range). They do not force those fields onto older documents. A full-map section, when present, must stay `full-map:v2`. A smaller procedural battlefield may use either id in tests. Recorded procedural-play battles still use the full-map v2 generator. A stored battle replays the id in its configuration. New recordings use v2. v1 is not rewritten in place.
+Both v1 and later ids use E06.1 attack geometry (declared attack kind, attack range, and acquisition range). They do not force those fields onto older documents. A full-map section, when present, must stay `full-map:v2`. A smaller procedural battlefield may use either id in tests. Recorded procedural-play battles still use the full-map v2 generator. A stored battle replays the id in its configuration. New recordings use v3. v1 and v2 are not rewritten in place.
 
 `sandMovementDevelopmentConfig()` is `fullMapDevelopmentConfig()` with only `combatRules` changed. Unit stats, building stats, terrain generation, attack ranges, acquisition ranges, economy, and progression are unchanged.
 
@@ -21,7 +22,7 @@ Both ids use E06.1 attack geometry (declared attack kind, attack range, and acqu
 | `/?procedural-play=1&movement=flow` | Previous flow-field combat with attack ranges. |
 | `/?procedural-play=1&sand-debug=1` | Sand movement, and the Paths toggle draws aggro, ranges, candidates, and failure marks. |
 
-`sand-debug=1` is development-only. Frames omit the overlay when it is off, so recordings stay free of that payload. With the overlay, each army's preferred HQ band is a faint row span, a blue vertical mark is a centerward correction, an amber box is a building chosen as a fallback, and a white dot shows the lateral bypass preference. Full navigation-mask colors stay on the existing `navigation-masks=1` view.
+`sand-debug=1` is development-only. Frames omit the overlay when it is off, so recordings stay free of that payload. With the overlay, each army's preferred HQ band is a faint row span, lane bounds are a faint horizontal outline, battlefield region is a small tinted disc on the unit, an eligible HQ-attraction tick is a blue ring, lane-objective suppression is an orange box on the unit, a blue vertical mark is a centerward correction, an amber box is a building chosen as a fallback, and a white dot shows the lateral bypass preference. Full navigation-mask colors stay on the existing `navigation-masks=1` view.
 
 ## Tick order
 
@@ -53,15 +54,43 @@ On v1, ties on opening distance use the next three cells of unit congestion, the
 
 On v2 the same distance and congestion comparisons come first. A shorter opening still wins when the longer one is closer to the headquarters. The compared row is the opening cell, not only the neighboring cell. When distance, congestion, and opening-row distance to the opposing headquarters center are equal, the tie alternates by `(unit id + tick) & 1`. Backward is not a normal alternative when forward and both laterals are blocked. Fallback movement, used when that side has no forward route, uses the same tie instead of always preferring down.
 
+On v3, HQ-aware bypass tie-breaking applies only inside the enemy town and only when lane-objective scans would permit HQ attraction. Outside the enemy town, equal openings use distance, congestion, and the deterministic alternating tie only.
+
+## Battlefield regions
+
+Each cell is classified for movement guidance using the battlefield's region and side data:
+
+- **Own town** — owned city, city gap, locked purchasable tiles, and extra-neutral tiles belonging to the unit's city. Not the permanent neutral strip.
+- **Neutral battlefield** — the permanent `central-neutral` strip only.
+- **Enemy town** — the opposing city's owned, locked, gap, and extra-neutral tiles. Not the permanent neutral strip.
+
+Boundaries are not inferred from hardcoded field dimensions.
+
 ## Preferred HQ band
 
-v2 only. At battle start each army takes a preferred row band from the opposing headquarters footprint: the minimum and maximum occupied keep rows. The band is not the map center and its height is not fixed. It is stored for the battle and is not recomputed when the keep moves or dies.
+v2+ only. At battle start each army takes a preferred row band from the opposing headquarters footprint: the minimum and maximum occupied keep rows. The band is not the map center and its height is not fixed. It is stored for the battle and is not recomputed when the keep moves or dies.
 
 Inside the band, ordinary advancement stays forward-first. There is no pull toward the exact center row.
 
 Outside the band, an ordinary step prefers one centerward cell about once every `SAND_HQ_CENTERWARD_INTERVAL` successful advance or fallback steps. The interval is 3 and is provisional. A unit's phase is its id modulo 3, so a group does not sidestep on the same tick.
 
 That centerward step is used only when it is physically open, permitted by that side's navigation mask, closer to the band, no more congested than forward, not the cell the unit just left, and both the current forward cell and the forward cell from the destination are open and permitted. Otherwise the unit keeps ordinary forward movement or the existing lateral bypass. Aggro, an immediate attack, and escape from an excluded cell ignore the band. The band never forbids a legal step outside it.
+
+On v3, centerward correction and HQ-aware bypass ties are additionally gated:
+
+1. The unit is in the **enemy town**.
+2. The unit is outside the opposing HQ preferred band.
+3. The unit has no active local aggro target and no immediately attackable target.
+4. No eligible enemy objective remains **ahead** in the unit's current lane (see below).
+5. The centerward interval permits the step.
+
+Lane scans are strategic movement guidance only. They do not extend acquisition range, override line of sight, or assign aggro. They use a pre-movement footprint snapshot; building cells refresh after destruction.
+
+### Lane objectives
+
+The current lane is the unit's row plus `SAND_LANE_HALF_WIDTH` rows above and below (inclusive). The provisional constant `SAND_LANE_HALF_WIDTH` is 2.
+
+An enemy objective qualifies when it is alive, is an eligible target for the moving unit's role, has at least one occupied cell in the lane, and at least one of those cells is ahead in that army's normal advancement direction. Multi-cell buildings are evaluated by footprint cells, not building centers. Targets behind the unit do not suppress attraction. Targets the unit cannot attack do not suppress it.
 
 When `forwardRouteExists` is false for that side, ordinary steps ignore `advancePermitted` and still refuse backward. The missing route is counted.
 
@@ -106,7 +135,7 @@ Returning to the previous cell is ranked after other ordinary steps when another
 
 ## Roles
 
-Every role uses the same resolver. The orders in the catalogue are smash, rush, hunt, loot, and siege. Defend and Support are described in the GDD and are not implemented here.
+Every role uses the same resolver. The orders in the catalogue are smash, rush, loot, and siege. Defend and Support are described in the GDD and are not implemented here.
 
 v2 preferences. v1 hunt still ignores buildings while any enemy unit is alive, and v1 rush and loot still ignore buildings that are not on the forward cell.
 
@@ -155,8 +184,8 @@ On the rows where both armies fight, sand's extra time is mostly aggro selection
 
 ## Known limits
 
-The HQ band is a soft bias, not a path to the keep. A unit outside it corrects on roughly one ordinary step in three, and skips that step when it would be illegal, congested, a reversal of the last step, or a move into a row whose forward cell is blocked. Buildings outside the unit's own acquisition and attack radii are not acquired. v1 recordings do not gain either correction.
+The HQ band is a soft bias, not a path to the keep. On v2 a unit outside it corrects on roughly one ordinary step in three anywhere on the field. On v3 correction waits until the enemy town unless lane objectives or aggro apply. Buildings outside the unit's own acquisition and attack radii are not acquired. v1 recordings do not gain either correction. v2 recordings keep v2 movement.
 
 ## Out of scope
 
-Multi-cell units, rotation, individual or cooperative pathfinding, formations, new attacks, economy changes, placement changes, and new units or buildings. Balance and performance work remain in E06.1e. E06.1e.1 does not change the movement resolver, mask generation, stats, damage, terrain, or economy.
+Multi-cell units, rotation, individual or cooperative pathfinding, formations, new attacks, economy changes, placement changes, and new units or buildings. Balance and performance work remain in E06.1e. E06.1e.2 does not change the movement resolver, mask generation, stats, damage, terrain, or economy beyond the rule-version gate above.
