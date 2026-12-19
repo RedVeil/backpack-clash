@@ -36,6 +36,19 @@ export type SandCombatBuilding = {
   readonly isWall: boolean
 }
 
+export type LaneObjectiveCell = {
+  readonly unitId?: number
+  readonly buildingId?: string
+  readonly x: number
+  readonly y: number
+}
+
+/** Shared per-tick enemy footprint snapshot for lane-objective scans. */
+export type LaneObjectiveIndex = {
+  readonly units: readonly { readonly unitId: number; readonly x: number; readonly y: number }[]
+  readonly buildingCells: readonly { readonly buildingId: string; readonly x: number; readonly y: number }[]
+}
+
 /** Inclusive battlefield rows of one army's opposing headquarters. */
 export type SandHqBand = {
   readonly minRow: number
@@ -61,9 +74,10 @@ export type SandCombatField = {
   readonly recordTraces?: boolean
   /**
    * 1 is E06.1d. 2 adds local building fallback and HQ-band movement.
+   * 3 gates HQ attraction to the enemy town and preserves open-field lanes.
    * Omitted means 1 so direct callers keep the recorded rules.
    */
-  readonly revision?: 1 | 2
+  readonly revision?: 1 | 2 | 3
   /** Index 0 is the band side 0 advances toward. Fixed for the battle. */
   readonly hqBands?: readonly [SandHqBand | null, SandHqBand | null]
 }
@@ -130,6 +144,11 @@ export type SandDebugUnit = {
   /** Inclusive opposing HQ rows. -1 when that army has no band. */
   readonly bandMin: number
   readonly bandMax: number
+  readonly battlefieldRegion?: 'own-town' | 'neutral' | 'enemy-town'
+  readonly hqAttractionEligible?: boolean
+  readonly laneMin?: number
+  readonly laneMax?: number
+  readonly laneObjectiveSuppresses?: boolean
 }
 
 export type SandStrike = {

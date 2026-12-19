@@ -1,6 +1,6 @@
 # Directional navigation masks · E06.1b
 
-Status: wired into sand-inspired combat (`procedural-combat:full-map-v2-sand-movement-v1` and `procedural-combat:full-map-v2-sand-movement-v2`). Flow-field combat rules do not consult these masks. See [SAND_COMBAT](SAND_COMBAT.md).
+Status: wired into sand-inspired combat (`procedural-combat:full-map-v2-sand-movement-v1` through `sand-movement-v3`). Flow-field combat rules do not consult these masks. See [SAND_COMBAT](SAND_COMBAT.md).
 
 `src/battlefield/navigation/` builds shared battlefield navigation masks from immutable battlefield terrain and building footprints only. Living units never participate.
 

@@ -205,6 +205,37 @@ function roleRank(
   return roleRankV1(world, unit, aim, enemies, blockerId)
 }
 
+/**
+ * Role-specific attack eligibility without range or line-of-sight checks.
+ * Used for lane-objective scans that guide HQ attraction only.
+ */
+export function sandObjectiveEligible(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  target:
+    | { readonly kind: 'unit'; readonly unit: SandCombatUnit }
+    | { readonly kind: 'building'; readonly building: SandCombatBuilding },
+): boolean {
+  const enemies = livingEnemies(world, unit.side)
+  const blocker = forwardBuilding(world, unit)
+  const cell =
+    target.kind === 'unit'
+      ? (world.cells.get(target.unit.id) ?? target.unit.cell)
+      : target.building.cells[0]!
+  const aim: SandAim =
+    target.kind === 'unit'
+      ? { key: `u:${target.unit.id}`, label: target.unit.kind, cell, immediate: false, kind: 'unit', unitId: target.unit.id }
+      : {
+        key: `b:${target.building.id}`,
+        label: target.building.kind,
+        cell,
+        immediate: false,
+        kind: 'building',
+        buildingId: target.building.id,
+      }
+  return roleRank(world, unit, aim, enemies, blocker?.id ?? null) < 9
+}
+
 /** A selected building that is not that role's first building preference. */
 export function buildingFallbackSelected(world: SandWorld, unit: SandCombatUnit, aim: SandAim | null): boolean {
   if (!aim || aim.kind !== 'building' || (world.field.revision ?? 1) < 2) return false

@@ -6,6 +6,7 @@ import {
   resolveSandMovements,
   type SandMovementIntention,
 } from '../sandMovement'
+import { buildLaneObjectiveIndex } from './laneObjectives'
 import { planCandidates, toResolverCandidates } from './candidates'
 import { SAND_TARGET_FAIL_THRESHOLD } from './constants'
 import { approachDistance, canStrikeUnit, cellIndex, type SandWorld } from './geometry'
@@ -90,7 +91,11 @@ export function stepSandCombat(
   const buildingIds = new Set(buildings.filter((building) => building.alive).map((building) => building.id))
   pruneSandMemory(memory, livingIds, buildingIds, field.tick)
   const cells = new Map<number, SandCombatCell>(living.map((unit) => [unit.id, unit.cell]))
-  const world = buildWorld(field, living, buildings, cells)
+  const worldBase = buildWorld(field, living, buildings, cells)
+  const world =
+    (field.revision ?? 1) >= 3
+      ? { ...worldBase, laneObjectives: buildLaneObjectiveIndex(worldBase) }
+      : worldBase
   const aggroStarted = performance.now()
   const plans = new Map<number, ReturnType<typeof planCandidates>>()
   const intentions: SandMovementIntention[] = []
@@ -305,6 +310,11 @@ export function stepSandCombat(
         bypass: plan.bypass,
         bandMin: field.hqBands?.[unit.side]?.minRow ?? -1,
         bandMax: field.hqBands?.[unit.side]?.maxRow ?? -1,
+        battlefieldRegion: plan.battlefieldRegion,
+        hqAttractionEligible: plan.hqAttractionEligible,
+        laneMin: plan.laneMin,
+        laneMax: plan.laneMax,
+        laneObjectiveSuppresses: plan.laneObjectiveSuppresses,
       })
     }
   }

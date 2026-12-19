@@ -764,6 +764,26 @@ export function drawSandDebug(graphics: Phaser.GameObjects.Graphics, units: read
         graphics.strokeRect(unit.aggroX * TILE + 2, unit.aggroY * TILE + 2, TILE - 4, TILE - 4)
       }
     }
+    if (unit.battlefieldRegion) {
+      const regionColor =
+        unit.battlefieldRegion === 'enemy-town' ? 0xce93d8
+          : unit.battlefieldRegion === 'own-town' ? 0x90caf9
+            : 0xbdbdbd
+      graphics.fillStyle(regionColor, 0.18)
+      graphics.fillCircle(cx, cy, TILE * 0.35)
+    }
+    if (unit.hqAttractionEligible) {
+      graphics.lineStyle(1, 0x42a5f5, 0.55)
+      graphics.strokeCircle(cx, cy, TILE * 0.42)
+    }
+    if (unit.laneObjectiveSuppresses) {
+      graphics.lineStyle(2, 0xff7043, 0.85)
+      graphics.strokeRect(unit.x * TILE + 1, unit.y * TILE + 1, TILE - 2, TILE - 2)
+    }
+    if (unit.laneMin !== undefined && unit.laneMax !== undefined && unit.laneMax >= unit.laneMin) {
+      graphics.lineStyle(1, color, 0.2)
+      graphics.strokeRect(0, unit.laneMin * TILE, 80 * TILE, (unit.laneMax - unit.laneMin + 1) * TILE)
+    }
     if (unit.centerward) {
       graphics.lineStyle(2, 0x42a5f5, 1)
       graphics.lineBetween(cx, cy - 6, cx, cy + 6)

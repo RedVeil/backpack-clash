@@ -6,11 +6,16 @@ import { PROVISIONAL_FOREST_POLICY } from '../../battlefield/ranged'
 import { PROVISIONAL_TERRAIN_TABLE } from '../../terrain'
 import type { Battlefield } from '../../battlefield'
 import type { TerrainKind } from '../../territory'
-import { SAND_MOVEMENT_COMBAT_RULES, SAND_MOVEMENT_COMBAT_RULES_V2 } from '../../config/battlefieldRules'
+import {
+  SAND_MOVEMENT_COMBAT_RULES,
+  SAND_MOVEMENT_COMBAT_RULES_V2,
+  SAND_MOVEMENT_COMBAT_RULES_V3,
+} from '../../config/battlefieldRules'
+import { sandMovementDevelopmentConfig } from '../../config/proceduralDev'
 import { fixtureCity, grassConfig, placeFixture, prepared } from '../bench/terrainScenarios'
 import { observePreparedSiege, resolvePreparedSiege } from '../fight'
 import { prepareRules } from '../rules'
-import { SAND_HQ_CENTERWARD_INTERVAL, SAND_TARGET_FAIL_THRESHOLD, SAND_TARGET_QUIET_TICKS } from './constants'
+import { SAND_HQ_CENTERWARD_INTERVAL, SAND_LANE_HALF_WIDTH, SAND_TARGET_FAIL_THRESHOLD, SAND_TARGET_QUIET_TICKS } from './constants'
 import { opposingHqBands } from './hqBand'
 import { stepSandCombat } from './step'
 import { blankMemory, type SandCombatBuilding, type SandCombatCell, type SandCombatField, type SandCombatUnit, type SandMemory } from './types'
@@ -714,7 +719,7 @@ describe('sand combat fight integration', () => {
 
   function sandConfig() {
     const config = grassConfig(8, 12)
-    config.territory.battlefield.combatRules = SAND_MOVEMENT_COMBAT_RULES_V2
+    config.territory.battlefield.combatRules = SAND_MOVEMENT_COMBAT_RULES_V3
     return config
   }
 
@@ -764,6 +769,12 @@ describe('sand combat fight integration', () => {
     expect(seen.result.enemyDestroyedIds.length).toBeGreaterThan(0)
   })
 
+  it('uses sand-movement v3 for the procedural-play development config', () => {
+    const config = sandMovementDevelopmentConfig()
+    if (config.territory?.mode !== 'procedural' || !config.territory.battlefield) throw new Error('Expected procedural battlefield')
+    expect(config.territory.battlefield.combatRules).toBe(SAND_MOVEMENT_COMBAT_RULES_V3)
+  })
+
   it('keeps recorded v1 battles on the previous rules id', () => {
     const config = sandConfig()
     config.territory.battlefield.combatRules = SAND_MOVEMENT_COMBAT_RULES
@@ -778,6 +789,17 @@ describe('sand combat fight integration', () => {
     expect(rules.territory.procedural?.battlefield.combatRules).toBe(SAND_MOVEMENT_COMBAT_RULES)
     expect(seen.observation.sand!.occupancySafeguardActivations).toBe(0)
     expect(seen.observation.sand!.atomicExecutionFailures).toBe(0)
+  })
+
+  it('keeps recorded v2 battles on the E06.1e.1 rules id', () => {
+    const config = sandConfig()
+    config.territory.battlefield.combatRules = SAND_MOVEMENT_COMBAT_RULES_V2
+    const rules = prepareRules(config)
+    expect(rules.territory.procedural?.battlefield.combatRules).toBe(SAND_MOVEMENT_COMBAT_RULES_V2)
+    const map = mapOf(() => 'grass', 10, 16, 10, 2)
+    const field = corrected(fieldFor(map), [{ minRow: 8, maxRow: 10 }, { minRow: 8, maxRow: 10 }])
+    const lanes = march(field, [fighter('guard', 1, 0, { x: 1, y: 0 })], [], 12)
+    expect(lanes.units[0]!.cell.y).toBeGreaterThan(0)
   })
 
   it('runs archer, cavalry, and melee armies without occupancy failures', () => {
@@ -809,6 +831,13 @@ function corrected(
   bands: SandCombatField['hqBands'] = [null, null],
 ): SandCombatField {
   return { ...field, revision: 2, hqBands: bands }
+}
+
+function laneAware(
+  field: SandCombatField,
+  bands: SandCombatField['hqBands'] = [{ minRow: 6, maxRow: 7 }, { minRow: 6, maxRow: 7 }],
+): SandCombatField {
+  return { ...field, revision: 3, hqBands: bands }
 }
 
 function march(
@@ -1100,3 +1129,117 @@ describe('sand combat HQ movement', () => {
     expect(a.trace).toEqual(b.trace)
   })
 })
+
+describe('sand combat deployment lanes and conditional HQ attraction', () => {
+  const bands = [{ minRow: 6, maxRow: 7 }, { minRow: 6, maxRow: 7 }] as const
+
+  it('keeps upper and lower deployment lanes on open terrain through own city and neutral', () => {
+    const map = mapOf(() => 'grass', 8, 14, 8, 2)
+    const field = laneAware(fieldFor(map), bands)
+    expect(SAND_LANE_HALF_WIDTH).toBe(2)
+    for (const y of [1, 6, 12]) {
+      const moved = march(field, [fighter('guard', y, 0, { x: 1, y })], [], 8)
+      expect(moved.units[0]!.cell.y).toBe(y)
+      expect(moved.units[0]!.cell.x).toBe(9)
+    }
+  })
+
+  it('does not center units toward the HQ inside their own city or neutral territory', () => {
+    const map = mapOf(() => 'grass', 8, 14, 8, 2)
+    const field = laneAware(fieldFor(map), bands)
+    const own = march(field, [fighter('guard', 3, 0, { x: 2, y: 1 })], [], 5)
+    expect(own.units[0]!.cell.x).toBeLessThanOrEqual(7)
+    expect(own.units[0]!.cell.y).toBe(1)
+    const neutral = step(fresh(), { ...field, debug: true, tick: 0 }, [
+      fighter('guard', 3, 0, { x: 8, y: 12 }),
+    ])
+    expect(neutral.units[0]!.cell).toEqual({ x: 9, y: 12 })
+    expect(neutral.result.debugUnits?.[0]).toMatchObject({
+      battlefieldRegion: 'neutral',
+      hqAttractionEligible: false,
+      centerward: false,
+    })
+  })
+
+  it('delays centerward correction while a lane objective remains ahead in the enemy town', () => {
+    const map = mapOf(() => 'grass', 8, 14, 8, 2)
+    const wall = building('wall', 1, [{ x: 14, y: 6 }])
+    const field = laneAware(fieldFor(map, [nav(map, wall)]), bands)
+    const held = march(field, [fighter('guard', 3, 0, { x: 11, y: 5 })], [wall], 12)
+    expect(held.units[0]!.cell.y).toBe(5)
+    expect(held.units[0]!.cell.x).toBeGreaterThan(11)
+  })
+
+  it('enables centerward correction after the last lane building is gone', () => {
+    const map = mapOf(() => 'grass', 8, 14, 8, 2)
+    let wall = building('wall', 1, [{ x: 14, y: 6 }], { kind: 'wall', isWall: true })
+    const field = laneAware(fieldFor(map, [nav(map, wall)]), bands)
+    const blocked = march(field, [fighter('guard', 3, 0, { x: 12, y: 5 })], [wall], 10)
+    expect(blocked.units[0]!.cell.y).toBe(5)
+    wall = { ...wall, alive: false }
+    const cleared = march({ ...field, masks: masksFor(map, []) }, [blocked.units[0]!], [wall], 12)
+    expect(cleared.units[0]!.cell.y).toBeGreaterThan(1)
+  })
+
+  it('counts footprint cells outside the lane band and ignores non-attackable or rear objectives', () => {
+    const map = mapOf(() => 'grass', 8, 14, 8, 2)
+    const wide = building('wide', 1, [{ x: 14, y: 4 }, { x: 14, y: 5 }, { x: 14, y: 6 }])
+    const field = laneAware(fieldFor(map, [nav(map, wide)]), bands)
+    const held = march(field, [fighter('guard', 3, 0, { x: 11, y: 3 })], [wide], 10)
+    expect(held.units[0]!.cell.y).toBe(3)
+
+    const rear = building('rear', 1, [{ x: 10, y: 6 }])
+    const rearField = laneAware(fieldFor(map, [nav(map, rear)]), bands)
+    const free = step(fresh(), { ...rearField, debug: true, tick: 4 }, [
+      fighter('guard', 3, 0, { x: 13, y: 1 }),
+    ], [rear])
+    expect(free.result.debugUnits?.[0]?.laneObjectiveSuppresses).toBe(false)
+    expect(free.result.debugUnits?.[0]?.hqAttractionEligible).toBe(true)
+
+    const ramField = laneAware(fieldFor(map), bands)
+    const ramStep = step(fresh(), { ...ramField, debug: true, tick: 2 }, [
+      fighter('ram', 3, 0, { x: 12, y: 1 }),
+      fighter('guard', 4, 1, { x: 17, y: 2 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ])
+    expect(ramStep.result.debugUnits?.[0]?.laneObjectiveSuppresses).toBe(false)
+  })
+
+  it('reacts when enemy units enter or leave the lane and lets aggro override HQ attraction', () => {
+    const map = mapOf(() => 'grass', 8, 14, 8, 2)
+    const field = laneAware(fieldFor(map), bands)
+    const entering = step(fresh(), { ...field, debug: true, tick: 0 }, [
+      fighter('guard', 3, 0, { x: 12, y: 1 }),
+      fighter('guard', 4, 1, { x: 17, y: 2 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ])
+    expect(entering.result.debugUnits?.find((unit) => unit.id === 3)?.laneObjectiveSuppresses).toBe(true)
+
+    const leaving = step(fresh(), { ...field, debug: true, tick: 0 }, [
+      fighter('guard', 3, 0, { x: 12, y: 1 }),
+      fighter('guard', 5, 1, { x: 14, y: 10 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ])
+    expect(leaving.result.debugUnits?.find((unit) => unit.id === 3)?.laneObjectiveSuppresses).toBe(false)
+
+    const chase = step(fresh(), field, [
+      fighter('guard', 3, 0, { x: 12, y: 1 }),
+      fighter('guard', 6, 1, { x: 13, y: 3 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ])
+    expect(chase.result.behaviors.get(3)).toBe('aggro')
+    expect(chase.units[0]!.cell.y).toBeGreaterThan(1)
+  })
+
+  it('applies the same lane preservation to both armies without HQ bypass bias outside the enemy town', () => {
+    const map = gapMap()
+    const field = laneAware(fieldFor(map), [{ minRow: 1, maxRow: 2 }, { minRow: 1, maxRow: 2 }])
+    const moved = step(fresh(), field, [
+      fighter('guard', 1, 0, { x: 3, y: 5 }),
+      fighter('guard', 2, 1, { x: 5, y: 5 }),
+    ])
+    expect(moved.units[0]!.cell).toEqual({ x: 3, y: 6 })
+    expect(moved.units[1]!.cell).toEqual({ x: 5, y: 4 })
+  })
+})
+
+function gapMap() {
+  const blocked = new Set([4, 5, 6])
+  return mapOf((x, y) => (x === 4 && blocked.has(y) ? 'rock' : 'grass'), 8, 14, 8, 2)
+}

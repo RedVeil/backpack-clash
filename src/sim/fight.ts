@@ -391,7 +391,7 @@ type SandRuntime = {
   traces: Map<number, SandTrace>
   counters: SandCombatReport
   debugFrames: readonly SandDebugUnit[] | null
-  revision: 1 | 2
+  revision: 1 | 2 | 3
   hqBands: readonly [SandHqBand | null, SandHqBand | null]
 }
 
@@ -2998,6 +2998,11 @@ function snapshot(t: number, grid: Grid, player: BattleCity, enemy: BattleCity):
         bypass: unit.bypass,
         bandMin: unit.bandMin,
         bandMax: unit.bandMax,
+        battlefieldRegion: unit.battlefieldRegion,
+        hqAttractionEligible: unit.hqAttractionEligible,
+        laneMin: unit.laneMin,
+        laneMax: unit.laneMax,
+        laneObjectiveSuppresses: unit.laneObjectiveSuppresses,
       })) }
       : {}),
   }

@@ -5,7 +5,7 @@ import {
   traverseRangedTiles,
   type RangedEndpoint,
 } from '../../battlefield/ranged'
-import type { SandCombatBuilding, SandCombatCell, SandCombatField, SandCombatUnit } from './types'
+import type { LaneObjectiveIndex, SandCombatBuilding, SandCombatCell, SandCombatField, SandCombatUnit } from './types'
 
 export function cellIndex(width: number, x: number, y: number): number {
   return y * width + x
@@ -44,6 +44,8 @@ export type SandWorld = {
   readonly buildingAt: ReadonlyMap<number, SandCombatBuilding>
   readonly advance: readonly [Uint8Array, Uint8Array]
   readonly cells: ReadonlyMap<number, SandCombatCell>
+  /** Present on revision 3 ticks for shared lane-objective scans. */
+  readonly laneObjectives?: LaneObjectiveIndex
 }
 
 export function physicalOpen(world: SandWorld, x: number, y: number): boolean {
