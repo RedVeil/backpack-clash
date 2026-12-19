@@ -1,0 +1,198 @@
+{
+  "category": "movement",
+  "expected": {
+    "accepted": [
+      {
+        "candidateIndex": 0,
+        "fromCells": [
+          {
+            "x": 3,
+            "y": 1
+          }
+        ],
+        "id": "c",
+        "movementCost": 1,
+        "toCells": [
+          {
+            "x": 4,
+            "y": 1
+          }
+        ]
+      },
+      {
+        "candidateIndex": 0,
+        "fromCells": [
+          {
+            "x": 2,
+            "y": 1
+          }
+        ],
+        "id": "b",
+        "movementCost": 1,
+        "toCells": [
+          {
+            "x": 3,
+            "y": 1
+          }
+        ]
+      },
+      {
+        "candidateIndex": 0,
+        "fromCells": [
+          {
+            "x": 1,
+            "y": 1
+          }
+        ],
+        "id": "a",
+        "movementCost": 1,
+        "toCells": [
+          {
+            "x": 2,
+            "y": 1
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "contested": 0,
+      "passCount": 2,
+      "rejected": 0,
+      "stationaryBlockers": 0
+    },
+    "invalidReason": null,
+    "occupancySafeguardActivations": 0
+  },
+  "fixtureFormatVersion": 2,
+  "id": "forward-chain",
+  "input": {
+    "field": {
+      "height": 4,
+      "tick": 1,
+      "width": 8
+    },
+    "navigation": {
+      "blockedCells": [],
+      "mode": "open"
+    },
+    "resolver": "resolveSandMovements",
+    "units": [
+      {
+        "anchor": {
+          "x": 1,
+          "y": 1
+        },
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 2,
+                "y": 1
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 1,
+                "y": 1
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "a",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 1,
+            "y": 1
+          }
+        ],
+        "side": 0
+      },
+      {
+        "anchor": {
+          "x": 2,
+          "y": 1
+        },
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 1
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 2,
+                "y": 1
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "b",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 2,
+            "y": 1
+          }
+        ],
+        "side": 0
+      },
+      {
+        "anchor": {
+          "x": 3,
+          "y": 1
+        },
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 4,
+                "y": 1
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 1
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "c",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 3,
+            "y": 1
+          }
+        ],
+        "side": 0
+      }
+    ]
+  },
+  "source": {
+    "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
+    "configSchemaVersion": 2,
+    "fixtureFormatVersion": 2,
+    "fullMapVersion": "full-map:v2",
+    "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
+    "rng": "mulberry32-1",
+    "rulesVersion": "prototype-0.3",
+    "snapshotSchemaVersion": 3,
+    "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
+  }
+}

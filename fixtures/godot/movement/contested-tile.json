@@ -1,0 +1,129 @@
+{
+  "category": "movement",
+  "expected": {
+    "accepted": [
+      {
+        "candidateIndex": 0,
+        "fromCells": [
+          {
+            "x": 4,
+            "y": 3
+          }
+        ],
+        "id": "enemy",
+        "movementCost": 1,
+        "toCells": [
+          {
+            "x": 3,
+            "y": 3
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "contested": 1,
+      "passCount": 2,
+      "rejected": 1,
+      "stationaryBlockers": 0
+    },
+    "invalidReason": null,
+    "occupancySafeguardActivations": 0
+  },
+  "fixtureFormatVersion": 2,
+  "id": "contested-tile",
+  "input": {
+    "field": {
+      "height": 8,
+      "tick": 0,
+      "width": 8
+    },
+    "navigation": {
+      "blockedCells": [],
+      "mode": "open"
+    },
+    "resolver": "resolveSandMovements",
+    "units": [
+      {
+        "anchor": {
+          "x": 2,
+          "y": 3
+        },
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 3
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 2,
+                "y": 3
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "player",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 2,
+            "y": 3
+          }
+        ],
+        "side": 0
+      },
+      {
+        "anchor": {
+          "x": 4,
+          "y": 3
+        },
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 3
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 4,
+                "y": 3
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "enemy",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 4,
+            "y": 3
+          }
+        ],
+        "side": 1
+      }
+    ]
+  },
+  "source": {
+    "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
+    "configSchemaVersion": 2,
+    "fixtureFormatVersion": 2,
+    "fullMapVersion": "full-map:v2",
+    "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
+    "rng": "mulberry32-1",
+    "rulesVersion": "prototype-0.3",
+    "snapshotSchemaVersion": 3,
+    "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
+  }
+}

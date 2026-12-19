@@ -1,0 +1,1210 @@
+{
+  "category": "battles",
+  "expected": {
+    "deaths": [
+      {
+        "id": "barracks-2",
+        "kind": "barracks",
+        "side": 1,
+        "tick": 671
+      },
+      {
+        "id": "workshop-3",
+        "kind": "workshop",
+        "side": 1,
+        "tick": 969
+      },
+      {
+        "id": "keep-1",
+        "kind": "keep",
+        "side": 1,
+        "tick": 1058
+      }
+    ],
+    "duration": 52.900000000000006,
+    "endReason": "keeps",
+    "enemyDestroyedIds": [
+      "keep-1",
+      "barracks-2",
+      "workshop-3"
+    ],
+    "enemyKeepDestroyedAt": 52.900000000000006,
+    "enemySpawned": 7,
+    "frameDigest": "f9ac63e1a1dded43571505ac1652f6015fd561e23644cfc53b3e68ecfcf03ea2",
+    "loot": 10,
+    "outcome": "win",
+    "playerDestroyedIds": [],
+    "playerEndGold": 78,
+    "playerKeepDestroyedAt": null,
+    "playerSpawned": 17,
+    "samples": [
+      {
+        "enemy": {
+          "cycle": [
+            0,
+            0,
+            0
+          ],
+          "hp": [
+            800,
+            220,
+            240
+          ],
+          "units": []
+        },
+        "index": 0,
+        "player": {
+          "cycle": [
+            0,
+            0,
+            0
+          ],
+          "hp": [
+            800,
+            220,
+            140
+          ],
+          "units": []
+        },
+        "t": 0
+      },
+      {
+        "enemy": {
+          "cycle": [
+            0,
+            0.6666666666666659,
+            0.33333333333333215
+          ],
+          "hp": [
+            800,
+            220,
+            240
+          ],
+          "units": []
+        },
+        "index": 40,
+        "player": {
+          "cycle": [
+            0,
+            0.6666666666666659,
+            0.4999999999999982
+          ],
+          "hp": [
+            800,
+            220,
+            140
+          ],
+          "units": []
+        },
+        "t": 2
+      },
+      {
+        "enemy": {
+          "cycle": [
+            0,
+            0.33333333333333137,
+            0.6666666666666643
+          ],
+          "hp": [
+            800,
+            220,
+            240
+          ],
+          "units": [
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 36,
+              "targetY": 14,
+              "x": 36.5,
+              "y": 14.5
+            }
+          ]
+        },
+        "index": 80,
+        "player": {
+          "cycle": [
+            0,
+            0.33333333333333137,
+            0.9999999999999986
+          ],
+          "hp": [
+            800,
+            220,
+            140
+          ],
+          "units": [
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 4,
+              "targetY": 15,
+              "x": 4.5,
+              "y": 15.5
+            }
+          ]
+        },
+        "t": 4
+      },
+      {
+        "enemy": {
+          "cycle": [
+            0,
+            0.33333333333332993,
+            0.6666666666666623
+          ],
+          "hp": [
+            800,
+            220,
+            240
+          ],
+          "units": [
+            {
+              "hp": 15,
+              "intent": "engage",
+              "kind": "guard",
+              "target": "guard",
+              "targetX": 17,
+              "targetY": 13,
+              "x": 18.5,
+              "y": 13.5
+            },
+            {
+              "hp": 55,
+              "intent": "engage",
+              "kind": "guard",
+              "target": "guard",
+              "targetX": 17,
+              "targetY": 13,
+              "x": 17.5,
+              "y": 14.5
+            },
+            {
+              "hp": 90,
+              "intent": "march",
+              "kind": "ram",
+              "target": "",
+              "targetX": 20,
+              "targetY": 17,
+              "x": 20.5,
+              "y": 17.5
+            },
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 36,
+              "targetY": 14,
+              "x": 36.5,
+              "y": 14.5
+            }
+          ]
+        },
+        "index": 200,
+        "player": {
+          "cycle": [
+            0,
+            0.33333333333332993,
+            0.49999999999999534
+          ],
+          "hp": [
+            800,
+            220,
+            140
+          ],
+          "units": [
+            {
+              "hp": 5,
+              "intent": "engage",
+              "kind": "guard",
+              "target": "guard",
+              "targetX": 18,
+              "targetY": 13,
+              "x": 17.5,
+              "y": 13.5
+            },
+            {
+              "hp": 55,
+              "intent": "engage",
+              "kind": "guard",
+              "target": "guard",
+              "targetX": 17,
+              "targetY": 14,
+              "x": 16.5,
+              "y": 14.5
+            },
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 4,
+              "targetY": 15,
+              "x": 4.5,
+              "y": 15.5
+            }
+          ]
+        },
+        "t": 10
+      },
+      {
+        "enemy": {
+          "cycle": [
+            0,
+            0,
+            0.5916666666666541
+          ],
+          "hp": [
+            800,
+            0,
+            240
+          ],
+          "units": [
+            {
+              "hp": 45,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 9,
+              "targetY": 12,
+              "x": 9.5,
+              "y": 13.5
+            },
+            {
+              "hp": 45,
+              "intent": "engage",
+              "kind": "guard",
+              "target": "guard",
+              "targetX": 11,
+              "targetY": 11,
+              "x": 10.5,
+              "y": 11.5
+            }
+          ]
+        },
+        "index": 671,
+        "player": {
+          "cycle": [
+            0,
+            0.18333333333332458,
+            0.3874999999999871
+          ],
+          "hp": [
+            500,
+            170,
+            140
+          ],
+          "units": [
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "barracks",
+              "targetX": 45,
+              "targetY": 14,
+              "x": 45.5,
+              "y": 15.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "barracks",
+              "targetX": 44,
+              "targetY": 13,
+              "x": 43.5,
+              "y": 13.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "barracks",
+              "targetX": 44,
+              "targetY": 14,
+              "x": 43.5,
+              "y": 14.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "barracks",
+              "targetX": 44,
+              "targetY": 14,
+              "x": 44.5,
+              "y": 15.5
+            },
+            {
+              "hp": 45,
+              "intent": "engage",
+              "kind": "guard",
+              "target": "guard",
+              "targetX": 10,
+              "targetY": 11,
+              "x": 11.5,
+              "y": 11.5
+            },
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 2,
+              "targetY": 13,
+              "x": 2.5,
+              "y": 13.5
+            }
+          ]
+        },
+        "t": 33.550000000000004
+      },
+      {
+        "enemy": {
+          "cycle": [
+            0,
+            0,
+            0
+          ],
+          "hp": [
+            360,
+            0,
+            0
+          ],
+          "units": []
+        },
+        "index": 969,
+        "player": {
+          "cycle": [
+            0,
+            0.1499999999999876,
+            0.11249999999998228
+          ],
+          "hp": [
+            480,
+            170,
+            140
+          ],
+          "units": [
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 12,
+              "x": 45.5,
+              "y": 12.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 11,
+              "x": 45.5,
+              "y": 11.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "workshop",
+              "targetX": 48,
+              "targetY": 13,
+              "x": 47.5,
+              "y": 13.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 12,
+              "x": 46.5,
+              "y": 13.5
+            },
+            {
+              "hp": 5,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "workshop",
+              "targetX": 48,
+              "targetY": 13,
+              "x": 48.5,
+              "y": 14.5
+            },
+            {
+              "hp": 45,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "workshop",
+              "targetX": 49,
+              "targetY": 15,
+              "x": 48.5,
+              "y": 15.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 10,
+              "x": 45.5,
+              "y": 10.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "workshop",
+              "targetX": 48,
+              "targetY": 13,
+              "x": 47.5,
+              "y": 14.5
+            },
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 28,
+              "targetY": 17,
+              "x": 28.5,
+              "y": 17.5
+            },
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 2,
+              "targetY": 12,
+              "x": 2.5,
+              "y": 12.5
+            }
+          ]
+        },
+        "t": 48.45
+      },
+      {
+        "enemy": {
+          "cycle": [
+            0,
+            0,
+            0
+          ],
+          "hp": [
+            0,
+            0,
+            0
+          ],
+          "units": []
+        },
+        "index": 1058,
+        "player": {
+          "cycle": [
+            0,
+            0.6333333333333198,
+            0.22499999999998044
+          ],
+          "hp": [
+            480,
+            170,
+            140
+          ],
+          "units": [
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 12,
+              "x": 45.5,
+              "y": 12.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 11,
+              "x": 45.5,
+              "y": 11.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 47,
+              "targetY": 12,
+              "x": 47.5,
+              "y": 13.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 12,
+              "x": 46.5,
+              "y": 13.5
+            },
+            {
+              "hp": 5,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 48,
+              "targetY": 12,
+              "x": 48.5,
+              "y": 13.5
+            },
+            {
+              "hp": 45,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 49,
+              "targetY": 12,
+              "x": 49.5,
+              "y": 13.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 10,
+              "x": 45.5,
+              "y": 10.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 9,
+              "x": 45.5,
+              "y": 9.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 8,
+              "x": 45.5,
+              "y": 8.5
+            },
+            {
+              "hp": 55,
+              "intent": "assault",
+              "kind": "guard",
+              "target": "keep",
+              "targetX": 46,
+              "targetY": 8,
+              "x": 41.5,
+              "y": 8.5
+            },
+            {
+              "hp": 55,
+              "intent": "march",
+              "kind": "guard",
+              "target": "",
+              "targetX": 13,
+              "targetY": 17,
+              "x": 13.5,
+              "y": 17.5
+            }
+          ]
+        },
+        "t": 52.900000000000006
+      }
+    ],
+    "sand": {
+      "alternativeMovements": 106,
+      "atomicExecutionFailures": 0,
+      "contestedDestinations": 15,
+      "dependencyLinks": 25,
+      "excludedSpawns": 0,
+      "maskRegenerations": 3,
+      "missingForwardRoutes": 0,
+      "occupancySafeguardActivations": 0,
+      "rejectedIntentions": 275,
+      "resolverPasses": 1949,
+      "stationaryBlockers": 237,
+      "successfulSteps": 1290,
+      "targetDeprioritizations": 1,
+      "trappedExcluded": 0
+    }
+  },
+  "fixtureFormatVersion": 2,
+  "id": "mixed-vs-military-seed-43",
+  "input": {
+    "battleSeed": "mulberry32-1:45",
+    "duration": 75,
+    "enemy": {
+      "buildings": [
+        {
+          "cells": [
+            {
+              "x": 2,
+              "y": 7
+            },
+            {
+              "x": 3,
+              "y": 7
+            },
+            {
+              "x": 4,
+              "y": 7
+            },
+            {
+              "x": 5,
+              "y": 7
+            },
+            {
+              "x": 6,
+              "y": 7
+            },
+            {
+              "x": 7,
+              "y": 7
+            },
+            {
+              "x": 2,
+              "y": 8
+            },
+            {
+              "x": 3,
+              "y": 8
+            },
+            {
+              "x": 4,
+              "y": 8
+            },
+            {
+              "x": 5,
+              "y": 8
+            },
+            {
+              "x": 6,
+              "y": 8
+            },
+            {
+              "x": 7,
+              "y": 8
+            },
+            {
+              "x": 2,
+              "y": 9
+            },
+            {
+              "x": 3,
+              "y": 9
+            },
+            {
+              "x": 4,
+              "y": 9
+            },
+            {
+              "x": 5,
+              "y": 9
+            },
+            {
+              "x": 6,
+              "y": 9
+            },
+            {
+              "x": 7,
+              "y": 9
+            },
+            {
+              "x": 2,
+              "y": 10
+            },
+            {
+              "x": 3,
+              "y": 10
+            },
+            {
+              "x": 4,
+              "y": 10
+            },
+            {
+              "x": 5,
+              "y": 10
+            },
+            {
+              "x": 6,
+              "y": 10
+            },
+            {
+              "x": 7,
+              "y": 10
+            },
+            {
+              "x": 2,
+              "y": 11
+            },
+            {
+              "x": 3,
+              "y": 11
+            },
+            {
+              "x": 4,
+              "y": 11
+            },
+            {
+              "x": 5,
+              "y": 11
+            },
+            {
+              "x": 6,
+              "y": 11
+            },
+            {
+              "x": 7,
+              "y": 11
+            },
+            {
+              "x": 2,
+              "y": 12
+            },
+            {
+              "x": 3,
+              "y": 12
+            },
+            {
+              "x": 4,
+              "y": 12
+            },
+            {
+              "x": 5,
+              "y": 12
+            },
+            {
+              "x": 6,
+              "y": 12
+            },
+            {
+              "x": 7,
+              "y": 12
+            }
+          ],
+          "facing": 0,
+          "id": "keep-1",
+          "kind": "keep",
+          "rot": 0,
+          "x": 2,
+          "y": 7
+        },
+        {
+          "cells": [
+            {
+              "x": 8,
+              "y": 12
+            },
+            {
+              "x": 9,
+              "y": 12
+            },
+            {
+              "x": 8,
+              "y": 13
+            },
+            {
+              "x": 9,
+              "y": 13
+            },
+            {
+              "x": 5,
+              "y": 14
+            },
+            {
+              "x": 6,
+              "y": 14
+            },
+            {
+              "x": 7,
+              "y": 14
+            },
+            {
+              "x": 8,
+              "y": 14
+            },
+            {
+              "x": 9,
+              "y": 14
+            }
+          ],
+          "facing": 3,
+          "id": "barracks-2",
+          "kind": "barracks",
+          "rot": 3,
+          "x": 5,
+          "y": 12
+        },
+        {
+          "cells": [
+            {
+              "x": 1,
+              "y": 13
+            },
+            {
+              "x": 2,
+              "y": 13
+            },
+            {
+              "x": 3,
+              "y": 13
+            },
+            {
+              "x": 4,
+              "y": 13
+            },
+            {
+              "x": 5,
+              "y": 13
+            },
+            {
+              "x": 3,
+              "y": 14
+            },
+            {
+              "x": 2,
+              "y": 15
+            },
+            {
+              "x": 3,
+              "y": 15
+            },
+            {
+              "x": 4,
+              "y": 15
+            }
+          ],
+          "facing": 1,
+          "id": "workshop-3",
+          "kind": "workshop",
+          "rot": 0,
+          "x": 1,
+          "y": 13
+        }
+      ],
+      "gold": 16,
+      "nextId": 4,
+      "profile": "military",
+      "seed": "mulberry32-1:44",
+      "territory": {
+        "map": {
+          "acquired": 0,
+          "height": 21,
+          "neutralWidth": 6,
+          "ownership": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000111100000000000000000111111110000000000001111111110000000000111111111110000000000111111111110000000000111111111110000000000111111111110000000000011111111110000000000011111111100000000000011111111100000000000011111111100000000000011111111000000000000001111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "seed": "mulberry32-1:44",
+          "terrain": "000001144000000044111000000000001444000000440111000000000011444443334441551000000000111144444330401550000000000011114400330411150100000222000010110003011150110100222000001111333015550111100220000001110330000000111100200000001101110000000110000000000001101112000000000000000000001011102200000000000000000000001102220001000000000000000000000220011000000055555000000000024011000000550000000000004444041030010500000000000044444041331111000000000000000400441033111000000000005544004444003311550000000055544004400003000550000000055444440000000000550000000054444400000000000",
+          "version": "full-map:v2",
+          "width": 21
+        },
+        "parcels": [],
+        "startingTileCount": 114
+      }
+    },
+    "player": {
+      "buildings": [
+        {
+          "cells": [
+            {
+              "x": 4,
+              "y": 7
+            },
+            {
+              "x": 5,
+              "y": 7
+            },
+            {
+              "x": 6,
+              "y": 7
+            },
+            {
+              "x": 7,
+              "y": 7
+            },
+            {
+              "x": 8,
+              "y": 7
+            },
+            {
+              "x": 9,
+              "y": 7
+            },
+            {
+              "x": 4,
+              "y": 8
+            },
+            {
+              "x": 5,
+              "y": 8
+            },
+            {
+              "x": 6,
+              "y": 8
+            },
+            {
+              "x": 7,
+              "y": 8
+            },
+            {
+              "x": 8,
+              "y": 8
+            },
+            {
+              "x": 9,
+              "y": 8
+            },
+            {
+              "x": 4,
+              "y": 9
+            },
+            {
+              "x": 5,
+              "y": 9
+            },
+            {
+              "x": 6,
+              "y": 9
+            },
+            {
+              "x": 7,
+              "y": 9
+            },
+            {
+              "x": 8,
+              "y": 9
+            },
+            {
+              "x": 9,
+              "y": 9
+            },
+            {
+              "x": 4,
+              "y": 10
+            },
+            {
+              "x": 5,
+              "y": 10
+            },
+            {
+              "x": 6,
+              "y": 10
+            },
+            {
+              "x": 7,
+              "y": 10
+            },
+            {
+              "x": 8,
+              "y": 10
+            },
+            {
+              "x": 9,
+              "y": 10
+            },
+            {
+              "x": 4,
+              "y": 11
+            },
+            {
+              "x": 5,
+              "y": 11
+            },
+            {
+              "x": 6,
+              "y": 11
+            },
+            {
+              "x": 7,
+              "y": 11
+            },
+            {
+              "x": 8,
+              "y": 11
+            },
+            {
+              "x": 9,
+              "y": 11
+            },
+            {
+              "x": 4,
+              "y": 12
+            },
+            {
+              "x": 5,
+              "y": 12
+            },
+            {
+              "x": 6,
+              "y": 12
+            },
+            {
+              "x": 7,
+              "y": 12
+            },
+            {
+              "x": 8,
+              "y": 12
+            },
+            {
+              "x": 9,
+              "y": 12
+            }
+          ],
+          "facing": 0,
+          "id": "keep-1",
+          "kind": "keep",
+          "rot": 0,
+          "x": 4,
+          "y": 7
+        },
+        {
+          "cells": [
+            {
+              "x": 1,
+              "y": 8
+            },
+            {
+              "x": 2,
+              "y": 8
+            },
+            {
+              "x": 3,
+              "y": 8
+            },
+            {
+              "x": 1,
+              "y": 9
+            },
+            {
+              "x": 2,
+              "y": 9
+            },
+            {
+              "x": 3,
+              "y": 9
+            },
+            {
+              "x": 3,
+              "y": 10
+            },
+            {
+              "x": 3,
+              "y": 11
+            },
+            {
+              "x": 3,
+              "y": 12
+            }
+          ],
+          "facing": 2,
+          "id": "barracks-2",
+          "kind": "barracks",
+          "rot": 2,
+          "x": 1,
+          "y": 8
+        },
+        {
+          "cells": [
+            {
+              "x": 10,
+              "y": 6
+            },
+            {
+              "x": 11,
+              "y": 6
+            },
+            {
+              "x": 12,
+              "y": 6
+            },
+            {
+              "x": 10,
+              "y": 7
+            },
+            {
+              "x": 11,
+              "y": 7
+            },
+            {
+              "x": 12,
+              "y": 7
+            },
+            {
+              "x": 10,
+              "y": 8
+            },
+            {
+              "x": 11,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 8
+            }
+          ],
+          "facing": 0,
+          "id": "farm-3",
+          "kind": "farm",
+          "rot": 0,
+          "x": 10,
+          "y": 6
+        }
+      ],
+      "gold": 34,
+      "nextId": 4,
+      "profile": "mixed",
+      "seed": "mulberry32-1:43",
+      "territory": {
+        "map": {
+          "acquired": 0,
+          "height": 21,
+          "neutralWidth": 6,
+          "ownership": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111110000000000000011111111100000000001111111111111000000111111111111111000000111111111111111000000001111111111111000000001111111111111000000000111111111111000000000111111111000000000000001111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "seed": "mulberry32-1:43",
+          "terrain": "000000400000000000000333000005504400001110000000333300555544440001111000000003000050444400000110000000000001002004000000000550000000111022000000000011555440000111002000000000011554444000111002000000000011550444000010440000000000011100440000000444000000011100000000000000444000000015000002202000000444000000015500002222000000444000000015550000220000000440022222015000001000000000551102222215033001110000000555111000200033011110000000050111100000333111111000000000001000000010001100000010001010000000010300020000110011110000000113330220000011001111000001110030222000011",
+          "version": "full-map:v2",
+          "width": 21
+        },
+        "parcels": [],
+        "startingTileCount": 109
+      }
+    }
+  },
+  "source": {
+    "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
+    "configSchemaVersion": 2,
+    "fixtureFormatVersion": 2,
+    "fullMapVersion": "full-map:v2",
+    "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
+    "rng": "mulberry32-1",
+    "rulesVersion": "prototype-0.3",
+    "snapshotSchemaVersion": 3,
+    "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
+  }
+}

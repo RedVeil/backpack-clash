@@ -1,0 +1,1908 @@
+{
+  "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
+  "configDocument": {
+    "config": {
+      "buildings": {
+        "academy": {
+          "base": true,
+          "cells": [
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 3,
+              "y": 0
+            },
+            {
+              "x": 4,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 3,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            }
+          ],
+          "cost": 28,
+          "hp": 180,
+          "interval": 8,
+          "label": "Academy",
+          "loot": 6,
+          "scars": true,
+          "shape": "cells"
+        },
+        "archerTower": {
+          "cells": [
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 3,
+              "y": 1
+            },
+            {
+              "x": 4,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 0,
+          "damage": 12,
+          "hp": 280,
+          "interval": 1,
+          "label": "Archer Tower",
+          "loot": 0,
+          "range": 21,
+          "scars": false,
+          "shape": "cells",
+          "upgradeOf": "tower"
+        },
+        "archery": {
+          "base": true,
+          "cost": 30,
+          "h": 4,
+          "hp": 200,
+          "interval": 3.5,
+          "label": "Archery Range",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "archer",
+          "upkeep": 2,
+          "w": 3
+        },
+        "armoury": {
+          "cost": 0,
+          "h": 3,
+          "hp": 170,
+          "interval": 6,
+          "label": "Armoury",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "smithy",
+          "w": 2
+        },
+        "barracks": {
+          "base": true,
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 0,
+              "y": 2
+            },
+            {
+              "x": 0,
+              "y": 3
+            },
+            {
+              "x": 0,
+              "y": 4
+            },
+            {
+              "x": 1,
+              "y": 3
+            },
+            {
+              "x": 1,
+              "y": 4
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 28,
+          "hp": 220,
+          "interval": 3,
+          "label": "Barracks",
+          "loot": 5,
+          "output": {
+            "facing": 0,
+            "x": 3,
+            "y": 4
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "guard",
+          "upkeep": 2
+        },
+        "batteringRam": {
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            },
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 3,
+              "y": 0
+            },
+            {
+              "x": 4,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            }
+          ],
+          "cost": 0,
+          "hp": 260,
+          "interval": 6.5,
+          "label": "Battering Ram",
+          "loot": 5,
+          "output": {
+            "facing": 1,
+            "x": 2,
+            "y": 3
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "ram",
+          "upgradeOf": "workshop",
+          "upkeep": 3
+        },
+        "cannon": {
+          "cells": [
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 3,
+              "y": 1
+            },
+            {
+              "x": 4,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 0,
+          "damage": 28,
+          "hp": 300,
+          "interval": 1.8,
+          "label": "Cannon",
+          "loot": 0,
+          "range": 15,
+          "scars": false,
+          "shape": "cells",
+          "upgradeOf": "tower"
+        },
+        "catapultWorks": {
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            },
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 3,
+              "y": 0
+            },
+            {
+              "x": 4,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            }
+          ],
+          "cost": 0,
+          "hp": 220,
+          "interval": 7,
+          "label": "Catapult",
+          "loot": 5,
+          "output": {
+            "facing": 1,
+            "x": 2,
+            "y": 3
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "catapult",
+          "upgradeOf": "workshop",
+          "upkeep": 3
+        },
+        "crossbowmen": {
+          "cost": 0,
+          "h": 4,
+          "hp": 210,
+          "interval": 3.6,
+          "label": "Crossbowmen",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "crossbow",
+          "upgradeOf": "archery",
+          "upkeep": 2,
+          "w": 3
+        },
+        "engineeringWorkshop": {
+          "cost": 0,
+          "h": 3,
+          "hp": 170,
+          "interval": 6,
+          "label": "Engineering Workshop",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "smithy",
+          "w": 2
+        },
+        "farm": {
+          "base": true,
+          "cost": 18,
+          "goldPulse": 6,
+          "h": 3,
+          "hp": 140,
+          "interval": 4,
+          "label": "Farm",
+          "loot": 8,
+          "scars": true,
+          "shape": "rect",
+          "w": 3
+        },
+        "flameTower": {
+          "cost": 0,
+          "damage": 18,
+          "h": 3,
+          "hp": 240,
+          "interval": 1.4,
+          "label": "Flame Tower",
+          "loot": 0,
+          "range": 18,
+          "scars": false,
+          "shape": "rect",
+          "upgradeOf": "magicTower",
+          "w": 3
+        },
+        "frostTower": {
+          "cost": 0,
+          "damage": 12,
+          "h": 3,
+          "hp": 240,
+          "interval": 1.6,
+          "label": "Frost Tower",
+          "loot": 0,
+          "range": 18,
+          "scars": false,
+          "shape": "rect",
+          "upgradeOf": "magicTower",
+          "w": 3
+        },
+        "guardhouse": {
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 0,
+              "y": 2
+            },
+            {
+              "x": 0,
+              "y": 3
+            },
+            {
+              "x": 0,
+              "y": 4
+            },
+            {
+              "x": 1,
+              "y": 3
+            },
+            {
+              "x": 1,
+              "y": 4
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 0,
+          "hp": 240,
+          "interval": 2.8,
+          "label": "Guardhouse",
+          "loot": 5,
+          "output": {
+            "facing": 0,
+            "x": 3,
+            "y": 4
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "guard",
+          "upgradeOf": "barracks",
+          "upkeep": 2
+        },
+        "heavyCavalry": {
+          "cost": 0,
+          "h": 4,
+          "hp": 230,
+          "interval": 4.5,
+          "label": "Heavy Cavalry",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "heavyCav",
+          "upgradeOf": "stables",
+          "upkeep": 3,
+          "w": 3
+        },
+        "hospital": {
+          "cost": 0,
+          "h": 3,
+          "hp": 210,
+          "interval": 5,
+          "label": "Hospital",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "temple",
+          "w": 3
+        },
+        "keep": {
+          "cost": 0,
+          "h": 6,
+          "hp": 800,
+          "label": "City Center",
+          "loot": 0,
+          "scars": false,
+          "shape": "rect",
+          "w": 6
+        },
+        "lightCavalry": {
+          "cost": 0,
+          "h": 4,
+          "hp": 200,
+          "interval": 3.6,
+          "label": "Light Cavalry",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "lightCav",
+          "upgradeOf": "stables",
+          "upkeep": 2,
+          "w": 3
+        },
+        "lightningTower": {
+          "cost": 0,
+          "damage": 30,
+          "h": 3,
+          "hp": 240,
+          "interval": 2,
+          "label": "Lightning Tower",
+          "loot": 0,
+          "range": 18,
+          "scars": false,
+          "shape": "rect",
+          "upgradeOf": "magicTower",
+          "w": 3
+        },
+        "longbowmen": {
+          "cost": 0,
+          "h": 4,
+          "hp": 190,
+          "interval": 3.8,
+          "label": "Longbowmen",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "longbow",
+          "upgradeOf": "archery",
+          "upkeep": 2,
+          "w": 3
+        },
+        "magicTower": {
+          "base": true,
+          "cost": 32,
+          "damage": 16,
+          "h": 3,
+          "hp": 240,
+          "interval": 1.5,
+          "label": "Magic Tower",
+          "loot": 0,
+          "range": 18,
+          "scars": false,
+          "shape": "rect",
+          "w": 3
+        },
+        "market": {
+          "base": true,
+          "cost": 22,
+          "goldPulse": 8,
+          "h": 3,
+          "hp": 130,
+          "interval": 5,
+          "label": "Market",
+          "loot": 8,
+          "scars": true,
+          "shape": "rect",
+          "w": 3
+        },
+        "merchantGuild": {
+          "cost": 0,
+          "goldPulse": 10,
+          "h": 3,
+          "hp": 140,
+          "interval": 5,
+          "label": "Merchant Guild",
+          "loot": 10,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "market",
+          "w": 3
+        },
+        "mortar": {
+          "cells": [
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 3,
+              "y": 1
+            },
+            {
+              "x": 4,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 0,
+          "damage": 22,
+          "hp": 260,
+          "interval": 2.4,
+          "label": "Mortar",
+          "loot": 0,
+          "range": 24,
+          "scars": false,
+          "shape": "cells",
+          "upgradeOf": "tower"
+        },
+        "mountedArchers": {
+          "cost": 0,
+          "h": 4,
+          "hp": 190,
+          "interval": 4,
+          "label": "Mounted Archers",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "horseArcher",
+          "upgradeOf": "stables",
+          "upkeep": 2,
+          "w": 3
+        },
+        "pikemenCamp": {
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 0,
+              "y": 2
+            },
+            {
+              "x": 0,
+              "y": 3
+            },
+            {
+              "x": 0,
+              "y": 4
+            },
+            {
+              "x": 1,
+              "y": 3
+            },
+            {
+              "x": 1,
+              "y": 4
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 0,
+          "hp": 230,
+          "interval": 3,
+          "label": "Pikemen Camp",
+          "loot": 5,
+          "output": {
+            "facing": 0,
+            "x": 3,
+            "y": 4
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "pikeman",
+          "upgradeOf": "barracks",
+          "upkeep": 2
+        },
+        "plantation": {
+          "cost": 0,
+          "goldPulse": 9,
+          "h": 3,
+          "hp": 150,
+          "interval": 4,
+          "label": "Plantation",
+          "loot": 10,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "farm",
+          "w": 3
+        },
+        "raiderCamp": {
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 0,
+              "y": 2
+            },
+            {
+              "x": 0,
+              "y": 3
+            },
+            {
+              "x": 0,
+              "y": 4
+            },
+            {
+              "x": 1,
+              "y": 3
+            },
+            {
+              "x": 1,
+              "y": 4
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 0,
+          "hp": 200,
+          "interval": 3.2,
+          "label": "Raider Camp",
+          "loot": 5,
+          "output": {
+            "facing": 0,
+            "x": 3,
+            "y": 4
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "raider",
+          "upgradeOf": "barracks",
+          "upkeep": 2
+        },
+        "ranch": {
+          "cost": 0,
+          "goldPulse": 7,
+          "h": 3,
+          "hp": 150,
+          "interval": 3.5,
+          "label": "Ranch",
+          "loot": 10,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "farm",
+          "w": 3
+        },
+        "sanctuary": {
+          "cost": 0,
+          "h": 3,
+          "hp": 210,
+          "interval": 5,
+          "label": "Sanctuary",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "temple",
+          "w": 3
+        },
+        "siegeBallista": {
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            },
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 3,
+              "y": 0
+            },
+            {
+              "x": 4,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            }
+          ],
+          "cost": 0,
+          "hp": 230,
+          "interval": 7.5,
+          "label": "Siege Ballista",
+          "loot": 5,
+          "output": {
+            "facing": 1,
+            "x": 2,
+            "y": 3
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "ballista",
+          "upgradeOf": "workshop",
+          "upkeep": 3
+        },
+        "skirmishers": {
+          "cost": 0,
+          "h": 4,
+          "hp": 180,
+          "interval": 3,
+          "label": "Skirmishers",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "skirmisher",
+          "upgradeOf": "archery",
+          "upkeep": 2,
+          "w": 3
+        },
+        "smithy": {
+          "base": true,
+          "cost": 20,
+          "h": 3,
+          "hp": 160,
+          "interval": 6,
+          "label": "Smithy",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "w": 2
+        },
+        "stables": {
+          "base": true,
+          "cost": 34,
+          "h": 4,
+          "hp": 210,
+          "interval": 4,
+          "label": "Stables",
+          "loot": 5,
+          "scars": true,
+          "shape": "rect",
+          "spawnCount": 1,
+          "spawns": "lightCav",
+          "upkeep": 2,
+          "w": 3
+        },
+        "supplyDepot": {
+          "cost": 0,
+          "goldPulse": 5,
+          "h": 3,
+          "hp": 180,
+          "interval": 5,
+          "label": "Supply Depot",
+          "loot": 10,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "farm",
+          "w": 3
+        },
+        "temple": {
+          "base": true,
+          "cost": 24,
+          "h": 3,
+          "hp": 200,
+          "interval": 5,
+          "label": "Temple",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "w": 3
+        },
+        "tower": {
+          "base": true,
+          "cells": [
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 3,
+              "y": 1
+            },
+            {
+              "x": 4,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 3
+            },
+            {
+              "x": 2,
+              "y": 4
+            }
+          ],
+          "cost": 26,
+          "damage": 14,
+          "hp": 280,
+          "interval": 1.2,
+          "label": "Tower",
+          "loot": 0,
+          "range": 18,
+          "scars": false,
+          "shape": "cells"
+        },
+        "tradingPost": {
+          "cost": 0,
+          "goldPulse": 11,
+          "h": 3,
+          "hp": 140,
+          "interval": 4.5,
+          "label": "Trading Post",
+          "loot": 10,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "market",
+          "w": 3
+        },
+        "treasury": {
+          "cost": 0,
+          "goldPulse": 7,
+          "h": 3,
+          "hp": 200,
+          "interval": 6,
+          "label": "Treasury",
+          "loot": 10,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "market",
+          "w": 3
+        },
+        "wall": {
+          "base": true,
+          "cost": 4,
+          "h": 1,
+          "hp": 220,
+          "label": "Wall",
+          "loot": 0,
+          "scars": false,
+          "shape": "rect",
+          "w": 1
+        },
+        "warShrine": {
+          "cost": 0,
+          "h": 3,
+          "hp": 210,
+          "interval": 5,
+          "label": "War Shrine",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "temple",
+          "w": 3
+        },
+        "weaponsmith": {
+          "cost": 0,
+          "h": 3,
+          "hp": 170,
+          "interval": 6,
+          "label": "Weaponsmith",
+          "loot": 6,
+          "scars": true,
+          "shape": "rect",
+          "upgradeOf": "smithy",
+          "w": 2
+        },
+        "workshop": {
+          "base": true,
+          "cells": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            },
+            {
+              "x": 2,
+              "y": 0
+            },
+            {
+              "x": 3,
+              "y": 0
+            },
+            {
+              "x": 4,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 2
+            },
+            {
+              "x": 2,
+              "y": 1
+            },
+            {
+              "x": 2,
+              "y": 2
+            },
+            {
+              "x": 3,
+              "y": 2
+            }
+          ],
+          "cost": 36,
+          "hp": 240,
+          "interval": 6,
+          "label": "Workshop",
+          "loot": 5,
+          "output": {
+            "facing": 1,
+            "x": 2,
+            "y": 3
+          },
+          "scars": true,
+          "shape": "cells",
+          "spawnCount": 1,
+          "spawns": "ram",
+          "upkeep": 3
+        }
+      },
+      "fight": {
+        "avoidBreakCost": 1000,
+        "breakCost": 4,
+        "duration": 75,
+        "engageRange": 5,
+        "meleeRange": 3.75,
+        "neutralTiles": 8,
+        "rangedEngageRange": 11,
+        "smashBreakCost": 4,
+        "tick": 0.05,
+        "towerNeutralReach": 3,
+        "unitSize": 0.85
+      },
+      "grid": 30,
+      "keepOrigin": {
+        "x": 6,
+        "y": 6
+      },
+      "lossesToEnd": 3,
+      "scarYield": 0.75,
+      "shop": {
+        "moveFeeFraction": 0.2
+      },
+      "startGold": 80,
+      "stipend": 12,
+      "territory": {
+        "battlefield": {
+          "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
+          "maxHeight": 64,
+          "maxWidth": 128,
+          "minHeight": 12,
+          "neutral": {
+            "cluster": {
+              "maxSize": 7,
+              "minSize": 2,
+              "probability": 0.75
+            },
+            "maxAttempts": 8,
+            "minRoutes": 2,
+            "minTraversableFraction": 0.65,
+            "regions": [
+              "central-neutral"
+            ],
+            "terrain": {
+              "forest": {
+                "maxFraction": 0.55,
+                "minFraction": 0,
+                "weight": 25
+              },
+              "grass": {
+                "maxFraction": 1,
+                "minFraction": 0,
+                "weight": 55
+              },
+              "rock": {
+                "maxFraction": 0.3,
+                "minFraction": 0,
+                "weight": 12
+              },
+              "water": {
+                "maxFraction": 0.25,
+                "minFraction": 0,
+                "weight": 8
+              }
+            }
+          },
+          "separation": {
+            "max": 12,
+            "min": 8
+          }
+        },
+        "fullMap": {
+          "freeUnlocksPerReward": 0,
+          "height": 21,
+          "land": {
+            "composition": {
+              "groups": [
+                {
+                  "kinds": [
+                    "rock",
+                    "water"
+                  ],
+                  "max": 0.15
+                }
+              ],
+              "max": {
+                "fertile": 0.2,
+                "forest": 0.25,
+                "grass": 0.8,
+                "mineral": 0.1,
+                "rock": 0.1,
+                "water": 0.1
+              },
+              "min": {
+                "forest": 0.05,
+                "grass": 0.45
+              }
+            },
+            "groups": {
+              "fertile": {
+                "max": 18,
+                "min": 7
+              },
+              "forest": {
+                "max": 18,
+                "min": 7
+              },
+              "mineral": {
+                "max": 11,
+                "min": 5
+              },
+              "rock": {
+                "max": 11,
+                "min": 5
+              },
+              "water": {
+                "max": 11,
+                "min": 5
+              }
+            },
+            "weightJitter": 0.3,
+            "weights": {
+              "fertile": 10,
+              "forest": 14,
+              "grass": 62,
+              "mineral": 6,
+              "rock": 4,
+              "water": 4
+            }
+          },
+          "maxAttempts": 128,
+          "neutral": {
+            "composition": {
+              "max": {
+                "forest": 0.2,
+                "grass": 0.8,
+                "rock": 0.1,
+                "water": 0.1
+              },
+              "min": {
+                "forest": 0.1,
+                "grass": 0.7
+              }
+            },
+            "groups": {
+              "forest": {
+                "max": 14,
+                "min": 7
+              },
+              "rock": {
+                "max": 9,
+                "min": 5
+              },
+              "water": {
+                "max": 11,
+                "min": 5
+              }
+            },
+            "weights": {
+              "forest": 15,
+              "grass": 75,
+              "rock": 5,
+              "water": 5
+            }
+          },
+          "neutralWidth": 6,
+          "pricing": {
+            "basePrice": 2,
+            "priceIncreaseAmount": 1,
+            "priceIncreaseInterval": 12
+          },
+          "version": "full-map:v2",
+          "width": 21
+        },
+        "limits": {
+          "maxHeight": 32,
+          "maxWidth": 32,
+          "minAttachmentTiles": 3
+        },
+        "market": {
+          "maxGenerationAttempts": 60,
+          "offerCount": 3,
+          "refresh": "each-build-phase"
+        },
+        "mode": "procedural",
+        "parcel": {
+          "buildable": {
+            "minFraction": 0.6,
+            "rects": [
+              {
+                "height": 3,
+                "minParcelTiles": 6,
+                "width": 2
+              },
+              {
+                "height": 3,
+                "minParcelTiles": 9,
+                "width": 3
+              },
+              {
+                "height": 4,
+                "minParcelTiles": 12,
+                "width": 3
+              }
+            ]
+          },
+          "maxHeight": 8,
+          "maxTiles": 24,
+          "maxWidth": 8,
+          "minTiles": 6,
+          "shape": {
+            "compactMaxAspect": 2,
+            "elongatedMinAspect": 2.5,
+            "steppedMinFill": 0.6,
+            "weights": {
+              "elongated": 2,
+              "lShaped": 2,
+              "rectangle": 3,
+              "stepped": 3
+            }
+          },
+          "terrain": {
+            "clustering": 0.5,
+            "composition": {
+              "groups": [
+                {
+                  "kinds": [
+                    "rock",
+                    "water"
+                  ],
+                  "max": 0.2
+                }
+              ],
+              "max": {
+                "fertile": 0.4,
+                "forest": 0.3,
+                "grass": 0.85,
+                "mineral": 0.25,
+                "rock": 0.15,
+                "water": 0.15
+              },
+              "min": {
+                "grass": 0.4
+              }
+            },
+            "weightJitter": 0.5,
+            "weights": {
+              "fertile": 9,
+              "forest": 15,
+              "grass": 55,
+              "mineral": 5,
+              "rock": 8,
+              "water": 8
+            }
+          }
+        },
+        "pricing": {
+          "baseTilePrice": 2,
+          "expansionRate": 0.01,
+          "terrainModifiers": {
+            "fertile": 1.5,
+            "forest": 0.5,
+            "grass": 1,
+            "mineral": 1.5,
+            "rock": 0.3,
+            "water": 0.3
+          }
+        },
+        "starting": {
+          "buildable": {
+            "minFraction": 0.65,
+            "minRectHeight": 6,
+            "minRectWidth": 6,
+            "minTiles": 0
+          },
+          "shape": {
+            "maxAspectRatio": 1.5,
+            "maxFillRatio": 1,
+            "minFillRatio": 0.7,
+            "minThickness": 2
+          },
+          "terrain": {
+            "clustering": 0.6,
+            "composition": {
+              "groups": [
+                {
+                  "kinds": [
+                    "rock",
+                    "water"
+                  ],
+                  "max": 0.15
+                }
+              ],
+              "max": {
+                "fertile": 0.2,
+                "forest": 0.25,
+                "grass": 0.8,
+                "mineral": 0.1,
+                "rock": 0.1,
+                "water": 0.1
+              },
+              "min": {
+                "forest": 0.05,
+                "grass": 0.45
+              }
+            },
+            "weightJitter": 0.3,
+            "weights": {
+              "fertile": 10,
+              "forest": 14,
+              "grass": 62,
+              "mineral": 6,
+              "rock": 4,
+              "water": 4
+            }
+          },
+          "tileRange": {
+            "max": 144,
+            "min": 108
+          }
+        },
+        "terrain": {
+          "fertile": {
+            "clearing": {
+              "clearable": false
+            },
+            "construction": "allowed",
+            "foodBonus": 0.5,
+            "movement": {
+              "blocksMovement": false,
+              "speedModifier": 1
+            },
+            "ranged": {
+              "blocksIncoming": false,
+              "blocksOutgoing": false,
+              "blocksThrough": false
+            }
+          },
+          "forest": {
+            "clearing": {
+              "becomes": "grass",
+              "clearable": true,
+              "cost": 5
+            },
+            "construction": "requires-clearing",
+            "foodBonus": 0,
+            "movement": {
+              "blocksMovement": false,
+              "speedModifier": 0.5
+            },
+            "ranged": {
+              "blocksIncoming": true,
+              "blocksOutgoing": false,
+              "blocksThrough": true
+            }
+          },
+          "grass": {
+            "clearing": {
+              "clearable": false
+            },
+            "construction": "allowed",
+            "foodBonus": 0,
+            "movement": {
+              "blocksMovement": false,
+              "speedModifier": 1
+            },
+            "ranged": {
+              "blocksIncoming": false,
+              "blocksOutgoing": false,
+              "blocksThrough": false
+            }
+          },
+          "mineral": {
+            "clearing": {
+              "clearable": false
+            },
+            "construction": "allowed",
+            "foodBonus": 0,
+            "movement": {
+              "blocksMovement": false,
+              "speedModifier": 1
+            },
+            "ranged": {
+              "blocksIncoming": false,
+              "blocksOutgoing": false,
+              "blocksThrough": false
+            }
+          },
+          "rock": {
+            "clearing": {
+              "clearable": false
+            },
+            "construction": "blocked",
+            "foodBonus": 0,
+            "movement": {
+              "blocksMovement": true
+            },
+            "ranged": {
+              "blocksIncoming": true,
+              "blocksOutgoing": true,
+              "blocksThrough": true
+            }
+          },
+          "water": {
+            "clearing": {
+              "clearable": false
+            },
+            "construction": "blocked",
+            "foodBonus": 0,
+            "movement": {
+              "blocksMovement": true
+            },
+            "ranged": {
+              "blocksIncoming": false,
+              "blocksOutgoing": false,
+              "blocksThrough": false
+            }
+          }
+        }
+      },
+      "units": {
+        "archer": {
+          "acquisitionRange": 11,
+          "attackBuildings": true,
+          "attackKind": "ranged",
+          "attackRange": 6,
+          "damage": 8,
+          "hp": 35,
+          "interval": 1.2,
+          "label": "Archer",
+          "order": "hunt",
+          "peelToUnits": true,
+          "role": "ranged",
+          "speed": 12.6
+        },
+        "ballista": {
+          "acquisitionRange": 15,
+          "attackBuildings": true,
+          "attackKind": "ranged",
+          "attackRange": 12,
+          "damage": 35,
+          "hp": 50,
+          "interval": 2.8,
+          "label": "Ballista",
+          "order": "siege",
+          "peelToUnits": true,
+          "role": "siege",
+          "speed": 7.8
+        },
+        "catapult": {
+          "acquisitionRange": 17,
+          "attackBuildings": true,
+          "attackKind": "ranged",
+          "attackRange": 14,
+          "damage": 30,
+          "hp": 55,
+          "interval": 2.5,
+          "label": "Catapult",
+          "order": "siege",
+          "peelToUnits": false,
+          "role": "siege",
+          "speed": 8.4
+        },
+        "crossbow": {
+          "acquisitionRange": 12,
+          "attackBuildings": true,
+          "attackKind": "ranged",
+          "attackRange": 8,
+          "damage": 14,
+          "hp": 40,
+          "interval": 1.5,
+          "label": "Crossbow",
+          "order": "hunt",
+          "peelToUnits": true,
+          "role": "ranged",
+          "speed": 11.4
+        },
+        "guard": {
+          "acquisitionRange": 5,
+          "attackBuildings": true,
+          "attackKind": "melee",
+          "attackRange": 1,
+          "damage": 10,
+          "hp": 55,
+          "interval": 1,
+          "label": "Guard",
+          "order": "smash",
+          "peelToUnits": true,
+          "role": "hq",
+          "speed": 13.5
+        },
+        "heavyCav": {
+          "acquisitionRange": 5,
+          "attackBuildings": true,
+          "attackKind": "melee",
+          "attackRange": 1,
+          "damage": 14,
+          "hp": 70,
+          "interval": 1.2,
+          "label": "Heavy Cav",
+          "order": "smash",
+          "peelToUnits": true,
+          "role": "assault",
+          "speed": 16.5
+        },
+        "horseArcher": {
+          "acquisitionRange": 11,
+          "attackBuildings": true,
+          "attackKind": "ranged",
+          "attackRange": 6,
+          "damage": 8,
+          "hp": 38,
+          "interval": 1.1,
+          "label": "Horse Archer",
+          "order": "hunt",
+          "peelToUnits": true,
+          "role": "ranged",
+          "speed": 18
+        },
+        "lightCav": {
+          "acquisitionRange": 5,
+          "attackBuildings": true,
+          "attackKind": "melee",
+          "attackRange": 1,
+          "damage": 11,
+          "hp": 45,
+          "interval": 1,
+          "label": "Light Cav",
+          "order": "rush",
+          "peelToUnits": true,
+          "role": "hq",
+          "speed": 19.5
+        },
+        "longbow": {
+          "acquisitionRange": 13,
+          "attackBuildings": true,
+          "attackKind": "ranged",
+          "attackRange": 9,
+          "damage": 10,
+          "hp": 32,
+          "interval": 1.3,
+          "label": "Longbow",
+          "order": "hunt",
+          "peelToUnits": true,
+          "role": "ranged",
+          "speed": 12
+        },
+        "pikeman": {
+          "acquisitionRange": 5,
+          "attackBuildings": true,
+          "attackKind": "melee",
+          "attackRange": 2,
+          "damage": 11,
+          "hp": 60,
+          "interval": 1.1,
+          "label": "Pikeman",
+          "order": "smash",
+          "peelToUnits": true,
+          "role": "antiCav",
+          "speed": 12
+        },
+        "raider": {
+          "acquisitionRange": 5,
+          "attackBuildings": true,
+          "attackKind": "melee",
+          "attackRange": 1,
+          "damage": 9,
+          "hp": 40,
+          "interval": 0.9,
+          "label": "Raider",
+          "order": "loot",
+          "peelToUnits": true,
+          "role": "raid",
+          "speed": 16.5
+        },
+        "ram": {
+          "acquisitionRange": 5,
+          "attackBuildings": true,
+          "attackKind": "melee",
+          "attackRange": 1,
+          "damage": 25,
+          "hp": 90,
+          "interval": 2,
+          "label": "Ram",
+          "order": "siege",
+          "peelToUnits": false,
+          "role": "siege",
+          "speed": 9.6
+        },
+        "skirmisher": {
+          "acquisitionRange": 5,
+          "attackBuildings": true,
+          "attackKind": "ranged",
+          "attackRange": 3,
+          "damage": 7,
+          "hp": 30,
+          "interval": 1,
+          "label": "Skirmisher",
+          "order": "loot",
+          "peelToUnits": true,
+          "role": "raid",
+          "speed": 15.6
+        }
+      },
+      "upgrades": {
+        "archery": [
+          {
+            "cost": 34,
+            "into": "crossbowmen"
+          },
+          {
+            "cost": 34,
+            "into": "longbowmen"
+          },
+          {
+            "cost": 34,
+            "into": "skirmishers"
+          }
+        ],
+        "barracks": [
+          {
+            "cost": 32,
+            "into": "guardhouse"
+          },
+          {
+            "cost": 32,
+            "into": "raiderCamp"
+          },
+          {
+            "cost": 32,
+            "into": "pikemenCamp"
+          }
+        ],
+        "farm": [
+          {
+            "cost": 22,
+            "into": "plantation"
+          },
+          {
+            "cost": 22,
+            "into": "ranch"
+          },
+          {
+            "cost": 22,
+            "into": "supplyDepot"
+          }
+        ],
+        "magicTower": [
+          {
+            "cost": 36,
+            "into": "frostTower"
+          },
+          {
+            "cost": 36,
+            "into": "flameTower"
+          },
+          {
+            "cost": 36,
+            "into": "lightningTower"
+          }
+        ],
+        "market": [
+          {
+            "cost": 26,
+            "into": "tradingPost"
+          },
+          {
+            "cost": 26,
+            "into": "treasury"
+          },
+          {
+            "cost": 26,
+            "into": "merchantGuild"
+          }
+        ],
+        "smithy": [
+          {
+            "cost": 24,
+            "into": "armoury"
+          },
+          {
+            "cost": 24,
+            "into": "weaponsmith"
+          },
+          {
+            "cost": 24,
+            "into": "engineeringWorkshop"
+          }
+        ],
+        "stables": [
+          {
+            "cost": 38,
+            "into": "heavyCavalry"
+          },
+          {
+            "cost": 38,
+            "into": "lightCavalry"
+          },
+          {
+            "cost": 38,
+            "into": "mountedArchers"
+          }
+        ],
+        "temple": [
+          {
+            "cost": 28,
+            "into": "hospital"
+          },
+          {
+            "cost": 28,
+            "into": "warShrine"
+          },
+          {
+            "cost": 28,
+            "into": "sanctuary"
+          }
+        ],
+        "tower": [
+          {
+            "cost": 30,
+            "into": "archerTower"
+          },
+          {
+            "cost": 30,
+            "into": "cannon"
+          },
+          {
+            "cost": 30,
+            "into": "mortar"
+          }
+        ],
+        "workshop": [
+          {
+            "cost": 40,
+            "into": "catapultWorks"
+          },
+          {
+            "cost": 40,
+            "into": "batteringRam"
+          },
+          {
+            "cost": 40,
+            "into": "siegeBallista"
+          }
+        ]
+      },
+      "winsToEnd": 10
+    },
+    "schemaVersion": 2
+  },
+  "configFingerprint": "56d5c35bf8b78ef876a108f9ab58b99a607d6d5a35ebf9cac227fe5e2e0cdec1",
+  "configName": "sandMovementDevelopmentConfig",
+  "configSchemaVersion": 2,
+  "fight": {
+    "duration": 75,
+    "tick": 0.05
+  },
+  "fixtureFormatVersion": 2,
+  "fullMapVersion": "full-map:v2",
+  "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
+  "map": {
+    "height": 21,
+    "neutralWidth": 6,
+    "width": 21
+  },
+  "rng": "mulberry32-1",
+  "rulesVersion": "prototype-0.3",
+  "sandConstants": {
+    "hqCenterwardInterval": 3,
+    "laneHalfWidth": 2,
+    "moveBudgetTolerance": 1e-9,
+    "targetFailThreshold": 3,
+    "targetQuietTicks": 8
+  },
+  "snapshotSchemaVersion": 3,
+  "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
+}

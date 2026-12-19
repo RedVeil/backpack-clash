@@ -1,0 +1,237 @@
+{
+  "category": "land",
+  "expected": {
+    "buildingsAfterPlacement": [
+      {
+        "cells": [
+          {
+            "x": 2,
+            "y": 7
+          },
+          {
+            "x": 3,
+            "y": 7
+          },
+          {
+            "x": 4,
+            "y": 7
+          },
+          {
+            "x": 5,
+            "y": 7
+          },
+          {
+            "x": 6,
+            "y": 7
+          },
+          {
+            "x": 7,
+            "y": 7
+          },
+          {
+            "x": 2,
+            "y": 8
+          },
+          {
+            "x": 3,
+            "y": 8
+          },
+          {
+            "x": 4,
+            "y": 8
+          },
+          {
+            "x": 5,
+            "y": 8
+          },
+          {
+            "x": 6,
+            "y": 8
+          },
+          {
+            "x": 7,
+            "y": 8
+          },
+          {
+            "x": 2,
+            "y": 9
+          },
+          {
+            "x": 3,
+            "y": 9
+          },
+          {
+            "x": 4,
+            "y": 9
+          },
+          {
+            "x": 5,
+            "y": 9
+          },
+          {
+            "x": 6,
+            "y": 9
+          },
+          {
+            "x": 7,
+            "y": 9
+          },
+          {
+            "x": 2,
+            "y": 10
+          },
+          {
+            "x": 3,
+            "y": 10
+          },
+          {
+            "x": 4,
+            "y": 10
+          },
+          {
+            "x": 5,
+            "y": 10
+          },
+          {
+            "x": 6,
+            "y": 10
+          },
+          {
+            "x": 7,
+            "y": 10
+          },
+          {
+            "x": 2,
+            "y": 11
+          },
+          {
+            "x": 3,
+            "y": 11
+          },
+          {
+            "x": 4,
+            "y": 11
+          },
+          {
+            "x": 5,
+            "y": 11
+          },
+          {
+            "x": 6,
+            "y": 11
+          },
+          {
+            "x": 7,
+            "y": 11
+          },
+          {
+            "x": 2,
+            "y": 12
+          },
+          {
+            "x": 3,
+            "y": 12
+          },
+          {
+            "x": 4,
+            "y": 12
+          },
+          {
+            "x": 5,
+            "y": 12
+          },
+          {
+            "x": 6,
+            "y": 12
+          },
+          {
+            "x": 7,
+            "y": 12
+          }
+        ],
+        "facing": 0,
+        "id": "keep-1",
+        "kind": "keep",
+        "rot": 0,
+        "x": 2,
+        "y": 7
+      },
+      {
+        "cells": [
+          {
+            "x": 2,
+            "y": 2
+          }
+        ],
+        "facing": 0,
+        "id": "wall-2",
+        "kind": "wall",
+        "rot": 0,
+        "x": 2,
+        "y": 2
+      }
+    ],
+    "firstLegalFarm": {
+      "rot": 0,
+      "x": 0,
+      "y": 4
+    },
+    "frontierCount": 32,
+    "grassFrontier": {
+      "state": "locked",
+      "terrain": "grass",
+      "x": 2,
+      "y": 2
+    },
+    "priceBefore": {
+      "acquired": 0,
+      "freeUnlocks": 0,
+      "price": 2,
+      "remaining": 12
+    },
+    "purchase": {
+      "acquired": 1,
+      "gold": 78,
+      "nextPrice": {
+        "acquired": 1,
+        "freeUnlocks": 0,
+        "price": 2,
+        "remaining": 11
+      },
+      "ownership": "000000000000000000000000000000000000000000002000000000000000000001111100000000000000111111111000000000000111111111000000000000111111111110000000000111111111110000000000111111111110000000000111111111110000000000111111111110000000000111111111100000000000111111111100000000000111111111100000000000111111111100000000000111111111000000000000011111111000000000000001111110000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "rejectedLockedPlacement": {
+      "code": "not-owned",
+      "legal": false
+    },
+    "rejectedNonAdjacentPurchase": {
+      "code": "not-adjacent",
+      "ok": false
+    },
+    "rejectedOverlap": {
+      "code": "overlap",
+      "legal": false
+    },
+    "rejectedStalePrice": {
+      "code": "stale-price",
+      "ok": false
+    }
+  },
+  "fixtureFormatVersion": 2,
+  "id": "acquire-and-place-seed-1",
+  "input": {
+    "seed": "mulberry32-1:1",
+    "startGold": 80
+  },
+  "source": {
+    "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
+    "configSchemaVersion": 2,
+    "fixtureFormatVersion": 2,
+    "fullMapVersion": "full-map:v2",
+    "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
+    "rng": "mulberry32-1",
+    "rulesVersion": "prototype-0.3",
+    "snapshotSchemaVersion": 3,
+    "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
+  }
+}
