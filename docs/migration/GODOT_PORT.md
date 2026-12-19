@@ -1,6 +1,6 @@
 # Godot migration reference
 
-Status: G00 preparation. This document freezes the TypeScript reference for a Godot 4 / C# port. It does not change gameplay, balance, snapshots, or replay.
+Status: G00 freeze. This document locks the TypeScript reference for a Godot 4 / C# port. It does not change gameplay, balance, snapshots, or replay.
 
 The playable procedural route is `/?procedural-play=1`. Its simulation is headless, seed-driven, and independent of Phaser.
 
@@ -8,9 +8,9 @@ The playable procedural route is `/?procedural-play=1`. Its simulation is headle
 
 | Item | Value |
 |---|---|
-| Approved `main` commit | `e9cb7a8bab76964f2cf26c85a78c2a52d0e1ceb2` |
-| Last approved sand-movement implementation | `845f1648ef2724e182446972fd31b152fc99ebb8` (E06.1e.1, PR #56) |
-| Procedural-play combat rules | `procedural-combat:full-map-v2-sand-movement-v2` |
+| Approved `main` commit | `1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec` |
+| Sand-movement implementation | `d84446fabb5cda6b9bdaa5e7d9869bba119ed322` (E06.1e.2, PR #58) |
+| Procedural-play combat rules | `procedural-combat:full-map-v2-sand-movement-v3` |
 | Full-map generator | `full-map:v2` |
 | Battlefield assembly | `battlefield:full-map-v2` |
 | Snapshot schema written for full maps | `3` |
@@ -24,20 +24,17 @@ The playable procedural route is `/?procedural-play=1`. Its simulation is headle
 
 `RULES_VERSION` (`prototype-0.3`) still tags the legacy square route. Procedural battles record the combat rules id from the configuration, not that legacy string.
 
-### Final sand-movement corrections on the approved tree
+### Definitive sand-movement behavior (v3)
 
-E06.1e.1 is the latest approved correction:
+E06.1e.2 on `main` is the procedural-play default:
 
-- Local building fallback. A living enemy elsewhere does not block a nearby eligible building.
-- HQ-band advancement. Each army takes a preferred row band from the opposing keep at battle start.
-- Outside the band, about one ordinary step in three may move centerward (`SAND_HQ_CENTERWARD_INTERVAL = 3`).
-- v2 bypass ties use opening distance, congestion, HQ-row distance, then `(unit id + tick) & 1`.
+- Open-field lane preservation through own city and neutral territory; deployment rows stay stable on open terrain.
+- HQ-band advancement from the opposing keep footprint at battle start (`opposingHqBands`).
+- Centerward correction and HQ-aware bypass ties apply only in the **enemy town**, when no eligible lane objective remains ahead, and when other v3 gates pass (`SAND_HQ_CENTERWARD_INTERVAL = 3`, `SAND_LANE_HALF_WIDTH = 2`).
+- Lane objectives use footprint cells; targets behind the unit or non-attackable targets do not suppress HQ attraction.
+- E06.1e.1 local building fallback and E06.1 attack geometry are unchanged.
 
-Recorded `sand-movement-v1` battles keep the earlier hunt gate, downward bypass tie, and building-cell sight rule.
-
-### Unmerged candidate, not the port source
-
-Branch `e06.1e.2/preserve-deployment-lanes` at `d84446fabb5cda6b9bdaa5e7d9869bba119ed322` adds `procedural-combat:full-map-v2-sand-movement-v3`: delay HQ attraction until the enemy town, and keep deployment rows through own city and neutral space. That branch has no pull request and is not on `main`. G00 fixtures lock the approved v2 behavior. Do not treat v3 as approved until it is merged.
+Recorded `sand-movement-v1` and `sand-movement-v2` battles keep their stored rule ids and behavior via replay adapters.
 
 ## What to port
 
@@ -48,7 +45,7 @@ Do not port as the new default:
 - The shipped Phaser square-city route and its flow-field lane combat.
 - Historical parcel offers, rerolls, and variable battlefield assembly, except as replay adapters.
 - Flow-field procedural combat (`/?procedural-play=1&movement=flow`), except as a comparison path.
-- Sand-movement v1, except as a replay adapter for stored battles.
+- Sand-movement v1 and v2, except as replay adapters for stored battles.
 - Presentation, camera, HUD, and debug overlays.
 
 Food capacity allocation, synergies, boons, and reward selection are GDD targets. They are not implemented as simulation systems in this reference. Terrain `foodBonus` is stored on the terrain table and is not a live allocation loop.
@@ -189,38 +186,40 @@ Do not rewrite stored schema 1 or 2 bodies, historical null battle seeds, or san
 | Concern | Source |
 |---|---|
 | Scripted procedural rivals | `src/content/proceduralRivals.ts` |
-| Exporter | `src/migration/exportFixtures.ts` |
-| Portable JSON | `src/migration/portableJson.ts` |
+| Exporter | `src/migration/exportFixtures.ts`, `src/migration/sandFixtureKit.ts` |
+| Portable JSON | `src/migration/portableJson.ts`, `src/migration/reference.ts` |
 | Committed fixtures | `fixtures/godot/` |
 
 ## Fixture format
 
 Each file is UTF-8 JSON with sorted object keys and a trailing newline. Typed arrays are number arrays. `Map` values are arrays of `[key, value]` pairs. Wall-clock timings are omitted.
 
-Common envelope:
+Self-contained sand scenarios include, in `input`, painted layout parameters (when synthetic), the full battlefield cell grid with terrain and regions, navigation mask arrays, HQ bands, combat revision, tick and duration, resolved unit and building instances, serialized movement memory, and pre-step ranked movement candidates. Shared catalogue numbers live in `manifest.json` only; fixtures reference them through `configRef` keys.
+
+Common envelope (`fixtureFormatVersion` **2**):
 
 ```json
 {
-  "fixtureFormatVersion": 1,
+  "fixtureFormatVersion": 2,
   "id": "full-map-seed-1",
   "category": "terrain",
   "source": {
-    "sourceCommit": "e9cb7a8bab76964f2cf26c85a78c2a52d0e1ceb2",
-    "implementationCommit": "845f1648ef2724e182446972fd31b152fc99ebb8",
+    "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec",
+    "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
     "rulesVersion": "prototype-0.3",
-    "combatRules": "procedural-combat:full-map-v2-sand-movement-v2",
+    "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
     "fullMapVersion": "full-map:v2",
     "configSchemaVersion": 2,
     "snapshotSchemaVersion": 3,
     "rng": "mulberry32-1",
-    "fixtureFormatVersion": 1
+    "fixtureFormatVersion": 2
   },
   "input": {},
   "expected": {}
 }
 ```
 
-`fixtures/godot/manifest.json` also stores the approved config document and fingerprint.
+`fixtures/godot/manifest.json` stores the approved config document, fingerprint, map dimensions, fight tick/duration, and sand constants (`laneHalfWidth`, `hqCenterwardInterval`, and related thresholds).
 
 | Category | Files |
 |---|---|
@@ -232,12 +231,12 @@ Common envelope:
 | Simultaneous movement and contested tiles | `movement/contested-tile.json`, `movement/forward-chain.json` |
 | Aggro, targeting, line of sight | `targeting/los-and-building-fallback.json` |
 | Building destruction and mask regeneration | `destruction/mask-regeneration-seed-33.json` |
-| Lane preservation and HQ attraction | `lanes/hq-band-v2.json` |
+| Lane preservation and HQ attraction (v3) | `lanes/deployment-lanes-preserve-rows.json`, `lanes/hq-attraction-blocked-own-neutral.json`, `lanes/lane-objective-wall-holds-row.json`, `lanes/lane-objective-wall-cleared.json`, `lanes/multi-cell-footprint-holds-lane.json`, `lanes/rear-objective-no-suppression.json`, `lanes/enemy-ahead-suppresses-hq.json`, `lanes/enemy-behind-no-suppression.json`, `lanes/aggro-overrides-hq-attraction.json`, `lanes/both-armies-open-bypass.json`, `lanes/hq-bands-from-keep-footprints.json` |
 | Complete seeded battles | `battles/mixed-vs-military-seed-43.json`, `battles/ranged-vs-defensive-seed-53.json` |
 
 Complete battles store the input cities, battle seed, duration, final outcome, death ticks, a digest of every sampled replay frame, and selected intermediate frames (opening, early ticks, death ticks, final frame).
 
-The lane fixture records approved v2 behavior: a unit inside the HQ band keeps its row; a unit outside the band steps centerward. Late enemy-town gating is the unmerged v3 candidate.
+Lane fixtures mirror `src/sim/sandCombat/sandCombat.test.ts` deployment-lane and conditional-HQ cases: friendly and neutral lane preservation, HQ gating in the enemy town, lane-objective suppression and recovery, multi-cell footprints, rear objectives, both armies, and upper/lower deployment rows.
 
 ## Regenerating fixtures
 
@@ -251,6 +250,6 @@ npm test
 ## Compatibility
 
 - Keep reading snapshot schemas 1, 2, and 3.
-- Keep replaying stored combat rules ids, including flow-field and sand-movement v1.
+- Keep replaying stored combat rules ids, including flow-field and sand-movement v1/v2.
 - Do not reinterpret `full-map:v1` recordings with v2 footprints.
 - A C# simulation that matches these fixtures is the procedural-play reference. Legacy square-city parity is a separate historical target.

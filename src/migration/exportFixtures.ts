@@ -15,14 +15,14 @@ import { observePreparedSiege, resolvePreparedSiege } from '../sim/fight'
 import { createRunWithRules } from '../sim/run'
 import { prepareRules, type SimRules } from '../sim/rules'
 import { createRng, formatSeed } from '../sim/rng'
-import { opposingHqBands } from '../sim/sandCombat/hqBand'
-import { stepSandCombat } from '../sim/sandCombat/step'
 import {
-  type SandCombatBuilding,
-  type SandCombatCell,
-  type SandCombatField,
-  type SandCombatUnit,
-} from '../sim/sandCombat/types'
+  SAND_HQ_CENTERWARD_INTERVAL,
+  SAND_LANE_HALF_WIDTH,
+  SAND_MOVE_BUDGET_TOLERANCE,
+  SAND_TARGET_FAIL_THRESHOLD,
+  SAND_TARGET_QUIET_TICKS,
+} from '../sim/sandCombat/constants'
+import { opposingHqBands } from '../sim/sandCombat/hqBand'
 import { resolveSandMovements } from '../sim/sandMovement'
 import { openField, unitAt } from '../sim/sandMovement/testHelpers'
 import { landPrice } from '../sim/tileLand'
@@ -34,13 +34,24 @@ import { isPurchaseFrontier, mapTiles } from '../territory/fullMap'
 import { generateFullMap } from '../territory/generate/fullMap'
 import { portableJson, toPortable } from './portableJson'
 import { APPROVED_REFERENCE } from './reference'
+import {
+  exportSandScenarioInput,
+  gapLaneMap,
+  makeSandField,
+  navigationBuilding,
+  paintedMap,
+  runSandMarch,
+  runSandStep,
+  sandBuilding,
+  sandUnitFromRules,
+  type PaintedLayout,
+} from './sandFixtureKit'
 
 export type FixtureFile = {
   readonly path: string
   readonly body: string
 }
 
-const TICK = 0.05
 const RANGED = { table: PROVISIONAL_TERRAIN_TABLE, forestPolicy: PROVISIONAL_FOREST_POLICY } as const
 
 export function approvedRules(): SimRules {
@@ -81,6 +92,13 @@ function manifest(rules: SimRules): FixtureFile {
       width: rules.territory.procedural!.fullMap!.width,
       height: rules.territory.procedural!.fullMap!.height,
       neutralWidth: rules.territory.procedural!.fullMap!.neutralWidth,
+    },
+    sandConstants: {
+      targetFailThreshold: SAND_TARGET_FAIL_THRESHOLD,
+      targetQuietTicks: SAND_TARGET_QUIET_TICKS,
+      moveBudgetTolerance: SAND_MOVE_BUDGET_TOLERANCE,
+      hqCenterwardInterval: SAND_HQ_CENTERWARD_INTERVAL,
+      laneHalfWidth: SAND_LANE_HALF_WIDTH,
     },
   })
 }
@@ -247,16 +265,20 @@ function targetingFixtures(rules: SimRules): FixtureFile[] {
     water: checkRangedTerrain(water, ray, RANGED),
     rock: checkRangedTerrain(rock, ray, RANGED),
   }
+  const layout: PaintedLayout = { playerWidth: 8, mapHeight: 12, enemyWidth: 8, neutralWidth: 2 }
+  const wide = paintedMap(layout)
   const wall = sandBuilding('wall', 1, [{ x: 5, y: 3 }])
-  const archer = sandUnit(rules, 'archer', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01 })
-  const distant = sandUnit(rules, 'guard', 2, 1, { x: 16, y: 3 }, { moveAcc: 0, speed: 0 })
-  const wide = assemblePainted(8, 12, 8, 2, () => 'grass')
-  const strike = stepSandCombat(new Map(), sandField(wide, [nav(wide, wall)], 2), [archer, distant], [wall])
+  const archer = sandUnitFromRules(rules, 'archer', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01 })
+  const distant = sandUnitFromRules(rules, 'guard', 2, 1, { x: 16, y: 3 }, { moveAcc: 0, speed: 0 })
+  const memory = new Map()
+  const field = makeSandField(wide, [navigationBuilding(wide, wall)], { revision: 3, hqBands: [null, null] })
+  const strike = runSandStep(field, [archer, distant], [wall], memory)
+  const input = exportSandScenarioInput(rules, layout, field, [archer, distant], [wall], memory, {
+    combatRules: APPROVED_REFERENCE.combatRules,
+  })
   return [file('targeting/los-and-building-fallback.json', fixture('targeting', 'los-and-building-fallback', {
     ray: { origin: { x: 2, y: 3 }, target: { x: 6, y: 3 } },
-    combatRevision: 2,
-    units: [archer, distant],
-    buildings: [wall],
+    ...input,
   }, {
     los,
     strike: {
@@ -297,21 +319,181 @@ function destructionFixtures(rules: SimRules): FixtureFile[] {
 }
 
 function laneAndHqFixtures(rules: SimRules): FixtureFile[] {
-  const map = assemblePainted(10, 16, 10, 2, () => 'grass')
-  const wide = { minRow: 8, maxRow: 10 }
-  const high = { minRow: 1, maxRow: 2 }
-  const inside = march(map, [wide, wide], [sandUnit(rules, 'guard', 1, 0, { x: 1, y: 9 })], 6)
-  const outside = march(map, [high, high], [sandUnit(rules, 'guard', 3, 0, { x: 2, y: 6 })], 8)
+  const laneLayout: PaintedLayout = { playerWidth: 8, mapHeight: 14, enemyWidth: 8, neutralWidth: 2 }
+  const laneBands = [{ minRow: 6, maxRow: 7 }, { minRow: 6, maxRow: 7 }] as const
+  const combatRules = APPROVED_REFERENCE.combatRules
+
+  const deploymentRows = [1, 6, 12] as const
+  const deploymentTraces = deploymentRows.map((row) => {
+    const map = paintedMap(laneLayout)
+    const field = makeSandField(map, [], { hqBands: laneBands, revision: 3 })
+    const unit = sandUnitFromRules(rules, 'guard', row, 0, { x: 1, y: row })
+    const memory = new Map()
+    const { trace } = runSandMarch(field, [unit], [], 8, memory)
+    return {
+      row,
+      input: exportSandScenarioInput(rules, laneLayout, field, [unit], [], memory, {
+        durationTicks: 8,
+        combatRules,
+      }),
+      expected: { finalCell: trace[trace.length - 1]![0], trace },
+    }
+  })
+
+  const ownNeutralMap = paintedMap(laneLayout)
+  const ownField = makeSandField(ownNeutralMap, [], { hqBands: laneBands, revision: 3 })
+  const ownUnit = sandUnitFromRules(rules, 'guard', 3, 0, { x: 2, y: 1 })
+  const ownMemory = new Map()
+  const ownMarch = runSandMarch(ownField, [ownUnit], [], 5, ownMemory)
+  const neutralMemory = new Map()
+  const neutralField = makeSandField(ownNeutralMap, [], { hqBands: laneBands, revision: 3, tick: 0, debug: true })
+  const neutralUnit = sandUnitFromRules(rules, 'guard', 3, 0, { x: 8, y: 12 })
+  const neutralStep = runSandStep(neutralField, [neutralUnit], [], neutralMemory)
+
+  const wallMap = paintedMap(laneLayout)
+  const wallBuilding = sandBuilding('wall', 1, [{ x: 14, y: 6 }])
+  const wallField = makeSandField(wallMap, [navigationBuilding(wallMap, wallBuilding)], { hqBands: laneBands, revision: 3 })
+  const wallUnit = sandUnitFromRules(rules, 'guard', 3, 0, { x: 11, y: 5 })
+  const wallMemory = new Map()
+  const wallHeld = runSandMarch(wallField, [wallUnit], [wallBuilding], 12, wallMemory)
+
+  const clearedWall = { ...wallBuilding, alive: false }
+  const clearedField = makeSandField(wallMap, [], { hqBands: laneBands, revision: 3 })
+  const clearedUnit = { ...wallHeld.finalUnits[0]! }
+  const clearedMemory = new Map()
+  const clearedMarch = runSandMarch(clearedField, [clearedUnit], [clearedWall], 12, clearedMemory)
+
+  const wideBuilding = sandBuilding('wide', 1, [{ x: 14, y: 4 }, { x: 14, y: 5 }, { x: 14, y: 6 }])
+  const wideMap = paintedMap(laneLayout)
+  const wideField = makeSandField(wideMap, [navigationBuilding(wideMap, wideBuilding)], { hqBands: laneBands, revision: 3 })
+  const wideUnit = sandUnitFromRules(rules, 'guard', 3, 0, { x: 11, y: 3 })
+  const wideMemory = new Map()
+  const wideHeld = runSandMarch(wideField, [wideUnit], [wideBuilding], 10, wideMemory)
+
+  const rearBuilding = sandBuilding('rear', 1, [{ x: 10, y: 6 }])
+  const rearMap = paintedMap(laneLayout)
+  const rearField = makeSandField(rearMap, [navigationBuilding(rearMap, rearBuilding)], { hqBands: laneBands, revision: 3, tick: 4, debug: true })
+  const rearUnit = sandUnitFromRules(rules, 'guard', 3, 0, { x: 13, y: 1 })
+  const rearMemory = new Map()
+  const rearStep = runSandStep(rearField, [rearUnit], [rearBuilding], rearMemory)
+
+  const suppressMap = paintedMap(laneLayout)
+  const suppressField = makeSandField(suppressMap, [], { hqBands: laneBands, revision: 3, tick: 0, debug: true })
+  const suppressMover = sandUnitFromRules(rules, 'guard', 3, 0, { x: 12, y: 1 })
+  const laneBlocker = sandUnitFromRules(rules, 'guard', 4, 1, { x: 17, y: 2 }, { moveAcc: 0, speed: 0, cooldown: 30 })
+  const suppressMemory = new Map()
+  const suppressStep = runSandStep(suppressField, [suppressMover, laneBlocker], [], suppressMemory)
+
+  const clearMap = paintedMap(laneLayout)
+  const clearField = makeSandField(clearMap, [], { hqBands: laneBands, revision: 3, tick: 0, debug: true })
+  const clearMover = sandUnitFromRules(rules, 'guard', 3, 0, { x: 12, y: 1 })
+  const rearEnemy = sandUnitFromRules(rules, 'guard', 5, 1, { x: 14, y: 10 }, { moveAcc: 0, speed: 0, cooldown: 30 })
+  const clearMemory = new Map()
+  const clearStep = runSandStep(clearField, [clearMover, rearEnemy], [], clearMemory)
+
+  const chaseMap = paintedMap(laneLayout)
+  const chaseField = makeSandField(chaseMap, [], { hqBands: laneBands, revision: 3 })
+  const chaseMover = sandUnitFromRules(rules, 'guard', 3, 0, { x: 12, y: 1 })
+  const chaseTarget = sandUnitFromRules(rules, 'guard', 6, 1, { x: 13, y: 3 }, { moveAcc: 0, speed: 0, cooldown: 30 })
+  const chaseMemory = new Map()
+  const chaseStep = runSandStep(chaseField, [chaseMover, chaseTarget], [], chaseMemory)
+
+  const gapMap = gapLaneMap()
+  const gapField = makeSandField(gapMap, [], {
+    hqBands: [{ minRow: 1, maxRow: 2 }, { minRow: 1, maxRow: 2 }],
+    revision: 3,
+  })
+  const gapPlayer = sandUnitFromRules(rules, 'guard', 1, 0, { x: 3, y: 5 })
+  const gapEnemy = sandUnitFromRules(rules, 'guard', 2, 1, { x: 5, y: 5 })
+  const gapMemory = new Map()
+  const gapStep = runSandStep(gapField, [gapPlayer, gapEnemy], [], gapMemory)
+
   const keep = sandBuilding('keep', 1, [{ x: 12, y: 2 }, { x: 13, y: 2 }, { x: 12, y: 4 }, { x: 13, y: 4 }], { kind: 'keep', isWall: false })
   const home = sandBuilding('home', 0, [{ x: 1, y: 9 }, { x: 2, y: 10 }], { kind: 'keep', isWall: false })
-  return [file('lanes/hq-band-v2.json', fixture('lanes', 'hq-band-v2', {
-    combatRules: APPROVED_REFERENCE.combatRules,
-    note: 'Approved v2 applies HQ-band attraction across the field. Late enemy-town gating is unmerged.',
-  }, {
-    bandsFromKeeps: opposingHqBands([keep, home]),
-    insideBandTrace: inside,
-    outsideBandTrace: outside,
-  }))]
+
+  return [
+    file('lanes/deployment-lanes-preserve-rows.json', fixture('lanes', 'deployment-lanes-preserve-rows', {
+      scenarios: deploymentTraces.map((row) => row.input),
+    }, {
+      scenarios: deploymentTraces.map((row) => ({
+        row: row.row,
+        finalY: row.expected.finalCell!.y,
+        finalX: row.expected.finalCell!.x,
+        trace: row.expected.trace,
+      })),
+    })),
+    file('lanes/hq-attraction-blocked-own-neutral.json', fixture('lanes', 'hq-attraction-blocked-own-neutral', {
+      ownCity: exportSandScenarioInput(rules, laneLayout, ownField, [ownUnit], [], ownMemory, { durationTicks: 5, combatRules }),
+      neutralStep: exportSandScenarioInput(rules, laneLayout, neutralField, [neutralUnit], [], neutralMemory, { combatRules }),
+    }, {
+      ownCity: {
+        final: ownMarch.trace[ownMarch.trace.length - 1]![0],
+        trace: ownMarch.trace,
+        maxX: Math.max(...ownMarch.trace.flat().map((cell) => cell.x)),
+      },
+      neutralStep: {
+        final: neutralStep.positions.get(3) ?? null,
+        debug: neutralStep.debugUnits?.find((unit) => unit.id === 3) ?? null,
+      },
+    })),
+    file('lanes/lane-objective-wall-holds-row.json', fixture('lanes', 'lane-objective-wall-holds-row', exportSandScenarioInput(
+      rules, laneLayout, wallField, [wallUnit], [wallBuilding], wallMemory, { durationTicks: 12, combatRules },
+    ), {
+      final: wallHeld.trace[wallHeld.trace.length - 1]![0],
+      trace: wallHeld.trace,
+    })),
+    file('lanes/lane-objective-wall-cleared.json', fixture('lanes', 'lane-objective-wall-cleared', exportSandScenarioInput(
+      rules, laneLayout, clearedField, [clearedUnit], [clearedWall], clearedMemory, { durationTicks: 12, combatRules },
+    ), {
+      final: clearedMarch.trace[clearedMarch.trace.length - 1]![0],
+      trace: clearedMarch.trace,
+      yIncreased: (clearedMarch.trace[clearedMarch.trace.length - 1]![0]?.y ?? 0) > 1,
+    })),
+    file('lanes/multi-cell-footprint-holds-lane.json', fixture('lanes', 'multi-cell-footprint-holds-lane', exportSandScenarioInput(
+      rules, laneLayout, wideField, [wideUnit], [wideBuilding], wideMemory, { durationTicks: 10, combatRules },
+    ), {
+      final: wideHeld.trace[wideHeld.trace.length - 1]![0],
+      trace: wideHeld.trace,
+    })),
+    file('lanes/rear-objective-no-suppression.json', fixture('lanes', 'rear-objective-no-suppression', exportSandScenarioInput(
+      rules, laneLayout, rearField, [rearUnit], [rearBuilding], rearMemory, { combatRules },
+    ), {
+      debug: rearStep.debugUnits?.[0] ?? null,
+    })),
+    file('lanes/enemy-ahead-suppresses-hq.json', fixture('lanes', 'enemy-ahead-suppresses-hq', exportSandScenarioInput(
+      rules, laneLayout, suppressField, [suppressMover, laneBlocker], [], suppressMemory, { combatRules },
+    ), {
+      moverDebug: suppressStep.debugUnits?.find((unit) => unit.id === 3) ?? null,
+    })),
+    file('lanes/enemy-behind-no-suppression.json', fixture('lanes', 'enemy-behind-no-suppression', exportSandScenarioInput(
+      rules, laneLayout, clearField, [clearMover, rearEnemy], [], clearMemory, { combatRules },
+    ), {
+      moverDebug: clearStep.debugUnits?.find((unit) => unit.id === 3) ?? null,
+    })),
+    file('lanes/aggro-overrides-hq-attraction.json', fixture('lanes', 'aggro-overrides-hq-attraction', exportSandScenarioInput(
+      rules, laneLayout, chaseField, [chaseMover, chaseTarget], [], chaseMemory, { combatRules },
+    ), {
+      behavior: chaseStep.behaviors.get(3) ?? null,
+      final: chaseStep.positions.get(3) ?? null,
+    })),
+    file('lanes/both-armies-open-bypass.json', fixture('lanes', 'both-armies-open-bypass', exportSandScenarioInput(
+      rules,
+      { playerWidth: 8, mapHeight: 14, enemyWidth: 8, neutralWidth: 2 },
+      gapField,
+      [gapPlayer, gapEnemy],
+      [],
+      gapMemory,
+      { combatRules },
+    ), {
+      player: gapStep.positions.get(1) ?? null,
+      enemy: gapStep.positions.get(2) ?? null,
+    })),
+    file('lanes/hq-bands-from-keep-footprints.json', fixture('lanes', 'hq-bands-from-keep-footprints', {
+      buildings: [keep, home],
+    }, {
+      bands: opposingHqBands([keep, home]),
+    })),
+  ]
 }
 
 function battleFixtures(rules: SimRules): FixtureFile[] {
@@ -492,111 +674,6 @@ function summarizeResolution(result: ReturnType<typeof resolveSandMovements>) {
     counts: result.counts ?? null,
     invalidReason: result.invalidReason ?? null,
   }
-}
-
-function sandUnit(
-  rules: SimRules,
-  kind: string,
-  id: number,
-  side: 0 | 1,
-  cell: SandCombatCell,
-  patch: Partial<SandCombatUnit> = {},
-): SandCombatUnit {
-  const spec = rules.config.units[kind as keyof typeof rules.config.units]
-  if (!spec) throw new Error(`Missing unit ${kind}.`)
-  return {
-    id,
-    side,
-    order: spec.order,
-    kind,
-    peelToUnits: spec.peelToUnits ?? false,
-    attackBuildings: spec.attackBuildings ?? true,
-    attackRange: spec.attackRange ?? 1,
-    acquisitionRange: spec.acquisitionRange ?? 3,
-    attackKind: spec.attackKind ?? 'melee',
-    cell,
-    hp: spec.hp,
-    cooldown: spec.interval,
-    speed: spec.speed,
-    damage: spec.damage,
-    interval: spec.interval,
-    moveAcc: 10,
-    ...patch,
-  }
-}
-
-function sandBuilding(
-  id: string,
-  side: 0 | 1,
-  cells: readonly SandCombatCell[],
-  patch: Partial<SandCombatBuilding> = {},
-): SandCombatBuilding {
-  return { id, side, kind: 'wall', alive: true, cells, lootTarget: false, isWall: true, ...patch }
-}
-
-function nav(map: { indexOf(cell: SandCombatCell): number | undefined }, building: SandCombatBuilding): NavigationBuilding {
-  return {
-    side: building.side,
-    alive: building.alive,
-    cells: building.cells.map((cell) => {
-      const index = map.indexOf(cell)
-      if (index === undefined) throw new Error(`Missing cell ${cell.x},${cell.y}`)
-      return index
-    }),
-  }
-}
-
-function sandField(
-  map: ReturnType<typeof assemblePainted>,
-  buildings: readonly NavigationBuilding[] = [],
-  revision: 1 | 2 = 2,
-  bands: SandCombatField['hqBands'] = [null, null],
-): SandCombatField {
-  return {
-    width: map.width,
-    height: map.height,
-    tick: 0,
-    tickDt: TICK,
-    masks: generateNavigationMasks(map, PROVISIONAL_TERRAIN_TABLE, buildings, 1, []),
-    battlefield: map,
-    table: PROVISIONAL_TERRAIN_TABLE,
-    rangedTerrain: RANGED,
-    terrainAt: (index) => map.terrainAtIndex(index),
-    departureCost: (index) => {
-      const terrain = map.terrainAtIndex(index)
-      if (!terrain) return Number.POSITIVE_INFINITY
-      const movement = PROVISIONAL_TERRAIN_TABLE[terrain].movement
-      if (movement.blocksMovement || movement.speedModifier <= 0) return Number.POSITIVE_INFINITY
-      return 1 / movement.speedModifier
-    },
-    forwardRouteMissing: [false, false],
-    debug: false,
-    revision,
-    hqBands: bands,
-  }
-}
-
-function march(
-  map: ReturnType<typeof assemblePainted>,
-  bands: NonNullable<SandCombatField['hqBands']>,
-  units: readonly SandCombatUnit[],
-  ticks: number,
-) {
-  const memory = new Map()
-  let current = units.map((unit) => ({ ...unit }))
-  const trace: { x: number; y: number }[][] = [current.map((unit) => unit.cell)]
-  for (let tick = 0; tick < ticks; tick++) {
-    const result = stepSandCombat(memory, { ...sandField(map, [], 2, bands), tick }, current, [])
-    if (result.executionFailed) throw new Error(result.executionFailure ?? 'Sand step failed.')
-    current = current.map((unit) => ({
-      ...unit,
-      cell: result.positions.get(unit.id) ?? unit.cell,
-      moveAcc: 10,
-      cooldown: result.cooldowns.get(unit.id) ?? unit.cooldown,
-    }))
-    trace.push(current.map((unit) => unit.cell))
-  }
-  return trace
 }
 
 function sampleFrames(fight: FightResult, ticks: readonly number[]) {

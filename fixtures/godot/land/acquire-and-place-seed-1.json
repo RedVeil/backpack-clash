@@ -217,21 +217,21 @@
       "ok": false
     }
   },
-  "fixtureFormatVersion": 1,
+  "fixtureFormatVersion": 2,
   "id": "acquire-and-place-seed-1",
   "input": {
     "seed": "mulberry32-1:1",
     "startGold": 80
   },
   "source": {
-    "combatRules": "procedural-combat:full-map-v2-sand-movement-v2",
+    "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
     "configSchemaVersion": 2,
-    "fixtureFormatVersion": 1,
+    "fixtureFormatVersion": 2,
     "fullMapVersion": "full-map:v2",
-    "implementationCommit": "845f1648ef2724e182446972fd31b152fc99ebb8",
+    "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
     "rng": "mulberry32-1",
     "rulesVersion": "prototype-0.3",
     "snapshotSchemaVersion": 3,
-    "sourceCommit": "e9cb7a8bab76964f2cf26c85a78c2a52d0e1ceb2"
+    "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
   }
 }

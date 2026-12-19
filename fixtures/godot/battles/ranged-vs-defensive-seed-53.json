@@ -6,17 +6,17 @@
         "id": "keep-1",
         "kind": "keep",
         "side": 1,
-        "tick": 714
+        "tick": 805
       }
     ],
-    "duration": 35.7,
+    "duration": 40.25,
     "endReason": "keeps",
     "enemyDestroyedIds": [
       "keep-1"
     ],
-    "enemyKeepDestroyedAt": 35.7,
+    "enemyKeepDestroyedAt": 40.25,
     "enemySpawned": 0,
-    "frameDigest": "6e6836aa691e680fc36e134d981c8bd8fdb8e40b41082f2c8d0cd7a33c846328",
+    "frameDigest": "dc3c742151e5985d6a28b5926936106039a8b440c0ef9748a07fb53cc4e35e0a",
     "loot": 0,
     "outcome": "win",
     "playerDestroyedIds": [],
@@ -126,10 +126,10 @@
               "intent": "march",
               "kind": "archer",
               "target": "",
-              "targetX": 14,
-              "targetY": 7,
-              "x": 14.5,
-              "y": 7.5
+              "targetX": 16,
+              "targetY": 5,
+              "x": 16.5,
+              "y": 5.5
             }
           ]
         },
@@ -143,7 +143,7 @@
             0
           ],
           "hp": [
-            760,
+            768,
             280,
             220
           ],
@@ -163,14 +163,14 @@
           ],
           "units": [
             {
-              "hp": 35,
+              "hp": 7,
               "intent": "assault",
               "kind": "archer",
               "target": "keep",
               "targetX": 45,
-              "targetY": 7,
-              "x": 39.5,
-              "y": 7.5
+              "targetY": 9,
+              "x": 40.5,
+              "y": 6.5
             },
             {
               "hp": 35,
@@ -188,9 +188,9 @@
               "kind": "archer",
               "target": "",
               "targetX": 27,
-              "targetY": 8,
+              "targetY": 7,
               "x": 27.5,
-              "y": 8.5
+              "y": 7.5
             },
             {
               "hp": 35,
@@ -200,7 +200,7 @@
               "targetX": 45,
               "targetY": 7,
               "x": 38.5,
-              "y": 6.5
+              "y": 7.5
             }
           ]
         },
@@ -210,7 +210,7 @@
         "enemy": {
           "cycle": [
             0,
-            0.7500000000000112,
+            0.5416666666666794,
             0
           ],
           "hp": [
@@ -220,12 +220,12 @@
           ],
           "units": []
         },
-        "index": 714,
+        "index": 805,
         "player": {
           "cycle": [
             0,
-            0.19999999999998785,
-            0.19999999999998785
+            0.499999999999986,
+            0.499999999999986
           ],
           "hp": [
             800,
@@ -239,9 +239,9 @@
               "kind": "archer",
               "target": "keep",
               "targetX": 45,
-              "targetY": 7,
+              "targetY": 8,
               "x": 39.5,
-              "y": 7.5
+              "y": 8.5
             },
             {
               "hp": 35,
@@ -249,9 +249,9 @@
               "kind": "archer",
               "target": "keep",
               "targetX": 45,
-              "targetY": 8,
+              "targetY": 7,
               "x": 39.5,
-              "y": 8.5
+              "y": 7.5
             },
             {
               "hp": 35,
@@ -272,40 +272,30 @@
               "targetY": 10,
               "x": 39.5,
               "y": 10.5
-            },
-            {
-              "hp": 35,
-              "intent": "assault",
-              "kind": "archer",
-              "target": "keep",
-              "targetX": 45,
-              "targetY": 9,
-              "x": 40.5,
-              "y": 11.5
             }
           ]
         },
-        "t": 35.7
+        "t": 40.25
       }
     ],
     "sand": {
-      "alternativeMovements": 105,
+      "alternativeMovements": 82,
       "atomicExecutionFailures": 0,
-      "contestedDestinations": 3,
-      "dependencyLinks": 2,
+      "contestedDestinations": 2,
+      "dependencyLinks": 0,
       "excludedSpawns": 0,
       "maskRegenerations": 1,
       "missingForwardRoutes": 0,
       "occupancySafeguardActivations": 0,
-      "rejectedIntentions": 221,
-      "resolverPasses": 1114,
-      "stationaryBlockers": 199,
-      "successfulSteps": 577,
-      "targetDeprioritizations": 5,
+      "rejectedIntentions": 162,
+      "resolverPasses": 1175,
+      "stationaryBlockers": 156,
+      "successfulSteps": 556,
+      "targetDeprioritizations": 3,
       "trappedExcluded": 0
     }
   },
-  "fixtureFormatVersion": 1,
+  "fixtureFormatVersion": 2,
   "id": "ranged-vs-defensive-seed-53",
   "input": {
     "battleSeed": "mulberry32-1:53",
@@ -848,14 +838,14 @@
     }
   },
   "source": {
-    "combatRules": "procedural-combat:full-map-v2-sand-movement-v2",
+    "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
     "configSchemaVersion": 2,
-    "fixtureFormatVersion": 1,
+    "fixtureFormatVersion": 2,
     "fullMapVersion": "full-map:v2",
-    "implementationCommit": "845f1648ef2724e182446972fd31b152fc99ebb8",
+    "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
     "rng": "mulberry32-1",
     "rulesVersion": "prototype-0.3",
     "snapshotSchemaVersion": 3,
-    "sourceCommit": "e9cb7a8bab76964f2cf26c85a78c2a52d0e1ceb2"
+    "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
   }
 }

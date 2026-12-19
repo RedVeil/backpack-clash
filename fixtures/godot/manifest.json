@@ -1,5 +1,5 @@
 {
-  "combatRules": "procedural-combat:full-map-v2-sand-movement-v2",
+  "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
   "configDocument": {
     "config": {
       "buildings": {
@@ -1156,7 +1156,7 @@
       "stipend": 12,
       "territory": {
         "battlefield": {
-          "combatRules": "procedural-combat:full-map-v2-sand-movement-v2",
+          "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",
           "maxHeight": 64,
           "maxWidth": 128,
           "minHeight": 12,
@@ -1879,16 +1879,16 @@
     },
     "schemaVersion": 2
   },
-  "configFingerprint": "381ec6ce20a5a9427aca89738e3468acbf567418d1d59ec1e45d4e6bf8d005ec",
+  "configFingerprint": "56d5c35bf8b78ef876a108f9ab58b99a607d6d5a35ebf9cac227fe5e2e0cdec1",
   "configName": "sandMovementDevelopmentConfig",
   "configSchemaVersion": 2,
   "fight": {
     "duration": 75,
     "tick": 0.05
   },
-  "fixtureFormatVersion": 1,
+  "fixtureFormatVersion": 2,
   "fullMapVersion": "full-map:v2",
-  "implementationCommit": "845f1648ef2724e182446972fd31b152fc99ebb8",
+  "implementationCommit": "d84446fabb5cda6b9bdaa5e7d9869bba119ed322",
   "map": {
     "height": 21,
     "neutralWidth": 6,
@@ -1896,6 +1896,13 @@
   },
   "rng": "mulberry32-1",
   "rulesVersion": "prototype-0.3",
+  "sandConstants": {
+    "hqCenterwardInterval": 3,
+    "laneHalfWidth": 2,
+    "moveBudgetTolerance": 1e-9,
+    "targetFailThreshold": 3,
+    "targetQuietTicks": 8
+  },
   "snapshotSchemaVersion": 3,
-  "sourceCommit": "e9cb7a8bab76964f2cf26c85a78c2a52d0e1ceb2"
+  "sourceCommit": "1fa0a0aecaf0298cac29ca2117be360e8c7ac3ec"
 }
