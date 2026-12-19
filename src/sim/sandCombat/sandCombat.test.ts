@@ -6,11 +6,12 @@ import { PROVISIONAL_FOREST_POLICY } from '../../battlefield/ranged'
 import { PROVISIONAL_TERRAIN_TABLE } from '../../terrain'
 import type { Battlefield } from '../../battlefield'
 import type { TerrainKind } from '../../territory'
-import { SAND_MOVEMENT_COMBAT_RULES } from '../../config/battlefieldRules'
+import { SAND_MOVEMENT_COMBAT_RULES, SAND_MOVEMENT_COMBAT_RULES_V2 } from '../../config/battlefieldRules'
 import { fixtureCity, grassConfig, placeFixture, prepared } from '../bench/terrainScenarios'
 import { observePreparedSiege, resolvePreparedSiege } from '../fight'
 import { prepareRules } from '../rules'
-import { SAND_TARGET_FAIL_THRESHOLD, SAND_TARGET_QUIET_TICKS } from './constants'
+import { SAND_HQ_CENTERWARD_INTERVAL, SAND_TARGET_FAIL_THRESHOLD, SAND_TARGET_QUIET_TICKS } from './constants'
+import { opposingHqBands } from './hqBand'
 import { stepSandCombat } from './step'
 import { blankMemory, type SandCombatBuilding, type SandCombatCell, type SandCombatField, type SandCombatUnit, type SandMemory } from './types'
 
@@ -713,7 +714,7 @@ describe('sand combat fight integration', () => {
 
   function sandConfig() {
     const config = grassConfig(8, 12)
-    config.territory.battlefield.combatRules = SAND_MOVEMENT_COMBAT_RULES
+    config.territory.battlefield.combatRules = SAND_MOVEMENT_COMBAT_RULES_V2
     return config
   }
 
@@ -761,5 +762,341 @@ describe('sand combat fight integration', () => {
     const seen = observePreparedSiege(prepared(player, enemy, rules, 'mulberry32-1:815'), { duration: 8, audit: true })
     expect(seen.observation.sand!.maskRegenerations).toBeGreaterThan(0)
     expect(seen.result.enemyDestroyedIds.length).toBeGreaterThan(0)
+  })
+
+  it('keeps recorded v1 battles on the previous rules id', () => {
+    const config = sandConfig()
+    config.territory.battlefield.combatRules = SAND_MOVEMENT_COMBAT_RULES
+    const rules = prepareRules(config)
+    const player = fixtureCity(12, 12)
+    const enemy = fixtureCity(10, 10, undefined, { x: -7, y: -4 })
+    placeFixture(player, rules, 'keep', 6, 0)
+    placeFixture(player, rules, 'barracks', 0, 3)
+    placeFixture(enemy, rules, 'keep', -6, -2)
+    placeFixture(enemy, rules, 'barracks', 0, 1)
+    const seen = observePreparedSiege(prepared(player, enemy, rules, 'mulberry32-1:815'), { duration: 4, audit: true })
+    expect(rules.territory.procedural?.battlefield.combatRules).toBe(SAND_MOVEMENT_COMBAT_RULES)
+    expect(seen.observation.sand!.occupancySafeguardActivations).toBe(0)
+    expect(seen.observation.sand!.atomicExecutionFailures).toBe(0)
+  })
+
+  it('runs archer, cavalry, and melee armies without occupancy failures', () => {
+    for (const kind of ['archery', 'lightCavalry', 'barracks'] as const) {
+      const config = sandConfig()
+      config.buildings[kind] = { ...config.buildings[kind]!, interval: 0.4, spawnCount: 1 }
+      const rules = prepareRules(config)
+      const player = fixtureCity(12, 12)
+      const enemy = fixtureCity(10, 10, undefined, { x: -7, y: -4 })
+      placeFixture(player, rules, 'keep', 6, 0)
+      placeFixture(player, rules, kind, 0, 3)
+      placeFixture(enemy, rules, 'keep', -6, -2)
+      placeFixture(enemy, rules, kind, 0, 1)
+      const field = prepared(player, enemy, rules, 'mulberry32-1:815')
+      const first = observePreparedSiege(field, { duration: 8, audit: true })
+      const second = observePreparedSiege(field, { duration: 8, audit: true })
+      expect(first.observation.sand!.successfulSteps, kind).toBeGreaterThan(0)
+      expect(first.observation.sand!.occupancySafeguardActivations, kind).toBe(0)
+      expect(first.observation.sand!.atomicExecutionFailures, kind).toBe(0)
+      expect(first.result.outcome).toBe(second.result.outcome)
+      expect(first.result.playerSpawned).toBe(second.result.playerSpawned)
+      expect(first.result.playerEndGold).toBe(second.result.playerEndGold)
+    }
+  })
+})
+
+function corrected(
+  field: SandCombatField,
+  bands: SandCombatField['hqBands'] = [null, null],
+): SandCombatField {
+  return { ...field, revision: 2, hqBands: bands }
+}
+
+function march(
+  field: SandCombatField,
+  units: readonly SandCombatUnit[],
+  buildings: readonly SandCombatBuilding[] = [],
+  ticks = 1,
+) {
+  const memory = fresh()
+  let current = units.map((unit) => ({ ...unit }))
+  const trace: string[][] = [cellsOf(current)]
+  let last!: ReturnType<typeof step>
+  for (let tick = 0; tick < ticks; tick++) {
+    last = step(memory, { ...field, tick }, current, buildings)
+    expect(last.result.executionFailed).toBe(false)
+    expect(last.result.counters.occupancySafeguardActivations).toBe(0)
+    expect(last.result.counters.atomicExecutionFailures).toBe(0)
+    current = last.units.map((unit) => ({ ...unit, moveAcc: 10 }))
+    trace.push(cellsOf(current))
+  }
+  return { ...last, trace, memory }
+}
+
+describe('sand combat building fallback', () => {
+  it('lets an archer attack a building when no enemy units remain', () => {
+    const map = grass()
+    const wall = building('wall', 1, [{ x: 5, y: 3 }])
+    const moved = step(fresh(), corrected(fieldFor(map, [nav(map, wall)]), [{ minRow: 3, maxRow: 3 }, null]), [
+      fighter('archer', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01 }),
+    ], [wall])
+    expect(moved.result.behaviors.get(1)).toBe('attack')
+    expect(moved.result.strikes.some((strike) => strike.buildingId === 'wall')).toBe(true)
+    expect(moved.units[0]!.cell).toEqual({ x: 2, y: 3 })
+  })
+
+  it('lets an archer attack a nearby building while a distant or blocked enemy still exists', () => {
+    const map = mapOf(() => 'grass', 8, 12, 8, 2)
+    const wall = building('wall', 1, [{ x: 5, y: 3 }])
+    const distant = step(fresh(), corrected(fieldFor(map, [nav(map, wall)])), [
+      fighter('archer', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01 }),
+      fighter('guard', 2, 1, { x: 16, y: 3 }, { moveAcc: 0, speed: 0 }),
+    ], [wall])
+    expect(distant.result.strikes.some((strike) => strike.buildingId === 'wall')).toBe(true)
+    expect(distant.result.strikes.some((strike) => strike.unitId === 2)).toBe(false)
+
+    const blockedMap = mapOf((x, y) => (x === 6 && y === 3 ? 'rock' : 'grass'), 8, 12, 8, 2)
+    const side = building('side', 1, [{ x: 4, y: 5 }])
+    const blocked = step(fresh(), corrected(fieldFor(blockedMap, [nav(blockedMap, side)])), [
+      fighter('archer', 1, 0, { x: 3, y: 3 }, { cooldown: 0.01 }),
+      fighter('guard', 2, 1, { x: 9, y: 3 }, { moveAcc: 0, speed: 0 }),
+    ], [side])
+    expect(blocked.result.strikes.some((strike) => strike.unitId === 2)).toBe(false)
+    expect(blocked.result.strikes.some((strike) => strike.buildingId === 'side') || blocked.result.behaviors.get(1) === 'aggro').toBe(true)
+    expect(blocked.result.traces.get(1)?.target).toBe('wall')
+  })
+
+  it('lets cavalry acquire a building that is not on the forward cell', () => {
+    const map = grass()
+    const wall = building('wall', 1, [{ x: 3, y: 5 }])
+    const moved = step(fresh(), corrected(fieldFor(map, [nav(map, wall)])), [
+      fighter('lightCav', 1, 0, { x: 3, y: 3 }, { cooldown: 30 }),
+    ], [wall])
+    expect(moved.result.behaviors.get(1)).toBe('aggro')
+    expect(moved.units[0]!.cell).toEqual({ x: 3, y: 4 })
+    expect(moved.result.traces.get(1)?.intent).toBe('assault')
+  })
+
+  it('acquires an eligible building behind the unit', () => {
+    const map = mapOf(() => 'grass', 8, 10, 8, 2)
+    const wall = building('wall', 1, [{ x: 2, y: 3 }])
+    const moved = step(fresh(), corrected(fieldFor(map, [nav(map, wall)])), [
+      fighter('archer', 1, 0, { x: 8, y: 3 }, { cooldown: 30 }),
+    ], [wall])
+    expect(moved.result.behaviors.get(1)).toBe('aggro')
+    expect(moved.units[0]!.cell.x).toBeLessThan(8)
+    expect(moved.result.traces.get(1)?.target).toBe('wall')
+  })
+
+  it('lets a raider fall back to a non-economic building', () => {
+    const map = grass()
+    const wall = building('wall', 1, [{ x: 6, y: 3 }], { kind: 'wall', isWall: true, lootTarget: false })
+    const moved = step(fresh(), corrected(fieldFor(map, [nav(map, wall)])), [
+      fighter('raider', 1, 0, { x: 4, y: 3 }, { cooldown: 30 }),
+    ], [wall])
+    expect(moved.result.traces.get(1)?.target).toBe('wall')
+    expect(moved.result.behaviors.get(1)).toBe('aggro')
+  })
+
+  it('keeps an immediately attackable building ahead of a unit that still needs a step', () => {
+    const map = mapOf(() => 'grass', 8, 12, 8, 2)
+    const wall = building('wall', 1, [{ x: 4, y: 3 }])
+    const field = {
+      ...corrected(fieldFor(map, [nav(map, wall)]), [{ minRow: 2, maxRow: 4 }, null]),
+      debug: true,
+    }
+    const moved = step(fresh(), field, [
+      fighter('archer', 1, 0, { x: 3, y: 3 }, { cooldown: 0.01 }),
+      fighter('guard', 2, 1, { x: 3, y: 9 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ], [wall])
+    expect(moved.result.behaviors.get(1)).toBe('attack')
+    expect(moved.units[0]!.cell).toEqual({ x: 3, y: 3 })
+    expect(moved.result.strikes.some((strike) => strike.buildingId === 'wall')).toBe(true)
+    expect(moved.result.strikes.some((strike) => strike.unitId === 2)).toBe(false)
+    expect(moved.result.debugUnits?.[0]).toMatchObject({
+      buildingFallback: true,
+      centerward: false,
+      bandMin: 2,
+      bandMax: 4,
+    })
+  })
+
+  it('still refuses buildings a unit cannot attack and shots without line of sight', () => {
+    const map = grass()
+    const wall = building('wall', 1, [{ x: 5, y: 3 }])
+    const unable = step(fresh(), corrected(fieldFor(map, [nav(map, wall)])), [
+      fighter('archer', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01, attackBuildings: false }),
+    ], [wall])
+    expect(unable.result.strikes).toHaveLength(0)
+    expect(unable.result.behaviors.get(1)).toBe('advance')
+
+    const forest = mapOf((x, y) => (x === 4 && y === 3 ? 'forest' : 'grass'))
+    const hidden = building('hidden', 1, [{ x: 6, y: 3 }])
+    const missed = step(fresh(), corrected(fieldFor(forest, [nav(forest, hidden)])), [
+      fighter('archer', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01 }),
+    ], [hidden])
+    expect(missed.result.strikes).toHaveLength(0)
+    expect(missed.result.behaviors.get(1)).not.toBe('attack')
+
+    const ram = step(fresh(), corrected(fieldFor(map)), [
+      fighter('ram', 1, 0, { x: 4, y: 3 }, { cooldown: 0.01 }),
+      fighter('guard', 2, 1, { x: 5, y: 3 }, { moveAcc: 0, speed: 0 }),
+    ])
+    expect(ram.result.strikes).toHaveLength(0)
+    expect(ram.result.behaviors.get(1)).not.toBe('attack')
+    expect(ram.result.behaviors.get(1)).not.toBe('aggro')
+  })
+
+  it('keeps v1 hunt from switching to buildings while any enemy unit is alive', () => {
+    const map = mapOf(() => 'grass', 8, 12, 8, 2)
+    const wall = building('wall', 1, [{ x: 5, y: 3 }])
+    const moved = step(fresh(), fieldFor(map, [nav(map, wall)]), [
+      fighter('archer', 1, 0, { x: 2, y: 3 }, { cooldown: 0.01 }),
+      fighter('guard', 2, 1, { x: 16, y: 3 }, { moveAcc: 0, speed: 0 }),
+    ], [wall])
+    expect(moved.result.strikes).toHaveLength(0)
+    expect(moved.result.behaviors.get(1)).toBe('advance')
+  })
+})
+
+describe('sand combat HQ movement', () => {
+  function gap(rows: number[], column: number, height = 14) {
+    const blocked = new Set(rows)
+    return mapOf((x, y) => (x === column && blocked.has(y) ? 'rock' : 'grass'), 8, height, 8, 2)
+  }
+
+  it('prefers the equal opening closer to the opposing HQ and does not always go down', () => {
+    const map = gap([4, 5, 6], 4)
+    const field = fieldFor(map)
+    const index = indexOf(map, { x: 3, y: 5 })
+    expect(field.masks.sides[0].openingDistanceUp[index]).toBe(2)
+    expect(field.masks.sides[0].openingDistanceDown[index]).toBe(2)
+    const legacy = step(fresh(), field, [fighter('guard', 1, 0, { x: 3, y: 5 })])
+    expect(legacy.units[0]!.cell).toEqual({ x: 3, y: 6 })
+
+    const towardKeep = corrected(field, [{ minRow: 0, maxRow: 1 }, { minRow: 0, maxRow: 1 }])
+    const up = step(fresh(), towardKeep, [fighter('guard', 4, 0, { x: 3, y: 5 })])
+    expect(up.units[0]!.cell).toEqual({ x: 3, y: 4 })
+    expect(up.result.debugUnits).toBeNull()
+
+    const tied = corrected(field, [{ minRow: 4, maxRow: 6 }, { minRow: 4, maxRow: 6 }])
+    const choices = [2, 3, 4, 5, 6, 7].map((id) => step(fresh(), { ...tied, debug: true }, [
+      fighter('guard', id, 0, { x: 3, y: 5 }),
+    ]).units[0]!.cell.y)
+    expect(choices.some((y) => y < 5)).toBe(true)
+    expect(choices.some((y) => y > 5)).toBe(true)
+    expect(choices.filter((y) => y > 5).length).toBeLessThan(choices.length)
+  })
+
+  it('uses the same opening preference for both armies and keeps the shorter bypass', () => {
+    const map = mapOf((x, y) => ((x === 4 || x === 13) && y >= 4 && y <= 6 ? 'rock' : 'grass'), 8, 14, 8, 2)
+    const bands = [{ minRow: 0, maxRow: 1 }, { minRow: 0, maxRow: 1 }] as const
+    const moved = step(fresh(), corrected(fieldFor(map), bands), [
+      fighter('guard', 1, 0, { x: 3, y: 5 }),
+      fighter('guard', 2, 1, { x: 15, y: 5 }),
+    ])
+    expect(moved.units[0]!.cell).toEqual({ x: 3, y: 4 })
+    expect(moved.units[1]!.cell).toEqual({ x: 15, y: 4 })
+
+    const longer = gap([5, 6, 7], 4, 16)
+    const longField = fieldFor(longer)
+    const at = indexOf(longer, { x: 3, y: 5 })
+    expect(longField.masks.sides[0].openingDistanceUp[at]).toBe(1)
+    expect(longField.masks.sides[0].openingDistanceDown[at]).toBeGreaterThan(1)
+    const shorter = step(fresh(), corrected(longField, [{ minRow: 12, maxRow: 13 }, null]), [
+      fighter('guard', 1, 0, { x: 3, y: 5 }),
+    ])
+    expect(shorter.units[0]!.cell).toEqual({ x: 3, y: 4 })
+  })
+
+  it('draws units outside an off-center HQ band toward that band and leaves units inside it', () => {
+    const map = mapOf(() => 'grass', 10, 16, 10, 2)
+    const high = { minRow: 1, maxRow: 2 }
+    const outside = march(corrected(fieldFor(map), [high, high]), [
+      fighter('guard', 3, 0, { x: 2, y: 6 }),
+    ], [], 8)
+    expect(outside.units[0]!.cell.y).toBeLessThan(6)
+    expect(outside.units[0]!.cell.x).toBeGreaterThan(2)
+    expect(outside.trace[1]).toEqual(['2,5'])
+
+    const wide = { minRow: 8, maxRow: 10 }
+    const joined = march(corrected(fieldFor(map), [wide, wide]), [
+      fighter('guard', 1, 0, { x: 1, y: 0 }),
+    ], [], 24)
+    expect(joined.units[0]!.cell.y).toBeGreaterThanOrEqual(wide.minRow)
+    expect(joined.units[0]!.cell.y).toBeLessThanOrEqual(wide.maxRow)
+    expect(joined.units[0]!.cell.x).toBeGreaterThan(8)
+
+    const inside = march(corrected(fieldFor(map), [wide, wide]), [
+      fighter('guard', 1, 0, { x: 1, y: 9 }),
+    ], [], 6)
+    expect(inside.units[0]!.cell.y).toBe(9)
+    expect(inside.units[0]!.cell.x).toBe(7)
+    expect(SAND_HQ_CENTERWARD_INTERVAL).toBe(3)
+  })
+
+  it('returns toward the band after a bypass without stepping back into a blocked row', () => {
+    const map = mapOf((x, y) => (x === 3 && y >= 4 && y <= 7 ? 'rock' : 'grass'), 8, 16, 8, 2)
+    const field = corrected(fieldFor(map), [{ minRow: 1, maxRow: 2 }, null])
+    const moved = march(field, [fighter('guard', 2, 0, { x: 2, y: 6 })], [], 18)
+    expect(moved.trace[1]).toEqual(['2,7'])
+    const rows = moved.trace.map((cells) => Number(cells[0]!.split(',')[1]))
+    const deepest = Math.max(...rows)
+    expect(deepest).toBeGreaterThan(6)
+    expect(moved.units[0]!.cell.y).toBeLessThan(deepest)
+    expect(moved.units[0]!.cell.x).toBeGreaterThan(2)
+    let passed = false
+    for (const cells of moved.trace) {
+      const x = Number(cells[0]!.split(',')[0])
+      if (passed) expect(x).toBeGreaterThan(2)
+      if (x > 2) passed = true
+    }
+  })
+
+  it('does not let a congested or illegal centerward step block forward movement, and aggro wins', () => {
+    const map = mapOf((x, y) => (x === 3 && y === 2 ? 'rock' : 'grass'), 8, 16, 8, 2)
+    const band = [{ minRow: 12, maxRow: 13 }, null] as const
+    const blocked = march(corrected(fieldFor(map), band), [
+      fighter('guard', 3, 0, { x: 2, y: 1 }),
+    ], [], 6)
+    expect(blocked.trace[1]).toEqual(['3,1'])
+    expect(blocked.trace.some((cells) => cells[0] === '3,2')).toBe(false)
+    expect(blocked.units[0]!.cell.x).toBeGreaterThan(5)
+    const xs = blocked.trace.map((cells) => Number(cells[0]!.split(',')[0]))
+    expect(xs.every((x, index) => index === 0 || x >= xs[index - 1]!)).toBe(true)
+
+    const open = mapOf(() => 'grass', 8, 16, 8, 2)
+    const crowded = step(fresh(), { ...corrected(fieldFor(open), band), debug: true }, [
+      fighter('guard', 3, 0, { x: 2, y: 1 }),
+      fighter('guard', 9, 0, { x: 2, y: 2 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ])
+    expect(crowded.units[0]!.cell).toEqual({ x: 3, y: 1 })
+    expect(crowded.units[1]!.cell).toEqual({ x: 2, y: 2 })
+    expect(crowded.result.debugUnits?.find((unit) => unit.id === 3)?.centerward).toBe(false)
+    expect(crowded.result.debugUnits?.find((unit) => unit.id === 3)?.bypass).not.toBe('none')
+
+    const chase = step(fresh(), corrected(fieldFor(open), [{ minRow: 1, maxRow: 2 }, null]), [
+      fighter('guard', 3, 0, { x: 4, y: 8 }, { cooldown: 30 }),
+      fighter('guard', 4, 1, { x: 4, y: 10 }, { moveAcc: 0, speed: 0, cooldown: 30 }),
+    ])
+    expect(chase.result.behaviors.get(3)).toBe('aggro')
+    expect(chase.units[0]!.cell.y).toBeGreaterThan(8)
+  })
+
+  it('places the preferred band on the opposing keep footprint', () => {
+    const keep = building('keep', 1, [{ x: 12, y: 2 }, { x: 13, y: 2 }, { x: 12, y: 4 }, { x: 13, y: 4 }], { kind: 'keep', isWall: false })
+    const own = building('home', 0, [{ x: 1, y: 9 }, { x: 2, y: 10 }], { kind: 'keep', isWall: false })
+    expect(opposingHqBands([keep, own])).toEqual([
+      { minRow: 2, maxRow: 4 },
+      { minRow: 9, maxRow: 10 },
+    ])
+  })
+
+  it('repeats an identical correction', () => {
+    const map = mapOf(() => 'grass', 10, 16, 10, 2)
+    const field = corrected(fieldFor(map), [{ minRow: 8, maxRow: 10 }, { minRow: 8, maxRow: 10 }])
+    const start = [fighter('guard', 1, 0, { x: 1, y: 0 }), fighter('guard', 2, 1, { x: 20, y: 14 })]
+    const a = march(field, start, [], 12)
+    const b = march(field, start, [], 12)
+    expect(a.trace).toEqual(b.trace)
   })
 })

@@ -36,6 +36,12 @@ export type SandCombatBuilding = {
   readonly isWall: boolean
 }
 
+/** Inclusive battlefield rows of one army's opposing headquarters. */
+export type SandHqBand = {
+  readonly minRow: number
+  readonly maxRow: number
+}
+
 export type SandCombatField = {
   readonly width: number
   readonly height: number
@@ -53,6 +59,13 @@ export type SandCombatField = {
   readonly debug: boolean
   /** Per-unit trace records. Headless fights omit them. */
   readonly recordTraces?: boolean
+  /**
+   * 1 is E06.1d. 2 adds local building fallback and HQ-band movement.
+   * Omitted means 1 so direct callers keep the recorded rules.
+   */
+  readonly revision?: 1 | 2
+  /** Index 0 is the band side 0 advances toward. Fixed for the battle. */
+  readonly hqBands?: readonly [SandHqBand | null, SandHqBand | null]
 }
 
 export type SandUnitMemory = {
@@ -70,6 +83,8 @@ export type SandUnitMemory = {
   repeatedFailures: boolean
   excluded: boolean
   behavior: string
+  /** Successful advance or fallback steps. Spaces HQ-band corrections. */
+  ordinarySteps: number
 }
 
 export type SandMemory = Map<number, SandUnitMemory>
@@ -109,6 +124,12 @@ export type SandDebugUnit = {
   readonly acceptedY: number
   readonly repeatedFailures: boolean
   readonly excluded: boolean
+  readonly centerward: boolean
+  readonly buildingFallback: boolean
+  readonly bypass: 'up' | 'down' | 'none'
+  /** Inclusive opposing HQ rows. -1 when that army has no band. */
+  readonly bandMin: number
+  readonly bandMax: number
 }
 
 export type SandStrike = {
@@ -167,5 +188,6 @@ export function blankMemory(): SandUnitMemory {
     repeatedFailures: false,
     excluded: false,
     behavior: 'advance',
+    ordinarySteps: 0,
   }
 }

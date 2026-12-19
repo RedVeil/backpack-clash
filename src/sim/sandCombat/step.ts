@@ -236,6 +236,7 @@ export function stepSandCombat(
       row.prevX = unit.cell.x
       row.prevY = unit.cell.y
       row.hasPrev = true
+      if (plan.behavior === 'advance' || plan.behavior === 'fallback') row.ordinarySteps += 1
     }
   }
 
@@ -299,6 +300,11 @@ export function stepSandCombat(
         acceptedY: landed.y,
         repeatedFailures: row.repeatedFailures,
         excluded: row.excluded,
+        centerward: plan.centerward,
+        buildingFallback: plan.buildingFallback,
+        bypass: plan.bypass,
+        bandMin: field.hqBands?.[unit.side]?.minRow ?? -1,
+        bandMax: field.hqBands?.[unit.side]?.maxRow ?? -1,
       })
     }
   }

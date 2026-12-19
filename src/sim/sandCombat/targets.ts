@@ -113,7 +113,12 @@ function quiet(
   return true
 }
 
-function roleRank(
+function lootBuilding(world: SandWorld, aim: SandAim): boolean {
+  return aim.kind === 'building' && world.buildings.some((building) => building.id === aim.buildingId && building.lootTarget)
+}
+
+/** E06.1d ranks. A living enemy anywhere keeps hunt off buildings. Rush and loot ignore non-blocking buildings. */
+function roleRankV1(
   world: SandWorld,
   unit: SandCombatUnit,
   aim: SandAim,
@@ -131,7 +136,7 @@ function roleRank(
     return 9
   }
   if (unit.order === 'loot') {
-    if (aim.kind === 'building' && world.buildings.find((building) => building.id === aim.buildingId)?.lootTarget) return 0
+    if (lootBuilding(world, aim)) return 0
     if (unit.peelToUnits && aim.kind === 'unit') return 1
     if (unit.attackBuildings && aim.buildingId === blockerId) return 2
     return 9
@@ -149,13 +154,76 @@ function roleRank(
   return 9
 }
 
+/**
+ * Preference among targets that already passed range, line of sight, and approach.
+ * Lower is preferred. 9 is ineligible. Immediate attacks are ordered ahead of this rank.
+ */
+function roleRankV2(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  aim: SandAim,
+  blockerId: string | null,
+): number {
+  const building = aim.kind === 'building' && unit.attackBuildings
+  const blocking = building && aim.buildingId === blockerId
+  if (unit.order === 'hunt') {
+    if (aim.kind === 'unit') return 0
+    if (building) return 1
+    return 9
+  }
+  if (unit.order === 'rush') {
+    if (unit.peelToUnits && aim.kind === 'unit') return 0
+    if (blocking) return 1
+    if (building) return 2
+    return 9
+  }
+  if (unit.order === 'loot') {
+    if (lootBuilding(world, aim)) return 0
+    if (unit.peelToUnits && aim.kind === 'unit') return 1
+    if (building) return 2
+    return 9
+  }
+  if (unit.order === 'siege') {
+    if (!unit.peelToUnits) return building ? 0 : 9
+    if (aim.kind === 'unit') return 0
+    if (building) return 1
+    return 9
+  }
+  if (aim.kind === 'unit' && unit.peelToUnits) return 0
+  if (building) return blocking ? 1 : 2
+  return 9
+}
+
+function roleRank(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  aim: SandAim,
+  enemies: boolean,
+  blockerId: string | null,
+): number {
+  if ((world.field.revision ?? 1) >= 2) return roleRankV2(world, unit, aim, blockerId)
+  return roleRankV1(world, unit, aim, enemies, blockerId)
+}
+
+/** A selected building that is not that role's first building preference. */
+export function buildingFallbackSelected(world: SandWorld, unit: SandCombatUnit, aim: SandAim | null): boolean {
+  if (!aim || aim.kind !== 'building' || (world.field.revision ?? 1) < 2) return false
+  if (unit.order === 'siege') return false
+  const blocker = forwardBuilding(world, unit)
+  const rank = roleRankV2(world, unit, aim, blocker?.id ?? null)
+  if (rank >= 9) return false
+  if (unit.order === 'hunt') return true
+  return rank >= 2
+}
+
 function consider(scored: ScoredAim[], aim: ScoredAim): void {
   if (aim.roleRank >= 9) return
   scored.push(aim)
 }
 
 /**
- * Local target. Map-wide hunt fallback is intentionally absent.
+ * Local target. There is no map-wide search.
+ * v2 keeps a living enemy elsewhere from blocking an eligible nearby building.
  * Persistent approaches and quiet targets lose to accessible ones.
  * When nothing accessible remains, the caller resumes directional advance.
  */
@@ -209,7 +277,7 @@ export function selectAim(world: SandWorld, unit: SandCombatUnit, memory: SandUn
     }
   }
 
-  if (unit.peelToUnits && scored.some((aim) => aim.kind === 'unit')) {
+  if ((world.field.revision ?? 1) < 2 && unit.peelToUnits && scored.some((aim) => aim.kind === 'unit')) {
     const immediateUnit = scored.some((aim) => aim.kind === 'unit' && aim.immediate)
     for (let i = scored.length - 1; i >= 0; i--) {
       const aim = scored[i]!

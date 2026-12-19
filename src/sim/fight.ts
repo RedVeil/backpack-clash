@@ -37,7 +37,8 @@ import { prepareBattle, type BattleCity, type BattlePreparationFailure, type Pre
 import type { LogicalCell } from '../battlefield/attack'
 import { assertBattleSupported, sandMovementCombatEnabled, unitAttackRangesCombatEnabled, UnsupportedBattleModeError } from './battleMode'
 import { createNavigationMaskManager, type NavigationBuilding } from '../battlefield/navigation'
-import { blankMemory, stepSandCombat, type SandCombatBuilding, type SandCombatUnit, type SandDebugUnit, type SandMemory } from './sandCombat'
+import { sandMovementRevision } from '../config/battlefieldRules'
+import { blankMemory, opposingHqBands, stepSandCombat, type SandCombatBuilding, type SandCombatUnit, type SandDebugUnit, type SandHqBand, type SandMemory } from './sandCombat'
 import type { SandCombatReport } from './observe'
 import {
   canMeleeStrikeFootprints,
@@ -390,6 +391,8 @@ type SandRuntime = {
   traces: Map<number, SandTrace>
   counters: SandCombatReport
   debugFrames: readonly SandDebugUnit[] | null
+  revision: 1 | 2
+  hqBands: readonly [SandHqBand | null, SandHqBand | null]
 }
 
 function isLootTarget(rules: SimRules, kind: string): boolean {
@@ -789,6 +792,8 @@ function initSandRuntime(grid: TerrainGrid, debug: boolean): void {
     traces: new Map(),
     counters: emptySandReport(),
     debugFrames: null,
+    revision: sandMovementRevision(grid.rules.territory.procedural?.battlefield.combatRules) ?? 1,
+    hqBands: opposingHqBands(sandBuildings(grid)),
   }
   noteMissingRoutes(grid)
   grid.sand.counters.maskMs += performance.now() - started
@@ -879,6 +884,8 @@ function runSandPhase(grid: TerrainGrid, tick: number, audit: boolean): boolean 
     forwardRouteMissing: missing,
     debug: runtime.debug,
     recordTraces: runtime.debug || Boolean(grid.replay) || Boolean(grid.probe),
+    revision: runtime.revision,
+    hqBands: runtime.hqBands,
   }, sandUnits(grid), sandBuildings(grid))
   if (result.executionFailed) {
     runtime.counters.atomicExecutionFailures += 1
@@ -2986,6 +2993,11 @@ function snapshot(t: number, grid: Grid, player: BattleCity, enemy: BattleCity):
         moved: unit.moved,
         repeatedFailures: unit.repeatedFailures,
         excluded: unit.excluded,
+        centerward: unit.centerward,
+        buildingFallback: unit.buildingFallback,
+        bypass: unit.bypass,
+        bandMin: unit.bandMin,
+        bandMax: unit.bandMax,
       })) }
       : {}),
   }

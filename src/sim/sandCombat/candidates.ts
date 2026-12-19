@@ -1,6 +1,6 @@
 import { NO_OPENING_DISTANCE } from '../../battlefield/navigation'
 import type { SandMovementCandidate } from '../sandMovement'
-import { SAND_MOVE_BUDGET_TOLERANCE } from './constants'
+import { SAND_HQ_CENTERWARD_INTERVAL, SAND_MOVE_BUDGET_TOLERANCE } from './constants'
 import {
   advancePermitted,
   approachDistance,
@@ -8,8 +8,9 @@ import {
   physicalOpen,
   type SandWorld,
 } from './geometry'
-import type { SandAim } from './targets'
-import type { SandCombatCell, SandCombatUnit, SandUnitMemory } from './types'
+import { bandCenter, centerwardDy, rowsOutsideBand } from './hqBand'
+import { buildingFallbackSelected, type SandAim } from './targets'
+import type { SandCombatCell, SandCombatUnit, SandHqBand, SandUnitMemory } from './types'
 
 const CARDINALS = [
   { dx: 1, dy: 0 },
@@ -28,6 +29,9 @@ export type CandidatePlan = {
   readonly aim: SandAim | null
   readonly steps: readonly RankedStep[]
   readonly ready: boolean
+  readonly centerward: boolean
+  readonly buildingFallback: boolean
+  readonly bypass: 'up' | 'down' | 'none'
 }
 
 function forwardOf(side: 0 | 1): { dx: number; dy: number } {
@@ -67,6 +71,7 @@ function finiteOpening(distance: number): boolean {
   return distance !== NO_OPENING_DISTANCE && distance >= 0
 }
 
+/** E06.1d tie: equal openings prefer down. */
 function preferredDown(world: SandWorld, unit: SandCombatUnit): boolean | null {
   const index = cellIndex(world.field.width, unit.cell.x, unit.cell.y)
   const layer = world.field.masks.sides[unit.side]
@@ -82,6 +87,114 @@ function preferredDown(world: SandWorld, unit: SandCombatUnit): boolean | null {
   const downCrowd = congestion(world, unit.cell, 0, 1, unit.id)
   if (upCrowd !== downCrowd) return downCrowd < upCrowd
   return true
+}
+
+type Lateral = {
+  readonly dy: -1 | 1
+  readonly distance: number | null
+  readonly crowd: number
+  readonly openingRow: number | null
+}
+
+function openingOf(world: SandWorld, unit: SandCombatUnit, dy: -1 | 1): { distance: number | null; openingRow: number | null } {
+  const index = cellIndex(world.field.width, unit.cell.x, unit.cell.y)
+  const layer = world.field.masks.sides[unit.side]
+  const raw = (dy < 0 ? layer.openingDistanceUp[index] : layer.openingDistanceDown[index]) ?? NO_OPENING_DISTANCE
+  if (!finiteOpening(raw)) return { distance: null, openingRow: null }
+  return { distance: raw, openingRow: unit.cell.y + dy * raw }
+}
+
+/**
+ * Equal opening distance and congestion used to prefer down on every unit.
+ * v2 compares the opening rows to the opposing HQ center, then alternates by unit id and tick.
+ */
+function lateralChoices(world: SandWorld, unit: SandCombatUnit, allowExclusion: boolean): Lateral[] {
+  const choices: Lateral[] = []
+  for (const dy of [-1, 1] as const) {
+    const opening = openingOf(world, unit, dy)
+    if (!allowExclusion && opening.distance === null) continue
+    if (allowExclusion && !physicalOpen(world, unit.cell.x, unit.cell.y + dy)) continue
+    choices.push({
+      dy,
+      distance: opening.distance,
+      crowd: congestion(world, unit.cell, 0, dy, unit.id),
+      openingRow: opening.openingRow,
+    })
+  }
+  const band = (world.field.revision ?? 1) >= 2 ? world.field.hqBands?.[unit.side] ?? null : null
+  const center = band ? bandCenter(band) : null
+  const preferDown = ((unit.id + world.field.tick) & 1) === 1
+  choices.sort((a, b) => {
+    const ad = a.distance ?? Number.POSITIVE_INFINITY
+    const bd = b.distance ?? Number.POSITIVE_INFINITY
+    if (ad !== bd) return ad - bd
+    if (a.crowd !== b.crowd) return a.crowd - b.crowd
+    if (center !== null && a.openingRow !== null && b.openingRow !== null) {
+      const ag = Math.abs(a.openingRow - center)
+      const bg = Math.abs(b.openingRow - center)
+      if (ag !== bg) return ag - bg
+    }
+    if (a.dy === b.dy) return 0
+    return (a.dy === 1) === preferDown ? -1 : 1
+  })
+  return choices
+}
+
+function orderedLaterals(world: SandWorld, unit: SandCombatUnit, allowExclusion: boolean): Array<-1 | 1> {
+  if ((world.field.revision ?? 1) < 2) {
+    const prefer = allowExclusion
+      ? congestion(world, unit.cell, 0, 1, unit.id) <= congestion(world, unit.cell, 0, -1, unit.id)
+      : preferredDown(world, unit)
+    if (prefer === null) return []
+    return prefer ? [1, -1] : [-1, 1]
+  }
+  return lateralChoices(world, unit, allowExclusion).map((choice) => choice.dy)
+}
+
+function bypassOf(dy: -1 | 1 | undefined): 'up' | 'down' | 'none' {
+  if (dy === -1) return 'up'
+  if (dy === 1) return 'down'
+  return 'none'
+}
+
+function hqBand(world: SandWorld, unit: SandCombatUnit): SandHqBand | null {
+  if ((world.field.revision ?? 1) < 2) return null
+  return world.field.hqBands?.[unit.side] ?? null
+}
+
+function centerwardDue(unit: SandCombatUnit, memory: SandUnitMemory, band: SandHqBand): boolean {
+  if (rowsOutsideBand(unit.cell.y, band) === 0) return false
+  const phase = ((unit.id % SAND_HQ_CENTERWARD_INTERVAL) + SAND_HQ_CENTERWARD_INTERVAL) % SAND_HQ_CENTERWARD_INTERVAL
+  return memory.ordinarySteps % SAND_HQ_CENTERWARD_INTERVAL === phase
+}
+
+/**
+ * A soft step toward the nearest edge of the HQ band.
+ * Rejected when it is illegal, congested, a reverse of the last step, or would enter a blocked forward row.
+ */
+function centerwardStep(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  memory: SandUnitMemory,
+  band: SandHqBand,
+): RankedStep | null {
+  const dy = centerwardDy(unit.cell.y, band)
+  if (dy === 0) return null
+  const x = unit.cell.x
+  const y = unit.cell.y + dy
+  if (!physicalOpen(world, x, y)) return null
+  if (!advancePermitted(world, unit.side, x, y)) return null
+  if (memory.hasPrev && memory.prevX === x && memory.prevY === y) return null
+  if (occupantId(world, x, y, unit.id) !== undefined) return null
+  const forward = forwardOf(unit.side)
+  if (!physicalOpen(world, unit.cell.x + forward.dx, unit.cell.y + forward.dy)) return null
+  if (!physicalOpen(world, x + forward.dx, y + forward.dy)) return null
+  if (!advancePermitted(world, unit.side, x + forward.dx, y + forward.dy)) return null
+  const crowd = congestion(world, unit.cell, 0, dy, unit.id)
+  const ahead = congestion(world, unit.cell, forward.dx, forward.dy, unit.id)
+  if (crowd > ahead) return null
+  if (rowsOutsideBand(y, band) >= rowsOutsideBand(unit.cell.y, band)) return null
+  return step({ x, y })
 }
 
 function lateralOpen(world: SandWorld, unit: SandCombatUnit, dy: number): boolean {
@@ -106,30 +219,46 @@ function pushMove(
   into.push(step({ x, y }))
 }
 
-function ordinarySteps(world: SandWorld, unit: SandCombatUnit, allowExclusion: boolean): RankedStep[] {
+function ordinarySteps(
+  world: SandWorld,
+  unit: SandCombatUnit,
+  memory: SandUnitMemory,
+  allowExclusion: boolean,
+): { steps: RankedStep[]; centerward: boolean; bypass: 'up' | 'down' | 'none' } {
   const steps: RankedStep[] = []
   const forward = forwardOf(unit.side)
   pushMove(world, unit, forward.dx, forward.dy, steps, allowExclusion)
-  const preferDown = allowExclusion ? congestion(world, unit.cell, 0, 1, unit.id) <= congestion(world, unit.cell, 0, -1, unit.id) : preferredDown(world, unit)
-  if (preferDown !== null) {
-    const order = preferDown ? [1, -1] : [-1, 1]
-    for (const dy of order) {
-      if (!allowExclusion && !lateralOpen(world, unit, dy)) continue
-      pushMove(world, unit, 0, dy, steps, allowExclusion)
+  const laterals = orderedLaterals(world, unit, allowExclusion)
+  for (const dy of laterals) {
+    if (!allowExclusion && !lateralOpen(world, unit, dy)) continue
+    pushMove(world, unit, 0, dy, steps, allowExclusion)
+  }
+  const band = hqBand(world, unit)
+  let centerward = false
+  if (band && centerwardDue(unit, memory, band)) {
+    const correction = centerwardStep(world, unit, memory, band)
+    if (correction) {
+      steps.unshift(correction)
+      centerward = true
     }
   }
   steps.push(stay(unit.cell))
-  return steps
+  return { steps, centerward, bypass: bypassOf(laterals[0]) }
 }
 
-function escapeSteps(world: SandWorld, unit: SandCombatUnit): RankedStep[] {
+function escapeSteps(world: SandWorld, unit: SandCombatUnit): { steps: RankedStep[]; bypass: 'up' | 'down' | 'none' } {
   const forward = forwardOf(unit.side)
   const back = backOf(unit.side)
-  const preferDown = preferredDown(world, unit)
+  const preferDown = (world.field.revision ?? 1) < 2 ? preferredDown(world, unit) : null
+  const chosen = (world.field.revision ?? 1) < 2
+    ? (preferDown === false ? [-1, 1] as const : [1, -1] as const)
+    : (() => {
+      const masked = orderedLaterals(world, unit, false)
+      return masked.length > 0 ? masked : orderedLaterals(world, unit, true)
+    })()
   const deltas = [
     forward,
-    preferDown === false ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 },
-    preferDown === false ? { dx: 0, dy: 1 } : { dx: 0, dy: -1 },
+    ...chosen.map((dy) => ({ dx: 0, dy })),
     back,
   ]
   const permitted: RankedStep[] = []
@@ -143,7 +272,7 @@ function escapeSteps(world: SandWorld, unit: SandCombatUnit): RankedStep[] {
     else physical.push(move)
   }
   const steps = [...permitted, ...physical, stay(unit.cell)]
-  return steps.length > 1 ? steps : [stay(unit.cell)]
+  return { steps: steps.length > 1 ? steps : [stay(unit.cell)], bypass: bypassOf(chosen[0]) }
 }
 
 /** Rank a step back to the previous cell after every other legal step, ahead of staying. */
@@ -222,6 +351,8 @@ export function planCandidates(
   const excluded = !advancePermitted(world, unit.side, unit.cell.x, unit.cell.y)
   let behavior = 'advance'
   let steps: RankedStep[]
+  let centerward = false
+  let bypass: 'up' | 'down' | 'none' = 'none'
   if (aim?.immediate) {
     behavior = 'attack'
     steps = [stay(unit.cell)]
@@ -230,21 +361,38 @@ export function planCandidates(
     steps = pursuitSteps(world, unit, aim, memory)
   } else if (excluded) {
     behavior = 'escape'
-    steps = escapeSteps(world, unit)
+    const escaped = escapeSteps(world, unit)
+    steps = escaped.steps
+    bypass = escaped.bypass
   } else if (world.field.forwardRouteMissing[unit.side]) {
     behavior = 'fallback'
-    steps = ordinarySteps(world, unit, true)
+    const planned = ordinarySteps(world, unit, memory, true)
+    steps = planned.steps
+    centerward = planned.centerward
+    bypass = planned.bypass
   } else {
     behavior = 'advance'
-    steps = ordinarySteps(world, unit, false)
+    const planned = ordinarySteps(world, unit, memory, false)
+    steps = planned.steps
+    centerward = planned.centerward
+    bypass = planned.bypass
   }
   if (behavior === 'advance' || behavior === 'fallback') steps = demoteImmediateReverse(steps, memory)
   if (!ready) {
     behavior = `${behavior}-charging`
     steps = [stay(unit.cell)]
+    centerward = false
   }
   if (behavior === 'escape' && steps.length === 1) behavior = 'trapped'
-  return { behavior, aim, steps, ready }
+  return {
+    behavior,
+    aim,
+    steps,
+    ready,
+    centerward,
+    buildingFallback: buildingFallbackSelected(world, unit, aim),
+    bypass,
+  }
 }
 
 export function toResolverCandidates(

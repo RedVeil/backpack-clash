@@ -1,10 +1,15 @@
-# Sand-inspired combat · E06.1d
+# Sand-inspired combat · E06.1d / E06.1e.1
 
 Status: wired into procedural combat. Default for `/?procedural-play=1`. Historical combat rules keep flow-field movement, attack slots, and their previous targeting.
 
-Rules id: `procedural-combat:full-map-v2-sand-movement-v1`.
+Rules ids:
 
-The id uses E06.1 attack geometry (declared attack kind, attack range, and acquisition range). It does not force those fields onto older documents. A full-map section, when present, must stay `full-map:v2`. A smaller procedural battlefield may use the id in tests. Recorded procedural-play battles still use the full-map v2 generator.
+| Id | Behavior |
+|---|---|
+| `procedural-combat:full-map-v2-sand-movement-v2` | Procedural-play default. E06.1e.1 local building fallback and HQ-band advancement. |
+| `procedural-combat:full-map-v2-sand-movement-v1` | E06.1d. Recorded battles keep this id: hunt ignores buildings while any enemy unit is alive, equal bypasses prefer down, and acquisition treats the building cell itself as a sight blocker. |
+
+Both ids use E06.1 attack geometry (declared attack kind, attack range, and acquisition range). They do not force those fields onto older documents. A full-map section, when present, must stay `full-map:v2`. A smaller procedural battlefield may use either id in tests. Recorded procedural-play battles still use the full-map v2 generator. A stored battle replays the id in its configuration. New recordings use v2. v1 is not rewritten in place.
 
 `sandMovementDevelopmentConfig()` is `fullMapDevelopmentConfig()` with only `combatRules` changed. Unit stats, building stats, terrain generation, attack ranges, acquisition ranges, economy, and progression are unchanged.
 
@@ -16,7 +21,7 @@ The id uses E06.1 attack geometry (declared attack kind, attack range, and acqui
 | `/?procedural-play=1&movement=flow` | Previous flow-field combat with attack ranges. |
 | `/?procedural-play=1&sand-debug=1` | Sand movement, and the Paths toggle draws aggro, ranges, candidates, and failure marks. |
 
-`sand-debug=1` is development-only. Frames omit the overlay when it is off, so recordings stay free of that payload. Full navigation-mask colors stay on the existing `navigation-masks=1` view.
+`sand-debug=1` is development-only. Frames omit the overlay when it is off, so recordings stay free of that payload. With the overlay, each army's preferred HQ band is a faint row span, a blue vertical mark is a centerward correction, an amber box is a building chosen as a fallback, and a white dot shows the lateral bypass preference. Full navigation-mask colors stay on the existing `navigation-masks=1` view.
 
 ## Tick order
 
@@ -44,7 +49,19 @@ Ordinary rank, when the unit has no aggro target:
 3. The other lateral, when it also has an opening.
 4. Stay.
 
-Ties on opening distance use the next three cells of unit congestion, then down before up. Backward is not a normal alternative when forward and both laterals are blocked.
+On v1, ties on opening distance use the next three cells of unit congestion, then down before up.
+
+On v2 the same distance and congestion comparisons come first. A shorter opening still wins when the longer one is closer to the headquarters. The compared row is the opening cell, not only the neighboring cell. When distance, congestion, and opening-row distance to the opposing headquarters center are equal, the tie alternates by `(unit id + tick) & 1`. Backward is not a normal alternative when forward and both laterals are blocked. Fallback movement, used when that side has no forward route, uses the same tie instead of always preferring down.
+
+## Preferred HQ band
+
+v2 only. At battle start each army takes a preferred row band from the opposing headquarters footprint: the minimum and maximum occupied keep rows. The band is not the map center and its height is not fixed. It is stored for the battle and is not recomputed when the keep moves or dies.
+
+Inside the band, ordinary advancement stays forward-first. There is no pull toward the exact center row.
+
+Outside the band, an ordinary step prefers one centerward cell about once every `SAND_HQ_CENTERWARD_INTERVAL` successful advance or fallback steps. The interval is 3 and is provisional. A unit's phase is its id modulo 3, so a group does not sidestep on the same tick.
+
+That centerward step is used only when it is physically open, permitted by that side's navigation mask, closer to the band, no more congested than forward, not the cell the unit just left, and both the current forward cell and the forward cell from the destination are open and permitted. Otherwise the unit keeps ordinary forward movement or the existing lateral bypass. Aggro, an immediate attack, and escape from an excluded cell ignore the band. The band never forbids a legal step outside it.
 
 When `forwardRouteExists` is false for that side, ordinary steps ignore `advancePermitted` and still refuse backward. The missing route is counted.
 
@@ -62,7 +79,16 @@ Living buildings are impassable during the step even when the mask left an enemy
 
 ## Aggro and attacks
 
-Before intentions, each unit looks at enemies inside its own acquisition range, and at buildings it is allowed to attack inside the larger of acquisition and attack range. The search is local. Hunt no longer falls back to the whole map. Older rules ids still do.
+Before intentions, each unit looks at enemies inside its own acquisition range, and at buildings it is allowed to attack inside the larger of acquisition and attack range. The search is local. There is no map-wide hunt. Older rules ids still search the whole map.
+
+Eligible targets and role preference are separate. An enemy unit outside this search, or one whose approach is blocked, does not remove a nearby building. The choice order is:
+
+1. An eligible target that can be attacked now.
+2. An accessible preferred target inside the search.
+3. Another accessible eligible local enemy.
+4. Ordinary directional advancement.
+
+An immediately attackable building stays selected when a unit enters acquisition range but is not itself immediately attackable. A building behind the unit is eligible when the local range, line of sight, and approach checks pass. Explicit refusals stay: a unit with `attackBuildings` false does not take buildings, and siege without `peelToUnits` does not take units. Range, acquisition, line of sight, cooldown, and the strike-cell check are unchanged.
 
 Melee acquisition is blocked by rock, water, walls, and other buildings. Forest does not block it. Ranged acquisition uses the existing ranged line of sight: rock, walls, buildings, and forest block; water does not. Units do not block acquisition on their own. A wall or building can be the target when the unit attacks structures. A unit is not chased through a wall just because it is close.
 
@@ -82,12 +108,14 @@ Returning to the previous cell is ranked after other ordinary steps when another
 
 Every role uses the same resolver. The orders in the catalogue are smash, rush, hunt, loot, and siege. Defend and Support are described in the GDD and are not implemented here.
 
+v2 preferences. v1 hunt still ignores buildings while any enemy unit is alive, and v1 rush and loot still ignore buildings that are not on the forward cell.
+
 | Order | Preference |
 |---|---|
 | Smash | Enemy units, then a building on the forward cell, then other attackable buildings. |
-| Rush | Forward progress. Units in acquisition come first when the unit peels. A forward building is next. |
-| Hunt | The nearest locally accessible enemy unit. Buildings only when no living enemy remains. No map-wide search. |
-| Loot (Raid) | Loot buildings, then peeling units, then a building on the forward cell. A unit already inside acquisition still preempts the march, as `planEngage` did. |
+| Rush | Peeling units, then a building on the forward cell, then other nearby buildings. With no local target the unit advances. |
+| Hunt | The nearest locally accessible enemy unit, then a locally accessible building. No map-wide search. |
+| Loot (Raid) | Loot buildings, then peeling units, then other attackable buildings. |
 | Siege | Buildings. Units only when that unit's `peelToUnits` flag is set. Ram and catapult do not peel. Ballista does. |
 
 Necessary differences from flow-field combat: no individual path, no attack slots, no walking through living buildings, no map-wide hunt, and attacks resolve after the simultaneous move instead of inside a distance group. Direct swaps and circular moves are rejected by the resolver.
@@ -125,6 +153,10 @@ Sand `movementMs` is the resolver only. Sand `aggroMs` is target selection. Flow
 
 On the rows where both armies fight, sand's extra time is mostly aggro selection. Mask generation stayed at about 1 ms. Buildings did die on the rows that end by keep, and those rows regenerated masks.
 
+## Known limits
+
+The HQ band is a soft bias, not a path to the keep. A unit outside it corrects on roughly one ordinary step in three, and skips that step when it would be illegal, congested, a reversal of the last step, or a move into a row whose forward cell is blocked. Buildings outside the unit's own acquisition and attack radii are not acquired. v1 recordings do not gain either correction.
+
 ## Out of scope
 
-Multi-cell units, rotation, individual or cooperative pathfinding, formations, new attacks, economy changes, placement changes, and new units or buildings. Balance and performance work belong to E06.1e.
+Multi-cell units, rotation, individual or cooperative pathfinding, formations, new attacks, economy changes, placement changes, and new units or buildings. Balance and performance work remain in E06.1e. E06.1e.1 does not change the movement resolver, mask generation, stats, damage, terrain, or economy.
