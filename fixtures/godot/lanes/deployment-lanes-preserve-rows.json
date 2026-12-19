@@ -3,6 +3,23 @@
   "expected": {
     "scenarios": [
       {
+        "finalMemory": [
+          {
+            "behavior": "advance",
+            "excluded": false,
+            "failStreak": 0,
+            "hasPrev": true,
+            "ordinarySteps": 8,
+            "prevX": 8,
+            "prevY": 1,
+            "pursuitKey": null,
+            "quietAccess": [],
+            "quietCell": [],
+            "quietUntil": [],
+            "repeatedFailures": false,
+            "unitId": 1
+          }
+        ],
         "finalX": 9,
         "finalY": 1,
         "row": 1,
@@ -64,6 +81,23 @@
         ]
       },
       {
+        "finalMemory": [
+          {
+            "behavior": "advance",
+            "excluded": false,
+            "failStreak": 0,
+            "hasPrev": true,
+            "ordinarySteps": 8,
+            "prevX": 8,
+            "prevY": 6,
+            "pursuitKey": null,
+            "quietAccess": [],
+            "quietCell": [],
+            "quietUntil": [],
+            "repeatedFailures": false,
+            "unitId": 6
+          }
+        ],
         "finalX": 9,
         "finalY": 6,
         "row": 6,
@@ -125,6 +159,23 @@
         ]
       },
       {
+        "finalMemory": [
+          {
+            "behavior": "advance",
+            "excluded": false,
+            "failStreak": 0,
+            "hasPrev": true,
+            "ordinarySteps": 8,
+            "prevX": 8,
+            "prevY": 12,
+            "pursuitKey": null,
+            "quietAccess": [],
+            "quietCell": [],
+            "quietUntil": [],
+            "repeatedFailures": false,
+            "unitId": 12
+          }
+        ],
         "finalX": 9,
         "finalY": 12,
         "row": 12,
@@ -2232,23 +2283,7 @@
             "minRow": 6
           }
         ],
-        "memory": [
-          {
-            "behavior": "advance",
-            "excluded": false,
-            "failStreak": 0,
-            "hasPrev": true,
-            "ordinarySteps": 8,
-            "prevX": 8,
-            "prevY": 1,
-            "pursuitKey": null,
-            "quietAccess": [],
-            "quietCell": [],
-            "quietUntil": [],
-            "repeatedFailures": false,
-            "unitId": 1
-          }
-        ],
+        "memory": [],
         "movementPlanning": [
           {
             "aimKey": null,
@@ -8480,23 +8515,7 @@
             "minRow": 6
           }
         ],
-        "memory": [
-          {
-            "behavior": "advance",
-            "excluded": false,
-            "failStreak": 0,
-            "hasPrev": true,
-            "ordinarySteps": 8,
-            "prevX": 8,
-            "prevY": 6,
-            "pursuitKey": null,
-            "quietAccess": [],
-            "quietCell": [],
-            "quietUntil": [],
-            "repeatedFailures": false,
-            "unitId": 6
-          }
-        ],
+        "memory": [],
         "movementPlanning": [
           {
             "aimKey": null,
@@ -14728,23 +14747,7 @@
             "minRow": 6
           }
         ],
-        "memory": [
-          {
-            "behavior": "advance",
-            "excluded": false,
-            "failStreak": 0,
-            "hasPrev": true,
-            "ordinarySteps": 8,
-            "prevX": 8,
-            "prevY": 12,
-            "pursuitKey": null,
-            "quietAccess": [],
-            "quietCell": [],
-            "quietUntil": [],
-            "repeatedFailures": false,
-            "unitId": 12
-          }
-        ],
+        "memory": [],
         "movementPlanning": [
           {
             "aimKey": null,

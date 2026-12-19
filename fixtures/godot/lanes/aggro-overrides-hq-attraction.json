@@ -5,7 +5,39 @@
     "final": {
       "x": 12,
       "y": 2
-    }
+    },
+    "finalMemory": [
+      {
+        "behavior": "aggro",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": true,
+        "ordinarySteps": 0,
+        "prevX": 12,
+        "prevY": 1,
+        "pursuitKey": "u:6",
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 3
+      },
+      {
+        "behavior": "aggro-charging",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": false,
+        "ordinarySteps": 0,
+        "prevX": 0,
+        "prevY": 0,
+        "pursuitKey": "u:3",
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 6
+      }
+    ]
   },
   "fixtureFormatVersion": 2,
   "id": "aggro-overrides-hq-attraction",
@@ -2050,38 +2082,7 @@
         "minRow": 6
       }
     ],
-    "memory": [
-      {
-        "behavior": "aggro",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": true,
-        "ordinarySteps": 0,
-        "prevX": 12,
-        "prevY": 1,
-        "pursuitKey": "u:6",
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 3
-      },
-      {
-        "behavior": "aggro-charging",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": false,
-        "ordinarySteps": 0,
-        "prevX": 0,
-        "prevY": 0,
-        "pursuitKey": "u:3",
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 6
-      }
-    ],
+    "memory": [],
     "movementPlanning": [
       {
         "aimKey": "u:6",

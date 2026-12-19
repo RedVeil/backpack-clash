@@ -32,33 +32,88 @@
   "fixtureFormatVersion": 2,
   "id": "contested-tile",
   "input": {
-    "intentions": [
+    "field": {
+      "height": 8,
+      "tick": 0,
+      "width": 8
+    },
+    "navigation": {
+      "blockedCells": [],
+      "mode": "open"
+    },
+    "resolver": "resolveSandMovements",
+    "units": [
       {
-        "cell": {
+        "anchor": {
           "x": 2,
           "y": 3
         },
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 3
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 2,
+                "y": 3
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
         "id": "player",
-        "side": 0,
-        "step": {
-          "x": 1,
-          "y": 0
-        }
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 2,
+            "y": 3
+          }
+        ],
+        "side": 0
       },
       {
-        "cell": {
+        "anchor": {
           "x": 4,
           "y": 3
         },
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 3
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 4,
+                "y": 3
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
         "id": "enemy",
-        "side": 1,
-        "step": {
-          "x": -1,
-          "y": 0
-        }
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 4,
+            "y": 3
+          }
+        ],
+        "side": 1
       }
-    ],
-    "tick": 0
+    ]
   },
   "source": {
     "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",

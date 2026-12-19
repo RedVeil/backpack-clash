@@ -5,6 +5,23 @@
       "x": 14,
       "y": 3
     },
+    "finalMemory": [
+      {
+        "behavior": "attack",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": true,
+        "ordinarySteps": 0,
+        "prevX": 13,
+        "prevY": 3,
+        "pursuitKey": "b:wide",
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 3
+      }
+    ],
     "trace": [
       [
         {
@@ -2140,23 +2157,7 @@
         "minRow": 6
       }
     ],
-    "memory": [
-      {
-        "behavior": "attack",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": true,
-        "ordinarySteps": 0,
-        "prevX": 13,
-        "prevY": 3,
-        "pursuitKey": "b:wide",
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 3
-      }
-    ],
+    "memory": [],
     "movementPlanning": [
       {
         "aimKey": "b:wide",

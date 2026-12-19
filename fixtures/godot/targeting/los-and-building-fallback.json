@@ -47,6 +47,38 @@
         "targetDeprioritizations": 0,
         "trappedExcluded": 0
       },
+      "finalMemory": [
+        {
+          "behavior": "attack",
+          "excluded": false,
+          "failStreak": 0,
+          "hasPrev": false,
+          "ordinarySteps": 0,
+          "prevX": 0,
+          "prevY": 0,
+          "pursuitKey": "b:wall",
+          "quietAccess": [],
+          "quietCell": [],
+          "quietUntil": [],
+          "repeatedFailures": false,
+          "unitId": 1
+        },
+        {
+          "behavior": "advance-charging",
+          "excluded": false,
+          "failStreak": 0,
+          "hasPrev": false,
+          "ordinarySteps": 0,
+          "prevX": 0,
+          "prevY": 0,
+          "pursuitKey": null,
+          "quietAccess": [],
+          "quietCell": [],
+          "quietUntil": [],
+          "repeatedFailures": false,
+          "unitId": 2
+        }
+      ],
       "positions": [],
       "strikes": [
         {
@@ -1826,38 +1858,7 @@
       null,
       null
     ],
-    "memory": [
-      {
-        "behavior": "attack",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": false,
-        "ordinarySteps": 0,
-        "prevX": 0,
-        "prevY": 0,
-        "pursuitKey": "b:wall",
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 1
-      },
-      {
-        "behavior": "advance-charging",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": false,
-        "ordinarySteps": 0,
-        "prevX": 0,
-        "prevY": 0,
-        "pursuitKey": null,
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 2
-      }
-    ],
+    "memory": [],
     "movementPlanning": [
       {
         "aimKey": "b:wall",

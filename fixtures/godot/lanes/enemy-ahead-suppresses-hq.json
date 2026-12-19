@@ -1,6 +1,38 @@
 {
   "category": "lanes",
   "expected": {
+    "finalMemory": [
+      {
+        "behavior": "advance",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": true,
+        "ordinarySteps": 1,
+        "prevX": 12,
+        "prevY": 1,
+        "pursuitKey": null,
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 3
+      },
+      {
+        "behavior": "advance-charging",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": false,
+        "ordinarySteps": 0,
+        "prevX": 0,
+        "prevY": 0,
+        "pursuitKey": null,
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 4
+      }
+    ],
     "moverDebug": {
       "acceptedX": 13,
       "acceptedY": 1,
@@ -2094,38 +2126,7 @@
         "minRow": 6
       }
     ],
-    "memory": [
-      {
-        "behavior": "advance",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": true,
-        "ordinarySteps": 1,
-        "prevX": 12,
-        "prevY": 1,
-        "pursuitKey": null,
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 3
-      },
-      {
-        "behavior": "advance-charging",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": false,
-        "ordinarySteps": 0,
-        "prevX": 0,
-        "prevY": 0,
-        "pursuitKey": null,
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 4
-      }
-    ],
+    "memory": [],
     "movementPlanning": [
       {
         "aimKey": null,

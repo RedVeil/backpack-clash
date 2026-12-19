@@ -66,30 +66,123 @@
   "fixtureFormatVersion": 2,
   "id": "forward-chain",
   "input": {
-    "intentions": [
+    "field": {
+      "height": 4,
+      "tick": 1,
+      "width": 8
+    },
+    "navigation": {
+      "blockedCells": [],
+      "mode": "open"
+    },
+    "resolver": "resolveSandMovements",
+    "units": [
       {
-        "cell": {
+        "anchor": {
           "x": 1,
           "y": 1
         },
-        "id": "a"
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 2,
+                "y": 1
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 1,
+                "y": 1
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "a",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 1,
+            "y": 1
+          }
+        ],
+        "side": 0
       },
       {
-        "cell": {
+        "anchor": {
           "x": 2,
           "y": 1
         },
-        "id": "b"
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 1
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 2,
+                "y": 1
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "b",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 2,
+            "y": 1
+          }
+        ],
+        "side": 0
       },
       {
-        "cell": {
+        "anchor": {
           "x": 3,
           "y": 1
         },
-        "id": "c"
+        "candidates": [
+          {
+            "destinationCells": [
+              {
+                "x": 4,
+                "y": 1
+              }
+            ],
+            "movementCost": 1
+          },
+          {
+            "destinationCells": [
+              {
+                "x": 3,
+                "y": 1
+              }
+            ],
+            "movementCost": 0
+          }
+        ],
+        "id": "c",
+        "movementBudget": 1,
+        "occupiedCells": [
+          {
+            "x": 3,
+            "y": 1
+          }
+        ],
+        "side": 0
       }
-    ],
-    "tick": 1
+    ]
   },
   "source": {
     "combatRules": "procedural-combat:full-map-v2-sand-movement-v3",

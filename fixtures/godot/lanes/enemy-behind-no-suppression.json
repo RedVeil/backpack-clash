@@ -1,39 +1,70 @@
 {
   "category": "lanes",
   "expected": {
+    "finalMemory": [
+      {
+        "behavior": "aggro",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": true,
+        "ordinarySteps": 0,
+        "prevX": 12,
+        "prevY": 1,
+        "pursuitKey": "u:5",
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 3
+      },
+      {
+        "behavior": "aggro-charging",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": false,
+        "ordinarySteps": 0,
+        "prevX": 0,
+        "prevY": 0,
+        "pursuitKey": "u:3",
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 5
+      }
+    ],
     "moverDebug": {
-      "acceptedX": 12,
-      "acceptedY": 2,
+      "acceptedX": 11,
+      "acceptedY": 1,
       "acquisitionRange": 5,
-      "aggroX": 12,
+      "aggroX": 10,
       "aggroY": 2,
       "attackRange": 1,
       "bandMax": 7,
       "bandMin": 6,
-      "battlefieldRegion": "enemy-town",
-      "behavior": "advance",
+      "behavior": "aggro",
       "buildingFallback": false,
-      "bypass": "down",
+      "bypass": "none",
       "candidates": [
         {
           "rank": 0,
-          "x": 12,
-          "y": 2
+          "x": 11,
+          "y": 1
         },
         {
           "rank": 1,
-          "x": 13,
-          "y": 1
+          "x": 12,
+          "y": 2
         },
         {
           "rank": 2,
           "x": 12,
-          "y": 2
+          "y": 0
         },
         {
           "rank": 3,
-          "x": 12,
-          "y": 0
+          "x": 13,
+          "y": 1
         },
         {
           "rank": 4,
@@ -41,19 +72,15 @@
           "y": 1
         }
       ],
-      "centerward": true,
+      "centerward": false,
       "excluded": false,
-      "hasAggro": false,
-      "hqAttractionEligible": true,
+      "hasAggro": true,
       "id": 3,
-      "laneMax": 3,
-      "laneMin": -1,
-      "laneObjectiveSuppresses": false,
       "moved": true,
       "repeatedFailures": false,
       "side": 0,
-      "x": 12,
-      "y": 2
+      "x": 11,
+      "y": 1
     }
   },
   "fixtureFormatVersion": 2,
@@ -2099,62 +2126,33 @@
         "minRow": 6
       }
     ],
-    "memory": [
-      {
-        "behavior": "advance",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": true,
-        "ordinarySteps": 1,
-        "prevX": 12,
-        "prevY": 1,
-        "pursuitKey": null,
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 3
-      },
-      {
-        "behavior": "advance-charging",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": false,
-        "ordinarySteps": 0,
-        "prevX": 0,
-        "prevY": 0,
-        "pursuitKey": null,
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 5
-      }
-    ],
+    "memory": [],
     "movementPlanning": [
       {
-        "aimKey": null,
-        "battlefieldRegion": "enemy-town",
-        "behavior": "advance",
+        "aimKey": "u:5",
+        "battlefieldRegion": null,
+        "behavior": "aggro",
         "buildingFallback": false,
-        "bypass": "down",
+        "bypass": "none",
         "centerward": false,
-        "hqAttractionEligible": false,
-        "laneMax": 3,
-        "laneMin": -1,
-        "laneObjectiveSuppresses": false,
+        "hqAttractionEligible": null,
+        "laneMax": null,
+        "laneMin": null,
+        "laneObjectiveSuppresses": null,
         "moveAcc": 10,
         "movementBudgetGainPerTick": 0.675,
         "rankedSteps": [
           {
             "cell": {
-              "x": 13,
+              "reducing": true,
+              "x": 11,
               "y": 1
             },
             "stay": false
           },
           {
             "cell": {
+              "reducing": true,
               "x": 12,
               "y": 2
             },
@@ -2162,8 +2160,17 @@
           },
           {
             "cell": {
+              "reducing": false,
               "x": 12,
               "y": 0
+            },
+            "stay": false
+          },
+          {
+            "cell": {
+              "reducing": false,
+              "x": 13,
+              "y": 1
             },
             "stay": false
           },
@@ -2178,23 +2185,23 @@
         "unitId": 3
       },
       {
-        "aimKey": null,
-        "battlefieldRegion": "own-town",
-        "behavior": "advance-charging",
+        "aimKey": "u:3",
+        "battlefieldRegion": null,
+        "behavior": "aggro-charging",
         "buildingFallback": false,
-        "bypass": "down",
+        "bypass": "none",
         "centerward": false,
-        "hqAttractionEligible": false,
-        "laneMax": 12,
-        "laneMin": 8,
-        "laneObjectiveSuppresses": false,
+        "hqAttractionEligible": null,
+        "laneMax": null,
+        "laneMin": null,
+        "laneObjectiveSuppresses": null,
         "moveAcc": 0,
         "movementBudgetGainPerTick": 0,
         "rankedSteps": [
           {
             "cell": {
-              "x": 14,
-              "y": 10
+              "x": 10,
+              "y": 2
             },
             "stay": true
           }
@@ -6349,8 +6356,8 @@
         "attackKind": "melee",
         "attackRange": 1,
         "cell": {
-          "x": 14,
-          "y": 10
+          "x": 10,
+          "y": 2
         },
         "cooldown": 30,
         "damage": 10,

@@ -5,6 +5,38 @@
       "x": 5,
       "y": 4
     },
+    "finalMemory": [
+      {
+        "behavior": "advance",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": true,
+        "ordinarySteps": 1,
+        "prevX": 3,
+        "prevY": 5,
+        "pursuitKey": null,
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 1
+      },
+      {
+        "behavior": "advance",
+        "excluded": false,
+        "failStreak": 0,
+        "hasPrev": true,
+        "ordinarySteps": 1,
+        "prevX": 5,
+        "prevY": 5,
+        "pursuitKey": null,
+        "quietAccess": [],
+        "quietCell": [],
+        "quietUntil": [],
+        "repeatedFailures": false,
+        "unitId": 2
+      }
+    ],
     "player": {
       "x": 3,
       "y": 6
@@ -2053,38 +2085,7 @@
         "minRow": 1
       }
     ],
-    "memory": [
-      {
-        "behavior": "advance",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": true,
-        "ordinarySteps": 1,
-        "prevX": 3,
-        "prevY": 5,
-        "pursuitKey": null,
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 1
-      },
-      {
-        "behavior": "advance",
-        "excluded": false,
-        "failStreak": 0,
-        "hasPrev": true,
-        "ordinarySteps": 1,
-        "prevX": 5,
-        "prevY": 5,
-        "pursuitKey": null,
-        "quietAccess": [],
-        "quietCell": [],
-        "quietUntil": [],
-        "repeatedFailures": false,
-        "unitId": 2
-      }
-    ],
+    "memory": [],
     "movementPlanning": [
       {
         "aimKey": null,

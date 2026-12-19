@@ -29,6 +29,37 @@ export type PaintedLayout = Readonly<{
   neutralWidth: number
 }>
 
+export type SandScenarioPortableInput = {
+  readonly paintedLayout?: PaintedLayout
+  readonly simulation: {
+    readonly tickDt: number
+    readonly tick: number
+    readonly durationTicks: number | null
+    readonly combatRules: string
+    readonly combatRevision: number
+    readonly forwardRouteMissing: readonly [boolean, boolean]
+    readonly debug?: boolean
+  }
+  readonly battlefield: {
+    readonly width: number
+    readonly height: number
+    readonly cells: readonly {
+      readonly x: number
+      readonly y: number
+      readonly terrain: string
+      readonly region: string
+      readonly owner: number | null
+      readonly city: number | null
+    }[]
+  }
+  readonly navigation: ReturnType<typeof serializeMasksForFixture>
+  readonly hqBands: readonly unknown[]
+  readonly units: readonly SandCombatUnit[]
+  readonly buildings: readonly SandCombatBuilding[]
+  readonly memory: ReturnType<typeof serializeSandMemory>
+  readonly movementPlanning: ReturnType<typeof movementPlanningSnapshot>
+}
+
 export function paintedMap(
   layout: PaintedLayout,
   paint: (x: number, y: number) => TerrainKind = () => 'grass',
@@ -63,7 +94,38 @@ export function serializeBattlefieldCells(map: Battlefield) {
 }
 
 export function serializeSandMemory(memory: SandMemory) {
-  return [...memory.entries()].map(([unitId, row]) => serializeUnitMemory(unitId, row))
+  return [...memory.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([unitId, row]) => serializeUnitMemory(unitId, row))
+}
+
+export function deserializeSandMemory(serialized: ReturnType<typeof serializeSandMemory>): SandMemory {
+  const memory: SandMemory = new Map()
+  for (const row of serialized) {
+    memory.set(row.unitId, {
+      prevX: row.prevX,
+      prevY: row.prevY,
+      hasPrev: row.hasPrev,
+      pursuitKey: row.pursuitKey,
+      failStreak: row.failStreak,
+      quietUntil: new Map(row.quietUntil as [string, number][]),
+      quietCell: new Map(row.quietCell as [string, string][]),
+      quietAccess: new Map(row.quietAccess as [string, 'open' | 'temporary' | 'persistent'][]),
+      repeatedFailures: row.repeatedFailures,
+      excluded: row.excluded,
+      behavior: row.behavior,
+      ordinarySteps: row.ordinarySteps,
+    })
+  }
+  return memory
+}
+
+export function battlefieldFromScenarioCells(
+  layout: PaintedLayout,
+  cells: readonly { x: number; y: number; terrain: TerrainKind | string }[],
+) {
+  const terrainAt = new Map(cells.map((cell) => [`${cell.x},${cell.y}`, cell.terrain as TerrainKind]))
+  return paintedMap(layout, (x, y) => terrainAt.get(`${x},${y}`) ?? 'grass')
 }
 
 function serializeUnitMemory(unitId: number, row: SandUnitMemory) {
@@ -305,6 +367,10 @@ export function exportSandScenarioInput(
       duration: rules.duration,
     },
   }
+}
+
+export function cloneSandMemory(memory: SandMemory): SandMemory {
+  return deserializeSandMemory(serializeSandMemory(memory))
 }
 
 export function runSandMarch(

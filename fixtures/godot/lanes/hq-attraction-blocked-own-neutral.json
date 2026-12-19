@@ -54,13 +54,47 @@
       "final": {
         "x": 9,
         "y": 12
-      }
+      },
+      "finalMemory": [
+        {
+          "behavior": "advance",
+          "excluded": false,
+          "failStreak": 0,
+          "hasPrev": true,
+          "ordinarySteps": 1,
+          "prevX": 8,
+          "prevY": 12,
+          "pursuitKey": null,
+          "quietAccess": [],
+          "quietCell": [],
+          "quietUntil": [],
+          "repeatedFailures": false,
+          "unitId": 3
+        }
+      ]
     },
     "ownCity": {
       "final": {
         "x": 7,
         "y": 1
       },
+      "finalMemory": [
+        {
+          "behavior": "advance",
+          "excluded": false,
+          "failStreak": 0,
+          "hasPrev": true,
+          "ordinarySteps": 5,
+          "prevX": 6,
+          "prevY": 1,
+          "pursuitKey": null,
+          "quietAccess": [],
+          "quietCell": [],
+          "quietUntil": [],
+          "repeatedFailures": false,
+          "unitId": 3
+        }
+      ],
       "maxX": 7,
       "trace": [
         [
@@ -2146,23 +2180,7 @@
           "minRow": 6
         }
       ],
-      "memory": [
-        {
-          "behavior": "advance",
-          "excluded": false,
-          "failStreak": 0,
-          "hasPrev": true,
-          "ordinarySteps": 1,
-          "prevX": 8,
-          "prevY": 12,
-          "pursuitKey": null,
-          "quietAccess": [],
-          "quietCell": [],
-          "quietUntil": [],
-          "repeatedFailures": false,
-          "unitId": 3
-        }
-      ],
+      "memory": [],
       "movementPlanning": [
         {
           "aimKey": null,
@@ -8394,23 +8412,7 @@
           "minRow": 6
         }
       ],
-      "memory": [
-        {
-          "behavior": "advance",
-          "excluded": false,
-          "failStreak": 0,
-          "hasPrev": true,
-          "ordinarySteps": 5,
-          "prevX": 6,
-          "prevY": 1,
-          "pursuitKey": null,
-          "quietAccess": [],
-          "quietCell": [],
-          "quietUntil": [],
-          "repeatedFailures": false,
-          "unitId": 3
-        }
-      ],
+      "memory": [],
       "movementPlanning": [
         {
           "aimKey": null,
